@@ -49,6 +49,7 @@ const ROOM_TASK = {
   },
   "dang-bai": {
     timeoutMin: 25,
+    dirs: [path.resolve(__dirname, "..", "..", "ket-qua"), "G:/Drive của tôi", path.join(os.homedir(), "Videos")],
     task: `Lập PHIẾU ĐĂNG theo skill post-scheduler, chỉ làm Bước 1–4 (xác định lô, chuẩn bị nội dung, soạn bản từng nền tảng, lập phiếu). KHÔNG mở trình duyệt để đăng ở bước này.
 - Nội dung đăng lấy từ "Kết quả các phòng trước" (bài đã duyệt, ảnh, video — đường dẫn file ở dòng "File:"), hoặc từ yêu cầu của Sếp.
 - Caption phải đúng giọng skill content của đúng thương hiệu / trang. Footer, hotline lấy từ Thư viện.
@@ -59,11 +60,12 @@ const ROOM_TASK = {
   },
   "dang-bai-lich": {
     timeoutMin: 45,
+    dirs: [path.resolve(__dirname, "..", "..", "ket-qua"), "G:/Drive của tôi", path.join(os.homedir(), "Videos")],
     chrome: true,
     rule4: RULE4_PUBLISH,
     task: `Thực hiện PHIẾU ĐĂNG Sếp đã duyệt (kết quả phòng "Đăng bài · lập phiếu" trong "Kết quả các phòng trước") theo skill post-scheduler Bước 5–6; đọc references của skill cho từng nền tảng trước khi làm.
 - Làm ĐÚNG phiếu: đúng trang, giờ, caption, file. Khác phiếu ở bất kỳ điểm nào (không thấy trang, giờ đã qua, thiếu file…) → dừng, ghi can-sep.md.
-- Ảnh và file dưới 10 MB: tự tải lên. Video từ 10 MB: điền mọi thứ khác, để sẵn đúng tab, ghi tien-do.md, rồi ghi can-sep.md: "Anh mở Chrome tab <tên tab>, bấm Thêm video, chọn <đường dẫn đầy đủ>, xong trả lời: xong". Lần chạy sau đọc tien-do.md, kiểm tra video đã gắn rồi làm tiếp.
+- Ảnh và file dưới 10 MB: tự tải lên bằng file_upload, dùng đúng đường dẫn đầy đủ trong phiếu (bạn được phép đọc thư mục kết quả các việc). Video từ 10 MB: điền mọi thứ khác, để sẵn đúng tab, ghi tien-do.md, rồi ghi can-sep.md: "Anh mở Chrome tab <tên tab>, bấm Thêm video, chọn <đường dẫn đầy đủ>, xong trả lời: xong". Lần chạy sau đọc tien-do.md, kiểm tra video đã gắn rồi làm tiếp.
 - Bấm "Lên lịch" / "Đăng" chỉ sau khi đã đối chiếu lại toàn bộ với phiếu.${CHROME_RULES}
 - ket-qua.md: từng bài — nền tảng, trang, giờ đã hẹn, link bài hoặc link danh sách bài đã lên lịch, ghi chú.`,
   },

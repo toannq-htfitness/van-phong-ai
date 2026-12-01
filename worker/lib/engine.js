@@ -71,7 +71,8 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     }
     const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library });
     const def = ROOM_TASK[room];
-    const extraDirs = [...library.map((l) => l.dir), ...(def.dirs || []).filter((d) => fs.existsSync(d))];
+    // Phòng đọc được: thư mục cả việc (kết quả các phòng trước), Thư viện, và thư mục riêng của phòng (vd. kho kết quả, ổ Drive).
+    const extraDirs = [path.dirname(dir), ...library.map((l) => l.dir), ...(def.dirs || []).filter((d) => fs.existsSync(d))];
     // Trong lúc phòng làm: Sếp hủy việc hoặc sửa yêu cầu → dừng ngay (không đợi làm xong mới bỏ).
     const ctl = new AbortController();
     let changed = false;

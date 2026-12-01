@@ -160,6 +160,7 @@ async function run() {
   await eng4.boss.approve(v.id); await eng4.tick(); await eng4.idle();
   const last = calls[calls.length - 1];
   assert.equal(last.room, "dang-bai-lich"); assert.equal(last.chrome, true, "lên lịch chạy với Chrome");
+  assert.ok(last.dirs.some((d) => d.endsWith(`_${v.id}`)), "phòng lên lịch đọc được thư mục cả việc (file của phòng trước)");
   const pLich = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${v.id}`)), "dang-bai-lich", "_prompt.txt"), "utf8");
   assert.match(pLich, /được phép đăng \/ hẹn giờ ĐÚNG các bài trong phiếu/); assert.doesNotMatch(pLich, /4\. Không đăng bài/);
   assert.equal(store.rows.get(v.id).status, "xong");
