@@ -35,7 +35,7 @@ function fakeStore() {
   };
 }
 
-function fakeTg() { const sent = []; return { enabled: true, sent, async send(text, buttons, opts) { sent.push({ text, buttons, opts }); }, async sendPhotos(files) { sent.push({ photos: files }); } }; }
+function fakeTg() { const sent = []; return { enabled: true, sent, async send(text, buttons, opts) { sent.push({ text, buttons, opts }); }, async sendPhotos(files) { sent.push({ photos: files }); }, async sendVideo(file) { sent.push({ video: file }); return true; } }; }
 
 // Claude giả: viết ket-qua.md (và ảnh) theo kịch bản
 function fakeRunner(script) {
@@ -48,6 +48,7 @@ function fakeRunner(script) {
     if (act === "rong") return { ok: true, summary: "quên ghi file", secs: 1 };
     fs.writeFileSync(path.join(cwd, "ket-qua.md"), `# Kết quả ${room}\nNội dung ${room}`);
     if (room === "design-anh") fs.writeFileSync(path.join(cwd, "anh-1.png"), Buffer.from([137, 80, 78, 71]));
+    if (room === "edit-video") { fs.writeFileSync(path.join(cwd, "clip.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_preview.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_cover.jpg"), "x"); }
     return { ok: true, summary: `${room} xong`, secs: 2, costUsd: 0.1 };
   };
 }
@@ -137,8 +138,48 @@ async function run() {
   await eng.onTelegram({ kind: "message", text: "https://drive.google.com/x", replyTo: `Trả lời cho việc #${e.id}` });
   assert.equal(store.rows.get(e.id).room, "design-anh"); assert.equal(store.rows.get(e.id).boss_note, "https://drive.google.com/x");
 
+  // 10. Video + đăng: dựng video → gửi bản xem trước → phiếu đăng (cảnh báo, nút "Duyệt & cho đăng") → lên lịch qua Chrome
+  const calls = [];
+  const rec = (o) => { calls.push({ room: path.basename(o.cwd), chrome: o.chrome, dirs: o.extraDirs }); return fakeRunner(["ok"])(o); };
+  const eng4 = createEngine({ store, tg, runner: rec, cfg, meta, log: () => {} });
+  const v = store.insert({ title: "Video thử", brand: "TLG", urgency: 1, pipeline: ["edit-video", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich"] });
+  await eng4.tick(); await eng4.idle();
+  const tv = store.rows.get(v.id);
+  assert.deepEqual(tv.outputs["edit-video"].files.map((f) => f.name).sort(), ["clip.mp4", "clip_cover.jpg", "clip_preview.mp4"]);
+  assert.ok(tv.outputs["edit-video"].files.find((f) => f.name === "clip_cover.jpg").storage, "ảnh bìa tải lên để xem trên app");
+  await eng4.remind();
+  assert.ok(tg.sent.some((m) => m.video && m.video.endsWith("clip_preview.mp4")), "gửi bản xem trước, không gửi bản đầy đủ");
+  assert.equal(calls[0].chrome, false);
+  await eng4.boss.approve(v.id); await eng4.tick(); await eng4.idle();
+  const pPhieu = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${v.id}`)), "dang-bai", "_prompt.txt"), "utf8");
+  assert.match(pPhieu, /File: .*clip\.mp4/, "phòng lập phiếu thấy đường dẫn file video");
+  assert.match(pPhieu, /Không đăng bài/, "lập phiếu: vẫn cấm đăng");
+  await eng4.remind();
+  const phieuMsg = tg.sent.filter((m) => m.text && m.text.includes(`#${v.id}`)).pop();
+  assert.match(phieuMsg.text, /PHIẾU ĐĂNG/); assert.equal(phieuMsg.buttons[0][0].text, "Duyệt & cho đăng");
+  await eng4.boss.approve(v.id); await eng4.tick(); await eng4.idle();
+  const last = calls[calls.length - 1];
+  assert.equal(last.room, "dang-bai-lich"); assert.equal(last.chrome, true, "lên lịch chạy với Chrome");
+  const pLich = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${v.id}`)), "dang-bai-lich", "_prompt.txt"), "utf8");
+  assert.match(pLich, /được phép đăng \/ hẹn giờ ĐÚNG các bài trong phiếu/); assert.doesNotMatch(pLich, /4\. Không đăng bài/);
+  assert.equal(store.rows.get(v.id).status, "xong");
+
+  // 11. Khóa Chrome: hai việc cần Chrome không chạy cùng lúc; việc không cần Chrome vẫn chạy song song
+  let rel = [];
+  const hold = (o) => new Promise((r) => rel.push(() => r(fakeRunner(["ok"])(o))));
+  const eng5 = createEngine({ store, tg, runner: hold, cfg: { ...cfg, maxParallel: 3 }, meta, log: () => {} });
+  const k1 = store.insert({ title: "Base 1", brand: "HFP", urgency: 1, pipeline: ["phieu-base", "nha-sep"] });
+  const k2 = store.insert({ title: "Base 2", brand: "HFP", urgency: 1, pipeline: ["dang-bai-lich", "nha-sep"] });
+  const k3 = store.insert({ title: "Bài thường", brand: "HFP", urgency: 3, pipeline: ["viet-content", "nha-sep"] });
+  while (await eng5.tick()) { /* nhận hết chỗ trống */ }
+  assert.equal(store.rows.get(k1.id).status, "dang-lam");
+  assert.equal(store.rows.get(k2.id).status, "cho", "Chrome đang bận thì việc Chrome thứ hai chờ");
+  assert.equal(store.rows.get(k3.id).status, "dang-lam", "việc không cần Chrome vẫn chạy");
+  rel.forEach((f) => f()); rel = []; await new Promise((r) => setTimeout(r, 20)); await eng5.idle();
+  await eng5.tick(); assert.equal(store.rows.get(k2.id).status, "dang-lam"); rel.forEach((f) => f()); await new Promise((r) => setTimeout(r, 20)); await eng5.idle();
+
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log("✓ Tất cả 9 kịch bản chạy đúng");
+  console.log("✓ Tất cả 11 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

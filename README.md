@@ -76,6 +76,21 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 
 **Nhắc lại** khi việc còn chờ anh: Gấp mỗi 1 giờ, Cao 3 giờ, Thường 6 giờ, Thấp 12 giờ; từ 22h–7h nhắc không kêu chuông (đổi trong `worker/config.json`).
 
+## Các phòng đang chạy
+
+| Phòng | Làm gì | Dùng Chrome |
+|---|---|---|
+| Viết content | Viết bài theo skill content đúng brand | Không |
+| Design ảnh | Ảnh tĩnh bằng skill image-design | Không |
+| Edit video | Dựng video dọc (talking head, vlog, cắt clip từ video dài, explainer); source lấy trong ổ G:/Drive của tôi; gửi bản xem trước qua Telegram | Không |
+| Đăng bài · lập phiếu | Soạn phiếu đăng (trang, giờ, caption, file) để Sếp duyệt | Không |
+| Đăng bài · lên lịch | Sau khi Sếp duyệt phiếu: tự điền và bấm Lên lịch trên Meta / TikTok / YouTube / WordPress, đúng phiếu. Video từ 10 MB: nhắn Sếp tự chọn file rồi làm tiếp | Có |
+| Phiếu base · đọc order | Đọc ticket base.vn thành brief cho các phòng sau | Có |
+| Phiếu base · cập nhật | Điền link bài, hoàn tất các bước của toannq trên ticket | Có |
+
+- Phòng dùng Chrome chạy trên Chrome thật của anh (đã đăng nhập sẵn), mở tab riêng; chỉ một phòng Chrome chạy một lúc. Để Chrome mở khi muốn các phòng này làm việc.
+- `maxParallel` trong `worker/config.json` = số việc chạy cùng lúc (mặc định 2: video dài không chặn viết bài).
+
 ## Nhà Thư viện
 
 Tab **Thư viện** giữ tư liệu cho các phòng: hồ sơ thương hiệu, USP & dịch vụ, quy chuẩn (màu, font, văn phong), logo, tư liệu (ảnh, PDF…), ghi chú.

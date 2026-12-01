@@ -5,6 +5,16 @@ const path = require("path");
 
 const SKILLS = path.join(os.homedir(), ".claude", "skills").split(path.sep).join("/");
 
+// Phòng dùng trình duyệt Chrome thật của Sếp (đã đăng nhập sẵn). Chỉ một phòng Chrome chạy một lúc.
+const CHROME_RULES = `
+- Dùng Claude in Chrome (trình duyệt thật của Sếp, đã đăng nhập sẵn). Mở TAB MỚI cho việc của mình, không đụng tab Sếp đang dùng; làm xong đóng tab mình đã mở.
+- Chưa đăng nhập, cần mã xác minh, CAPTCHA, hay hộp thoại lạ → dừng, ghi can-sep.md. Không bao giờ nhập mật khẩu hay mã.
+- Không bấm "Quảng bá bài viết", không bật quảng cáo, không xóa hay sửa bài / phiếu khác.`;
+
+// Quy tắc 4 thay thế cho phòng được phép đăng / cập nhật (chỉ sau khi Sếp duyệt).
+const RULE4_PUBLISH = `4. Bạn được phép đăng / hẹn giờ ĐÚNG các bài trong phiếu đăng Sếp đã duyệt, chỉ qua Chrome. Ngoài phiếu thì không đăng gì. Không gửi tin nhắn, email, bình luận; không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
+const RULE4_BASE = `4. Bạn chỉ được điền trường và hoàn tất các bước giao cho toannq trên đúng ticket Base của việc này, qua Chrome. Không đăng bài, không gửi tin nhắn hay bình luận; không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
+
 const ROOM_TASK = {
   "viet-content": {
     timeoutMin: 20,
@@ -23,6 +33,56 @@ const ROOM_TASK = {
 - Sếp không nói kích thước thì làm 1 ảnh vuông 1080×1080 cho Facebook.
 - Xuất ảnh PNG/JPG thẳng vào thư mục làm việc (không để trong thư mục con), tên file không dấu.
 - ket-qua.md liệt kê từng file ảnh: tên file, kích thước, chữ trên ảnh, ghi chú; cuối cùng là "## Giả định".`,
+  },
+  "edit-video": {
+    timeoutMin: 180,
+    dirs: ["G:/Drive của tôi", path.join(os.homedir(), "Videos")],
+    task: `Dựng video theo yêu cầu bằng skill dựng video phù hợp:
+  talking-head-edit (người nói vào camera: kiến thức, chia sẻ, hướng dẫn bài tập), vlog-review-edit (vlog, review, tour, trải nghiệm, hậu trường),
+  long-to-shorts (cắt video dài thành nhiều clip ngắn), hybrid-explainer (video giải thích / quảng cáo có voice off, ghép footage có sẵn).
+  Sếp không chỉ định thì chọn theo footage và ghi lý do ở "## Giả định".
+- Source: link Google Drive hoặc thư mục trong yêu cầu. Link Drive thì tìm file/thư mục cùng tên trong ổ đã đồng bộ G:/Drive của tôi/ (kho Marketing: G:/Drive của tôi/[HT Fitness] Marketing). Không tìm thấy source → ghi can-sep.md, không tải footage từ nơi khác.
+- Skill báo thiếu công cụ (check_env) → ghi can-sep.md liệt kê công cụ thiếu và lệnh cài, không tự cài.
+- Bỏ qua quy định thư mục xuất của skill: thành phẩm (.mp4, .srt, ảnh bìa .jpg) để thẳng trong thư mục làm việc, tên file không dấu; file tạm để trong thư mục con _tam/.
+- Mỗi video thêm một bản xem trước nhẹ <tên>_preview.mp4 (720p, dưới 45 MB) để Sếp duyệt trên điện thoại.
+- ket-qua.md: từng video (tên file, thời lượng, skill đã dùng, hook, cấu trúc cảnh), ghi chú, "## Giả định".`,
+  },
+  "dang-bai": {
+    timeoutMin: 25,
+    task: `Lập PHIẾU ĐĂNG theo skill post-scheduler, chỉ làm Bước 1–4 (xác định lô, chuẩn bị nội dung, soạn bản từng nền tảng, lập phiếu). KHÔNG mở trình duyệt để đăng ở bước này.
+- Nội dung đăng lấy từ "Kết quả các phòng trước" (bài đã duyệt, ảnh, video — đường dẫn file ở dòng "File:"), hoặc từ yêu cầu của Sếp.
+- Caption phải đúng giọng skill content của đúng thương hiệu / trang. Footer, hotline lấy từ Thư viện.
+- Sếp không nói nền tảng / trang / giờ: chọn theo skill (trang đúng brand, khung giờ đề xuất, ngày cụ thể trong tương lai) và ghi ở "## Giả định".
+- ket-qua.md là PHIẾU ĐĂNG. Sếp duyệt phiếu = cho phép phòng "Đăng bài · lên lịch" làm đúng như phiếu, nên phiếu phải đủ và chính xác:
+  bảng tóm tắt (nền tảng · trang đích tên + link · giờ đăng GMT+7 ngày cụ thể · file đính kèm · dòng đầu caption), rồi từng bài: caption đầy đủ, hashtag, file (đường dẫn đầy đủ + dung lượng), ảnh bìa / phụ đề nếu có.
+  Ghi rõ bài nào có video từ 10 MB trở lên: lúc lên lịch Sếp phải tự bấm chọn file video.`,
+  },
+  "dang-bai-lich": {
+    timeoutMin: 45,
+    chrome: true,
+    rule4: RULE4_PUBLISH,
+    task: `Thực hiện PHIẾU ĐĂNG Sếp đã duyệt (kết quả phòng "Đăng bài · lập phiếu" trong "Kết quả các phòng trước") theo skill post-scheduler Bước 5–6; đọc references của skill cho từng nền tảng trước khi làm.
+- Làm ĐÚNG phiếu: đúng trang, giờ, caption, file. Khác phiếu ở bất kỳ điểm nào (không thấy trang, giờ đã qua, thiếu file…) → dừng, ghi can-sep.md.
+- Ảnh và file dưới 10 MB: tự tải lên. Video từ 10 MB: điền mọi thứ khác, để sẵn đúng tab, ghi tien-do.md, rồi ghi can-sep.md: "Anh mở Chrome tab <tên tab>, bấm Thêm video, chọn <đường dẫn đầy đủ>, xong trả lời: xong". Lần chạy sau đọc tien-do.md, kiểm tra video đã gắn rồi làm tiếp.
+- Bấm "Lên lịch" / "Đăng" chỉ sau khi đã đối chiếu lại toàn bộ với phiếu.${CHROME_RULES}
+- ket-qua.md: từng bài — nền tảng, trang, giờ đã hẹn, link bài hoặc link danh sách bài đã lên lịch, ghi chú.`,
+  },
+  "phieu-base": {
+    timeoutMin: 20,
+    chrome: true,
+    task: `Đọc ticket Base Service "Sản xuất nội dung" theo skill base-content-ticket, CHỈ làm bước 1 (Đọc order). Link ticket nằm trong yêu cầu của Sếp; không có link → can-sep.md.
+- Không sửa gì trên Base ở bước này.${CHROME_RULES}
+- Brand / page trong ticket khác brand Sếp chọn cho việc này → ghi can-sep.md.
+- ket-qua.md là BRIEF cho các phòng sau: link ticket, brand, page đăng, định dạng, nền tảng, thời hạn, nội dung order (giữ nguyên số liệu, giá trị quà, tên khách), tệp đính kèm (tải ảnh đính kèm vào thư mục làm việc nếu được), người phụ trách các bước.`,
+  },
+  "phieu-base-xong": {
+    timeoutMin: 25,
+    chrome: true,
+    rule4: RULE4_BASE,
+    task: `Cập nhật ticket Base theo skill base-content-ticket bước 5 (Điền trường và đẩy phiếu). Link ticket ở kết quả phòng "Phiếu base · đọc order".
+- Điền link bài đăng / bài đã lên lịch (kết quả phòng "Đăng bài · lên lịch"), sản phẩm (ảnh / video), các trường bắt buộc.
+- Chỉ hoàn tất các bước giao cho toannq; tới bước của người khác thì dừng, ghi lại.${CHROME_RULES}
+- ket-qua.md: các trường đã điền, các bước đã hoàn tất, bước đang dừng ở ai.`,
   },
 };
 
@@ -47,7 +107,10 @@ function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, librar
   const def = ROOM_TASK[room];
   const prev = Object.entries(task.outputs || {})
     .filter(([r, o]) => r !== room && o && o.text)
-    .map(([r, o]) => `### ${rooms[r] ? rooms[r].name : r}\n${clip(o.text, 8000)}`).join("\n\n");
+    .map(([r, o]) => {
+      const files = (o.files || []).map((f) => slash(f.local || f.name)).join("\n- File: ");
+      return `### ${rooms[r] ? rooms[r].name : r}\n${clip(o.text, 8000)}${files ? `\n- File: ${files}` : ""}`;
+    }).join("\n\n");
   const mine = task.outputs && task.outputs[room] && task.outputs[room].text;
   const due = task.due_at ? new Date(task.due_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "không đặt";
 
@@ -70,8 +133,9 @@ ${def.task}
 2. Kết quả cuối ghi vào file ket-qua.md (tiếng Việt, Markdown). Không có ket-qua.md nghĩa là việc thất bại.
 3. Thiếu thông tin quan trọng tới mức không thể làm đúng: không đoán bừa. Ghi câu hỏi ngắn cho Sếp vào can-sep.md (có sẵn lựa chọn a / b nếu được) rồi dừng, không tạo ket-qua.md.
    Thiếu chi tiết nhỏ: tự chọn mặc định hợp lý và ghi lại ở mục "## Giả định" cuối ket-qua.md.
-4. Không đăng bài, không gửi tin nhắn hay email, không xóa hoặc sửa file ngoài thư mục làm việc, không cài phần mềm.
-5. Câu trả lời cuối cùng của bạn: 1–2 câu tóm tắt đã làm gì.
+${def.rule4 || "4. Không đăng bài, không gửi tin nhắn hay email, không xóa hoặc sửa file ngoài thư mục làm việc, không cài phần mềm."}
+5. Nếu thư mục làm việc có tien-do.md (lần chạy trước để lại), đọc trước và làm tiếp từ đó, không làm lại từ đầu. Phải dừng giữa chừng để hỏi Sếp thì ghi đã làm tới đâu vào tien-do.md.
+6. Câu trả lời cuối cùng của bạn: 1–2 câu tóm tắt đã làm gì.
 `;
 }
 

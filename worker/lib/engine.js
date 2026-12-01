@@ -8,6 +8,7 @@ const { esc } = require("./telegram");
 const { syncLibrary } = require("./library");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
+const VID = /\.(mp4|mov)$/i;
 const KEEP = /\.(png|jpe?g|webp|gif|pdf|mp4|mov|srt|txt|md|html|tiff?)$/i;
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 
@@ -40,7 +41,9 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   async function tick() {
     if (running.size >= cfg.maxParallel) return false;
     const busy = new Set([...running.values()].map((r) => r.room));
-    const free = workerRooms().filter((r) => !busy.has(r));
+    // Chỉ một phòng dùng Chrome chạy một lúc (cùng một trình duyệt của Sếp).
+    const chromeBusy = [...busy].some((r) => ROOM_TASK[r] && ROOM_TASK[r].chrome);
+    const free = workerRooms().filter((r) => !busy.has(r) && !(chromeBusy && ROOM_TASK[r].chrome));
     const t = await store.nextTask(free);
     if (!t) return false;
     const claimed = await store.claim(t.id);
@@ -67,7 +70,9 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       catch (e) { log(`  [thư viện] lỗi đồng bộ: ${e.message}`); }
     }
     const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library });
-    const r = await runner({ prompt, cwd: dir, timeoutMin: ROOM_TASK[room].timeoutMin, model: cfg.model, extraDirs: library.map((l) => l.dir) });
+    const def = ROOM_TASK[room];
+    const extraDirs = [...library.map((l) => l.dir), ...(def.dirs || []).filter((d) => fs.existsSync(d))];
+    const r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: cfg.model, extraDirs, chrome: !!def.chrome });
     const fresh = (f) => fs.existsSync(f);
 
     if (r.ok && fresh(res)) {
@@ -126,9 +131,16 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       const prev = t.pipeline[t.step - 1], o = t.outputs[prev];
       const imgs = (o.files || []).filter((f) => IMG.test(f.name) && f.local).map((f) => f.local);
       if (imgs.length) await tg.sendPhotos(imgs, opts).catch((e) => log(`[telegram] ảnh: ${e.message}`));
+      const vids = (o.files || []).filter((f) => VID.test(f.name) && f.local);
+      const preview = vids.find((f) => /_preview\./i.test(f.name)) || vids[0];
+      if (preview && tg.sendVideo) {
+        const sent = await tg.sendVideo(preview.local, `#${t.id} ${t.title} — bản xem trước`, opts).catch(() => false);
+        if (!sent) log(`[telegram] video ${preview.name} lớn quá 50 MB, xem trên PC`);
+      }
       const body = (o.text || "").slice(0, 2800);
-      await tg.send(`Cần duyệt ${label(t)}\nPhòng ${esc(roomName(prev))} đã làm xong:\n\n${esc(body)}${o.text && o.text.length > 2800 ? "\n…" : ""}`,
-        [[{ text: "Duyệt", callback_data: `ok:${t.id}` }, { text: "Yêu cầu sửa", callback_data: `sua:${t.id}` }], ...appBtn()], opts);
+      const warn = t.pipeline[t.step + 1] === "dang-bai-lich" ? "\n⚠️ Đây là PHIẾU ĐĂNG: bấm Duyệt nghĩa là cho phòng Đăng bài tự đăng / hẹn giờ đúng như phiếu." : "";
+      await tg.send(`Cần duyệt ${label(t)}\nPhòng ${esc(roomName(prev))} đã làm xong:${warn}\n\n${esc(body)}${o.text && o.text.length > 2800 ? "\n…" : ""}`,
+        [[{ text: t.pipeline[t.step + 1] === "dang-bai-lich" ? "Duyệt & cho đăng" : "Duyệt", callback_data: `ok:${t.id}` }, { text: "Yêu cầu sửa", callback_data: `sua:${t.id}` }], ...appBtn()], opts);
     } else if (k === "hoi") {
       await tg.send(`Cần anh trả lời ${label(t)}\nPhòng ${esc(roomName(t.room))} hỏi:\n\n${esc(t.ask)}`,
         [[{ text: "Trả lời", callback_data: `tl:${t.id}` }], ...appBtn()], opts);

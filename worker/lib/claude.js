@@ -41,10 +41,11 @@ const safeList = (d) => { try { return fs.readdirSync(d); } catch { return []; }
 
 const ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "WebSearch", "WebFetch", "TodoWrite"];
 
-function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [] }) {
+function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], chrome = false }) {
   return new Promise((resolve) => {
     const args = ["-p", "--output-format", "json", "--no-session-persistence",
-      "--permission-mode", "acceptEdits", "--allowedTools", ALLOWED.join(","), "--add-dir", cwd];
+      "--permission-mode", "acceptEdits", "--allowedTools", [...ALLOWED, ...(chrome ? ["mcp__claude-in-chrome"] : [])].join(","), "--add-dir", cwd];
+    if (chrome) args.push("--chrome");
     for (const d of extraDirs) args.push("--add-dir", d);
     if (model) args.push("--model", model);
     const env = { ...process.env };

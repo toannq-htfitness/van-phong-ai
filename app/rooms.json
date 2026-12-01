@@ -1,21 +1,29 @@
 {
-  "_ghi_chu": "Danh sách phòng, quy trình và thương hiệu. App và worker cùng đọc file này. 'bat': true = phòng đã chạy tự động ở Bản 1.",
+  "_ghi_chu": "Danh sách phòng, quy trình và thương hiệu. App và worker cùng đọc file này. 'bat': true = phòng chạy tự động. 'nha': gộp nhiều phòng thành một ô trong ngôi nhà.",
   "phong": [
     { "ma": "hoc-kien-thuc", "ten": "Học kiến thức mới", "bat": false },
     { "ma": "quet-doi-thu", "ten": "Quét đối thủ & từ khóa", "bat": false },
     { "ma": "lap-ke-hoach", "ten": "Lập kế hoạch", "bat": false },
     { "ma": "viet-content", "ten": "Viết content", "bat": true },
     { "ma": "design-anh", "ten": "Design ảnh", "bat": true },
-    { "ma": "edit-video", "ten": "Edit video", "bat": false },
-    { "ma": "phieu-base", "ten": "Phiếu base", "bat": false },
-    { "ma": "dang-bai", "ten": "Đăng bài", "bat": false },
+    { "ma": "edit-video", "ten": "Edit video", "bat": true },
+    { "ma": "phieu-base", "ten": "Phiếu base · đọc order", "bat": true, "nha": "Phiếu base" },
+    { "ma": "phieu-base-xong", "ten": "Phiếu base · cập nhật", "bat": true, "nha": "Phiếu base" },
+    { "ma": "dang-bai", "ten": "Đăng bài · lập phiếu", "bat": true, "nha": "Đăng bài" },
+    { "ma": "dang-bai-lich", "ten": "Đăng bài · lên lịch", "bat": true, "nha": "Đăng bài" },
     { "ma": "bao-cao", "ten": "Báo cáo hiệu quả", "bat": false },
     { "ma": "nha-sep", "ten": "Nhà Sếp", "bat": true, "nguoi": true }
   ],
   "quy_trinh": [
     { "ma": "bai-viet", "ten": "Bài viết", "buoc": ["viet-content", "nha-sep"] },
     { "ma": "bai-viet-anh", "ten": "Bài viết + ảnh", "buoc": ["viet-content", "nha-sep", "design-anh", "nha-sep"] },
-    { "ma": "anh", "ten": "Chỉ ảnh", "buoc": ["design-anh", "nha-sep"] }
+    { "ma": "anh", "ten": "Chỉ ảnh", "buoc": ["design-anh", "nha-sep"] },
+    { "ma": "bai-viet-anh-dang", "ten": "Bài viết + ảnh + đăng", "buoc": ["viet-content", "nha-sep", "design-anh", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich"] },
+    { "ma": "video", "ten": "Dựng video", "buoc": ["edit-video", "nha-sep"] },
+    { "ma": "video-dang", "ten": "Dựng video + đăng", "buoc": ["edit-video", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich"] },
+    { "ma": "dang-co-san", "ten": "Đăng nội dung có sẵn", "buoc": ["dang-bai", "nha-sep", "dang-bai-lich"] },
+    { "ma": "phieu-base-anh", "ten": "Phiếu base: bài + ảnh", "buoc": ["phieu-base", "viet-content", "nha-sep", "design-anh", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] },
+    { "ma": "phieu-base-video", "ten": "Phiếu base: video", "buoc": ["phieu-base", "edit-video", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] }
   ],
   "thuong_hieu": [
     { "ma": "HFP", "ten": "HT Fitness Private", "nhom": "HT" },

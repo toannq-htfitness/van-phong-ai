@@ -181,8 +181,14 @@ function renderSep() {
 
 function renderPhong() {
   const live = visible().filter((t) => !["xong", "huy", "loi"].includes(t.status));
-  const tiles = META.phong.map((r) => {
-    const here = live.filter((t) => t.room === r.ma).sort(sortU);
+  // Phòng có cùng "nha" (vd. Đăng bài · lập phiếu / · lên lịch) gộp thành một ô.
+  const groups = [];
+  for (const r of META.phong) {
+    const key = r.nha || r.ma, g = groups.find((x) => x.key === key);
+    if (g) { g.codes.push(r.ma); g.bat = g.bat || r.bat; } else groups.push({ key, ma: r.ma, ten: r.nha || r.ten, bat: r.bat, nguoi: r.nguoi, codes: [r.ma] });
+  }
+  const tiles = groups.map((r) => {
+    const here = live.filter((t) => r.codes.includes(t.room)).sort(sortU);
     const doing = here.filter((t) => t.status === "dang-lam");
     const queued = here.filter((t) => t.status === "cho").length, asking = here.filter((t) => t.status === "cho-sep").length;
     const cls = r.nguoi ? "boss" : !r.bat ? "off" : doing.length ? "busy" : "";
@@ -281,7 +287,9 @@ function renderSheet() {
 
   if (t.status === "cho-sep") {
     const k = kindOf(t);
-    if (k === "duyet") h += `<div class="actions"><button class="ok-btn" data-a="approve">Duyệt, chuyển khâu tiếp</button>
+    const publish = t.pipeline[t.step + 1] === "dang-bai-lich";
+    if (k === "duyet" && publish) h += `<div class="block ask"><h3>Đây là phiếu đăng</h3>Bấm duyệt nghĩa là cho phòng Đăng bài tự đăng / hẹn giờ ĐÚNG như phiếu trên Chrome của anh. Sai chỗ nào thì Yêu cầu sửa.</div>`;
+    if (k === "duyet") h += `<div class="actions"><button class="ok-btn" data-a="approve">${publish ? "Duyệt phiếu, cho đăng" : "Duyệt, chuyển khâu tiếp"}</button>
       <textarea id="note" rows="3" placeholder="Cần sửa gì? (VD: hook mạnh hơn, bỏ giá)"></textarea><button class="ghost" data-a="revise">Gửi yêu cầu sửa</button></div>`;
     else h += `<div class="actions"><textarea id="note" rows="3" placeholder="${k === "hoi" ? "Câu trả lời của anh" : "Link source, từ khóa, dữ liệu…"}"></textarea><button class="primary" data-a="answer">${k === "hoi" ? "Trả lời" : "Gửi dữ liệu"}</button></div>`;
   }
@@ -387,7 +395,13 @@ function wire() {
   $("#brandFilter").addEventListener("change", (e) => { brandFilter = e.target.value; try { localStorage.setItem("vp-brand", brandFilter); } catch {} render(); });
 
   const flowSel = $("#fFlow");
-  const hint = () => { const f = META.quy_trinh.find((x) => x.ma === flowSel.value); $("#flowHint").textContent = f ? f.buoc.map(roomName).join(" › ") : ""; };
+  const hint = () => {
+    const f = META.quy_trinh.find((x) => x.ma === flowSel.value); if (!f) { $("#flowHint").textContent = ""; return; }
+    const need = f.buoc[0] === "phieu-base" ? " — Dán link ticket Base vào Yêu cầu chi tiết."
+      : f.buoc.includes("edit-video") ? " — Dán link Drive / thư mục footage vào Yêu cầu chi tiết."
+      : f.buoc[0] === "dang-bai" ? " — Ghi nội dung / file cần đăng, trang và giờ nếu có." : "";
+    $("#flowHint").textContent = f.buoc.map(roomName).join(" › ") + need;
+  };
   flowSel.addEventListener("change", hint); hint();
   $("#newTask").addEventListener("input", () => { $("#newErr").textContent = ""; });
   $("#newTask").addEventListener("submit", async (e) => {

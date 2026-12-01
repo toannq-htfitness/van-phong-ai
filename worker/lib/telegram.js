@@ -6,7 +6,7 @@ const path = require("path");
 const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 function createTelegram({ token, chatId, log = console.log }) {
-  if (!token) return { enabled: false, async send() {}, async sendPhotos() {}, async poll() {}, async api() {} };
+  if (!token) return { enabled: false, async send() {}, async sendPhotos() {}, async sendVideo() {}, async poll() {}, async api() {} };
   const base = `https://api.telegram.org/bot${token}/`;
 
   async function api(method, body) {
@@ -41,6 +41,19 @@ function createTelegram({ token, chatId, log = console.log }) {
     await fetch(base + "sendMediaGroup", { method: "POST", body: form });
   }
 
+  // Gửi video xem trước (Telegram bot nhận tối đa 50 MB).
+  async function sendVideo(file, caption, opts = {}) {
+    if (!chatId || !fs.existsSync(file) || fs.statSync(file).size >= 49 * 1024 * 1024) return false;
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    if (caption) form.append("caption", caption.slice(0, 1000));
+    form.append("supports_streaming", "true");
+    if (opts.disable_notification) form.append("disable_notification", "true");
+    form.append("video", new Blob([fs.readFileSync(file)]), path.basename(file));
+    const res = await fetch(base + "sendVideo", { method: "POST", body: form });
+    return res.ok;
+  }
+
   // Vòng nghe tin (long polling). handler({ kind: "callback"|"message", ... })
   async function poll(handler, isStopped = () => false) {
     let offset = 0;
@@ -65,7 +78,7 @@ function createTelegram({ token, chatId, log = console.log }) {
     }
   }
 
-  return { enabled: true, api, send, sendPhotos, poll };
+  return { enabled: true, api, send, sendPhotos, sendVideo, poll };
 }
 
 module.exports = { createTelegram, esc };
