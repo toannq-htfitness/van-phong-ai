@@ -1,0 +1,67 @@
+"use strict";
+// Nói chuyện với Supabase qua REST (không cần thư viện ngoài). Dùng khóa service_role nên bỏ qua RLS:
+// chỉ chạy trên máy của anh.
+
+function createStore({ url, key }) {
+  if (!url || !key) throw new Error("Thiếu supabaseUrl hoặc supabaseServiceKey trong worker/config.json");
+  // Khóa mới (sb_secret_…) chỉ gửi ở header apikey; khóa cũ dạng JWT (eyJ…) gửi thêm Authorization.
+  const base = /^eyJ/.test(key) ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
+
+  async function req(method, p, body, extra = {}) {
+    const res = await fetch(url + p, {
+      method,
+      headers: { ...base, "Content-Type": "application/json", ...extra },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`Supabase ${method} ${p.split("?")[0]} → ${res.status}: ${text.slice(0, 300)}`);
+    return text ? JSON.parse(text) : null;
+  }
+  const q = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+
+  return {
+    async nextTask(rooms) {
+      if (!rooms.length) return null;
+      const rows = await req("GET", `/rest/v1/tasks?${q({ status: "eq.cho", room: `in.(${rooms.join(",")})`, order: "urgency.asc,due_at.asc.nullslast,created_at.asc", limit: 1 })}`);
+      return rows[0] || null;
+    },
+    // Nhận việc: chỉ thành công nếu việc vẫn đang "cho" (tránh hai worker cùng nhận).
+    async claim(id) {
+      const rows = await req("PATCH", `/rest/v1/tasks?${q({ id: `eq.${id}`, status: "eq.cho" })}`,
+        { status: "dang-lam", locked_at: new Date().toISOString() }, { Prefer: "return=representation" });
+      return rows[0] || null;
+    },
+    // Sửa việc; `where` thêm điều kiện (ví dụ { status: "dang-lam" }) để không ghi đè thay đổi của Sếp.
+    async patch(id, fields, where = {}) {
+      const filt = { id: `eq.${id}` };
+      for (const [k, v] of Object.entries(where)) filt[k] = `eq.${v}`;
+      const rows = await req("PATCH", `/rest/v1/tasks?${q(filt)}`, fields, { Prefer: "return=representation" });
+      return rows[0] || null;
+    },
+    async get(id) {
+      const rows = await req("GET", `/rest/v1/tasks?${q({ id: `eq.${id}` })}`);
+      return rows[0] || null;
+    },
+    async list(filter = {}, order = "urgency.asc,created_at.asc") {
+      const f = {};
+      for (const [k, v] of Object.entries(filter)) f[k] = v;
+      return req("GET", `/rest/v1/tasks?${q({ ...f, order })}`);
+    },
+    async listStale(minutes) {
+      const cut = new Date(Date.now() - minutes * 60000).toISOString();
+      return req("GET", `/rest/v1/tasks?${q({ status: "eq.dang-lam", locked_at: `lt.${cut}` })}`);
+    },
+    async event(task_id, kind, room, message) {
+      try { await req("POST", "/rest/v1/task_events", { task_id, kind, room, message: String(message || "").slice(0, 2000) }); } catch { /* nhật ký không quan trọng */ }
+    },
+    async upload(objectPath, buf, contentType) {
+      const res = await fetch(`${url}/storage/v1/object/ket-qua/${objectPath.split("/").map(encodeURIComponent).join("/")}`, {
+        method: "POST", headers: { ...base, "Content-Type": contentType, "x-upsert": "true" }, body: buf,
+      });
+      if (!res.ok) throw new Error(`Tải ảnh lên lỗi ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      return objectPath;
+    },
+  };
+}
+
+module.exports = { createStore };

@@ -1,0 +1,334 @@
+// Văn phòng AI — app điện thoại. Không cần build: chỉ HTML + JS.
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const CFG = window.VP_CONFIG || {};
+const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey;
+
+let META, ROOMS = {}, tasks = [], tab = "sep", openId = null, brandFilter = "";
+try { brandFilter = localStorage.getItem("vp-brand") || ""; tab = localStorage.getItem("vp-tab") || "sep"; } catch {}
+
+// ---------- Logic chung (giống trigger tasks_normalize trong schema.sql) ----------
+function normalize(t, old) {
+  const n = t.pipeline.length;
+  if (t.step < 0) t.step = 0;
+  if (t.step >= n) { t.room = "xong"; if (t.status !== "huy") t.status = "xong"; t.ask = null; }
+  else { t.room = t.pipeline[t.step]; if (t.room === "nha-sep" && t.status === "cho") t.status = "cho-sep"; }
+  if (old && t.status === "cho-sep" && old.status !== "cho-sep") t.last_reminded_at = null;
+  t.updated_at = new Date().toISOString();
+  return t;
+}
+const kindOf = (t) => {
+  if (t.ask) return "hoi";
+  const prev = t.pipeline[t.step - 1];
+  return t.room === "nha-sep" && prev && t.outputs?.[prev] ? "duyet" : "nhap";
+};
+const KIND_TEXT = { duyet: "Chờ anh duyệt", hoi: "Phòng đang hỏi anh", nhap: "Cần anh gửi dữ liệu" };
+const roomName = (k) => ROOMS[k]?.ten || (k === "xong" ? "Xong" : k);
+const urgName = (u) => META.muc_khan.find((m) => m.so === u)?.ten || u;
+
+// ---------- Kết nối dữ liệu: Supabase hoặc Demo ----------
+let api;
+async function makeSupabase() {
+  const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/+esm");
+  const sb = createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+  const urlCache = new Map();
+  return {
+    async session() { return (await sb.auth.getSession()).data.session; },
+    async login(email, password) { const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; },
+    async logout() { await sb.auth.signOut(); },
+    async list() {
+      const since = new Date(Date.now() - 30 * 864e5).toISOString();
+      const { data, error } = await sb.from("tasks").select("*").or(`status.not.in.(xong,huy),updated_at.gt.${since}`).order("updated_at", { ascending: false }).limit(400);
+      if (error) throw error; return data;
+    },
+    async create(t) { const { data, error } = await sb.from("tasks").insert(t).select().single(); if (error) throw error; return data; },
+    async update(id, fields, where = {}) {
+      let q = sb.from("tasks").update(fields).eq("id", id);
+      for (const [k, v] of Object.entries(where)) q = q.eq(k, v);
+      const { data, error } = await q.select(); if (error) throw error;
+      if (!data.length) throw new Error("Việc vừa thay đổi ở nơi khác, tải lại rồi thử lại.");
+      return data[0];
+    },
+    async event(task_id, kind, room, message) { await sb.from("task_events").insert({ task_id, kind, room, message }); },
+    async imageUrl(path) {
+      const c = urlCache.get(path); if (c && c.exp > Date.now()) return c.url;
+      const { data } = await sb.storage.from("ket-qua").createSignedUrl(path, 3600);
+      if (data) urlCache.set(path, { url: data.signedUrl, exp: Date.now() + 3300e3 });
+      return data?.signedUrl;
+    },
+    subscribe(cb) { sb.channel("tasks").on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, cb).subscribe(); },
+  };
+}
+
+function makeDemo() {
+  const KEY = "vp-demo-tasks";
+  const h = (n) => new Date(Date.now() - n * 36e5).toISOString();
+  const seed = () => [
+    { title: "Ưu đãi tháng 12 cho hội viên mới", brand: "TLG", urgency: 1, pipeline: ["viet-content", "nha-sep"], step: 1, status: "cho", created_at: h(5),
+      brief: "Giảm 30% gói 6 tháng, hạn 15/12. Giọng anh em phòng tập.",
+      outputs: { "viet-content": { at: h(1), summary: "Viết bài ưu đãi theo giọng TLG", text: "## Tiêu đề / hook\nCuối năm rồi, bụng vẫn chưa chịu đi?\n\n## Bài viết\nAnh em ơi, tháng 12 này The Legend Gym chơi lớn: **giảm 30% gói 6 tháng** cho hội viên mới.\n- Đăng ký trước 15/12\n- Tặng 1 buổi PT làm quen\n\n## Hashtag\n#TheLegendGym #UuDaiThang12\n\n## Gợi ý hình ảnh\nChữ lớn \"-30%\", nền phòng tập tối, ánh đèn vàng.\n\n## Giả định\nKhông ghi giá gốc vì Sếp chưa cung cấp." } } },
+    { title: "5 lý do người 40+ nên tập sức mạnh", brand: "HFP", urgency: 2, pipeline: ["viet-content", "nha-sep", "design-anh", "nha-sep"], step: 0, status: "dang-lam", created_at: h(2), brief: "Bài kiến thức longevity, dẫn nghiên cứu." },
+    { title: "Album khai trương cơ sở mới", brand: "HFA", urgency: 3, pipeline: ["design-anh", "nha-sep"], step: 0, status: "cho-sep", created_at: h(3),
+      ask: "Album dạng nào? a) 4 ảnh vuông  b) 1 ảnh ngang + 3 ảnh vuông", brief: "Ảnh khai trương, dùng logo HFA." },
+    { title: "Ảnh từ buổi quay hôm thứ 7", brand: "HFP", urgency: 3, pipeline: ["nha-sep", "design-anh", "nha-sep"], step: 0, status: "cho", created_at: h(1), brief: "Anh gửi link Drive source ảnh buổi quay." },
+    { title: "Lịch học hè Step Up", brand: "STEPUP", urgency: 4, pipeline: ["viet-content", "nha-sep"], step: 0, status: "cho", created_at: h(0.5), brief: "Thông báo lịch học hè, 3 ca/tuần." },
+    { title: "Bài cảm ơn khách hàng tháng 11", brand: "HFP", urgency: 3, pipeline: ["viet-content", "nha-sep"], step: 2, status: "xong", created_at: h(30),
+      outputs: { "viet-content": { at: h(26), text: "## Bài viết\nCảm ơn anh chị đã đồng hành cùng HT Fitness trong tháng 11…" } } },
+  ].map((t, i) => normalize({ id: i + 1, outputs: {}, attempts: 0, ...t }));
+  let rows; try { rows = JSON.parse(localStorage.getItem(KEY)); } catch {}
+  if (!Array.isArray(rows)) rows = seed();
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch {} listeners.forEach((f) => f()); };
+  const listeners = [];
+  // Mô phỏng worker: việc "cho" ở phòng tự động sẽ được làm sau vài giây.
+  setInterval(() => {
+    const w = rows.find((t) => t.status === "dang-lam");
+    if (w) {
+      const r = w.room;
+      w.outputs = { ...w.outputs, [r]: { at: new Date().toISOString(), summary: "Bản demo", text: `## Kết quả demo của phòng ${roomName(r)}\nĐây là dữ liệu mẫu. Khi nối Supabase + worker, Claude sẽ viết thật ở đây.` } };
+      const old = { ...w }; w.step++; w.status = "cho"; w.boss_note = null; normalize(w, old); save(); return;
+    }
+    const n = rows.filter((t) => t.status === "cho" && ROOMS[t.room]?.bat && !ROOMS[t.room]?.nguoi).sort((a, b) => a.urgency - b.urgency || a.id - b.id)[0];
+    if (n) { n.status = "dang-lam"; save(); }
+  }, 6000);
+  return {
+    async session() { return { demo: true }; }, async login() {}, async logout() {},
+    async list() { return JSON.parse(JSON.stringify(rows)); },
+    async create(t) { const r = normalize({ id: Math.max(0, ...rows.map((x) => x.id)) + 1, step: 0, status: "cho", outputs: {}, attempts: 0, created_at: new Date().toISOString(), ...t }); rows.push(r); save(); return r; },
+    async update(id, fields, where = {}) {
+      const t = rows.find((x) => x.id === id);
+      if (!t || Object.entries(where).some(([k, v]) => t[k] !== v)) throw new Error("Việc vừa thay đổi ở nơi khác, tải lại rồi thử lại.");
+      const old = { ...t }; Object.assign(t, fields); normalize(t, old); save(); return t;
+    },
+    async event() {}, async imageUrl() { return null; },
+    subscribe(cb) { listeners.push(cb); },
+    reset() { rows = seed(); save(); },
+  };
+}
+
+// ---------- Hành động của Sếp ----------
+const boss = {
+  approve: (t) => api.update(t.id, { step: t.step + 1, status: "cho", boss_note: null }, { status: "cho-sep", step: t.step }),
+  revise: (t, note) => api.update(t.id, { step: t.step - 1, status: "cho", boss_note: note }, { status: "cho-sep", step: t.step }),
+  answer: (t, text) => api.update(t.id, t.ask ? { status: "cho", ask: null, boss_note: text } : { step: t.step + 1, status: "cho", boss_note: text }, { status: "cho-sep", step: t.step }),
+  retry: (t) => api.update(t.id, { status: "cho", attempts: 0, last_error: null }, { status: "loi" }),
+  cancel: (t) => api.update(t.id, { status: "huy" }),
+  urgency: (t, u) => api.update(t.id, { urgency: u }),
+};
+async function act(fn, t, okMsg, ...args) {
+  try { await fn(t, ...args); api.event?.(t.id, "sep", t.room, okMsg).catch?.(() => {}); toast(okMsg); await reload(); renderSheet(); }
+  catch (e) { toast(e.message || "Có lỗi"); }
+}
+
+// ---------- Hiển thị ----------
+function toast(msg) { const el = $("#toast"); el.textContent = msg; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }
+const visible = () => tasks.filter((t) => !brandFilter || t.brand === brandFilter);
+const urgPill = (t) => `<span class="pill u${t.urgency}">${esc(urgName(t.urgency))}</span>`;
+const late = (t) => t.due_at && Date.parse(t.due_at) < Date.now() && !["xong", "huy"].includes(t.status);
+const dueTxt = (t) => t.due_at ? new Date(t.due_at).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "";
+const sortU = (a, b) => a.urgency - b.urgency || (a.due_at ? Date.parse(a.due_at) : 9e15) - (b.due_at ? Date.parse(b.due_at) : 9e15) || a.id - b.id;
+const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 6e4); return m < 1 ? "vừa xong" : m < 60 ? `${m} phút trước` : m < 1440 ? `${Math.round(m / 60)} giờ trước` : `${Math.round(m / 1440)} ngày trước`; };
+
+function card(t, what) {
+  return `<button class="card" data-open="${t.id}">
+    <span class="meta">${urgPill(t)}<span class="pill">${esc(t.brand)}</span>${late(t) ? `<span class="pill late">Quá hạn ${esc(dueTxt(t))}</span>` : t.due_at ? `<span>Hạn ${esc(dueTxt(t))}</span>` : ""}<span>#${t.id}</span></span>
+    <span class="title">${esc(t.title)}</span>
+    ${what ? `<span class="what">${what}</span>` : ""}
+  </button>`;
+}
+
+function renderSep() {
+  const wait = visible().filter((t) => t.status === "cho-sep").sort(sortU);
+  const errs = visible().filter((t) => t.status === "loi").sort(sortU);
+  $("#badge").hidden = !wait.length; $("#badge").textContent = wait.length;
+  let h = `<div class="sec-title"><h2>Việc chờ anh</h2><small>${wait.length} việc</small></div>`;
+  h += wait.length ? wait.map((t) => {
+    const k = kindOf(t);
+    const detail = k === "hoi" ? esc(t.ask) : k === "duyet" ? `Phòng ${esc(roomName(t.pipeline[t.step - 1]))} đã làm xong` : esc(t.brief || "");
+    return card(t, `<span class="kind">${KIND_TEXT[k]}</span> · ${detail}`);
+  }).join("") : `<p class="empty">Không có việc nào chờ anh. Các phòng đang tự chạy.</p>`;
+  if (errs.length) h += `<div class="sec-title"><h2>Bị lỗi, cần xem</h2><small>${errs.length}</small></div>` + errs.map((t) => card(t, esc(t.last_error || ""))).join("");
+  $("#view-sep").innerHTML = h;
+}
+
+function renderPhong() {
+  const live = visible().filter((t) => !["xong", "huy", "loi"].includes(t.status));
+  const tiles = META.phong.map((r) => {
+    const here = live.filter((t) => t.room === r.ma).sort(sortU);
+    const doing = here.filter((t) => t.status === "dang-lam");
+    const queued = here.filter((t) => t.status === "cho").length, asking = here.filter((t) => t.status === "cho-sep").length;
+    const cls = r.nguoi ? "boss" : !r.bat ? "off" : doing.length ? "busy" : "";
+    const parts = [doing.length ? "Đang làm" : "", queued ? `${queued} xếp hàng` : "", asking ? `${asking} chờ anh trả lời` : ""].filter(Boolean);
+    const state = !r.bat ? "Sắp mở" : r.nguoi ? `${here.length} việc chờ anh` : parts.length ? parts.join(" · ") : "Trống";
+    const bots = r.nguoi || !r.bat ? "" : `<span class="bot" aria-hidden="true"><i class="${doing.length ? "" : "rest"}"></i></span>`;
+    return { r, html: `<div class="room ${cls}"><h3>${esc(r.ten)}</h3><div class="room-state">${bots}${esc(state)}</div>${here.length ? `<ul>${here.slice(0, 5).map((t) => `<li><button data-open="${t.id}"><span class="dot u${t.urgency}"></span><span>${t.status === "dang-lam" ? "▶ " : !r.nguoi && t.status === "cho-sep" ? "? " : ""}${esc(t.title)}</span></button></li>`).join("")}${here.length > 5 ? `<li class="muted" style="font-size:12px">+${here.length - 5} việc nữa</li>` : ""}</ul>` : ""}</div>`, idle: r.bat && !r.nguoi && !doing.length };
+  });
+  const idle = tiles.filter((x) => x.idle).map((x) => x.r.ten);
+  const canteen = `<div class="room canteen"><h3>Căng tin</h3><div class="room-state">${idle.length ? `<span class="bot" aria-hidden="true">${idle.map(() => '<i class="rest"></i>').join("")}</span> Đang nghỉ: ${esc(idle.join(", "))}` : "Không ai nghỉ, cả nhà đang làm"}</div></div>`;
+  $("#view-phong").innerHTML = `<div class="sec-title"><h2>Ngôi nhà</h2><small>${live.filter((t) => t.status === "dang-lam").length} phòng đang làm</small></div><div class="house">${tiles.map((x) => x.html).join("")}${canteen}</div>`;
+}
+
+function renderXong() {
+  const done = visible().filter((t) => ["xong", "huy"].includes(t.status)).sort((a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0));
+  $("#view-xong").innerHTML = `<div class="sec-title"><h2>Đã xong (30 ngày)</h2><small>${done.length} việc</small></div>` +
+    (done.length ? done.map((t) => card(t, t.status === "huy" ? "Đã hủy" : `Xong ${t.updated_at ? esc(ago(t.updated_at)) : ""}`)).join("") : `<p class="empty">Chưa có việc nào xong.</p>`);
+}
+
+function md(s) {
+  const lines = esc(s).split(/\r?\n/); let out = "", list = false;
+  const inline = (x) => x.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+  for (const l of lines) {
+    const hm = /^(#{1,4})\s+(.*)/.exec(l), li = /^\s*[-*•]\s+(.*)/.exec(l);
+    if (li) { if (!list) { out += "<ul>"; list = true; } out += `<li>${inline(li[1])}</li>`; continue; }
+    if (list) { out += "</ul>"; list = false; }
+    if (hm) out += `<h4>${inline(hm[2])}</h4>`; else if (l.trim()) out += `<p>${inline(l)}</p>`;
+  }
+  return out + (list ? "</ul>" : "");
+}
+
+function renderSheet() {
+  const t = tasks.find((x) => x.id === openId);
+  if (!t) { $("#sheet").hidden = true; openId = null; return; }
+  const flow = t.pipeline.map((r, i) => `<span class="${i < t.step || t.status === "xong" ? "done" : i === t.step && t.status !== "huy" ? "now" : ""}">${esc(roomName(r))}</span>`).join("<i>›</i>");
+  const st = { cho: "Đang xếp hàng", "dang-lam": "Phòng đang làm", "cho-sep": KIND_TEXT[kindOf(t)], xong: "Hoàn thành", loi: "Bị lỗi", huy: "Đã hủy" }[t.status];
+  let h = `<span class="meta" style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px">${urgPill(t)}<span class="pill">${esc(t.brand)}</span><span class="pill ${t.status === "xong" ? "ok" : ""}">${esc(st)}</span>${t.due_at ? `<span class="pill ${late(t) ? "late" : ""}">Hạn ${esc(dueTxt(t))}</span>` : ""}</span>
+    <h2 id="sheetTitle" style="margin-top:8px">#${t.id} ${esc(t.title)}</h2><div class="flow">${flow}</div>`;
+  if (t.brief) h += `<div class="block"><h3>Yêu cầu</h3><div class="md">${md(t.brief)}</div></div>`;
+  if (t.status === "loi") h += `<div class="block error"><h3>Lỗi</h3>${esc(t.last_error || "Không rõ")}</div>`;
+  if (t.ask) h += `<div class="block ask"><h3>Phòng ${esc(roomName(t.room))} hỏi anh</h3><div class="md">${md(t.ask)}</div></div>`;
+  if (t.boss_note && t.status !== "cho-sep") h += `<div class="block"><h3>Ghi chú của anh cho lượt này</h3><div class="md">${md(t.boss_note)}</div></div>`;
+
+  if (t.status === "cho-sep") {
+    const k = kindOf(t);
+    if (k === "duyet") h += `<div class="actions"><button class="ok-btn" data-a="approve">Duyệt, chuyển khâu tiếp</button>
+      <textarea id="note" rows="3" placeholder="Cần sửa gì? (VD: hook mạnh hơn, bỏ giá)"></textarea><button class="ghost" data-a="revise">Gửi yêu cầu sửa</button></div>`;
+    else h += `<div class="actions"><textarea id="note" rows="3" placeholder="${k === "hoi" ? "Câu trả lời của anh" : "Link source, từ khóa, dữ liệu…"}"></textarea><button class="primary" data-a="answer">${k === "hoi" ? "Trả lời" : "Gửi dữ liệu"}</button></div>`;
+  }
+
+  const outs = t.pipeline.filter((r, i, a) => a.indexOf(r) === i && t.outputs?.[r]);
+  for (const r of outs.reverse()) {
+    const o = t.outputs[r], imgs = (o.files || []).filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+    h += `<div class="block"><h3><span>Kết quả · ${esc(roomName(r))}</span><button class="ghost small" data-copy="${esc(r)}">Chép chữ</button></h3>
+      <div class="md clamp" data-md>${md(o.text || "")}</div><button class="ghost small" data-more>Xem hết</button>
+      ${imgs.length ? `<div class="imgs">${imgs.map((f) => `<a data-img="${esc(f.storage || "")}" target="_blank" rel="noopener"><img alt="${esc(f.name)}" loading="lazy"></a>`).join("")}</div>` : ""}
+      ${(o.files || []).length ? `<div class="files">File trên PC: ${(o.files || []).map((f) => esc(f.local || f.name)).join(" · ")}</div>` : ""}
+      <div class="files">${o.at ? esc(ago(o.at)) : ""}${o.secs ? ` · ${Math.round(o.secs / 60)} phút` : ""}</div></div>`;
+  }
+  if (!["xong", "huy"].includes(t.status)) {
+    h += `<div class="toolbar"><select data-a="urgency" aria-label="Đổi mức khẩn">${META.muc_khan.map((m) => `<option value="${m.so}" ${m.so === t.urgency ? "selected" : ""}>Mức: ${esc(m.ten)}</option>`).join("")}</select>
+      ${t.status === "loi" ? `<button class="primary small" data-a="retry">Giao lại</button>` : ""}<button class="ghost small" data-a="cancel">Hủy việc</button></div>`;
+  }
+  $("#sheetBody").innerHTML = h;
+  $("#sheet").hidden = false;
+  $("#sheetBody").querySelectorAll("[data-img]").forEach(async (a) => {
+    const url = a.dataset.img && await api.imageUrl(a.dataset.img);
+    if (url) { a.href = url; a.querySelector("img").src = url; }
+  });
+  $("#sheetBody").querySelectorAll("[data-md]").forEach((el) => { if (el.scrollHeight <= 270) { el.classList.remove("clamp"); el.nextElementSibling.hidden = true; } });
+}
+
+function render() {
+  renderSep(); renderPhong(); renderXong();
+  document.querySelectorAll(".view").forEach((v) => { v.hidden = v.dataset.view !== tab; });
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  if (openId) renderSheet();
+}
+
+async function reload() {
+  try { tasks = await api.list(); render(); }
+  catch (e) { toast("Không tải được việc: " + (e.message || e)); }
+}
+
+// ---------- Sự kiện ----------
+function wire() {
+  $("#tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-tab]"); if (!b) return;
+    tab = b.dataset.tab; try { localStorage.setItem("vp-tab", tab); } catch {}
+    render(); window.scrollTo({ top: 0 });
+  });
+  document.addEventListener("click", (e) => {
+    const o = e.target.closest("[data-open]");
+    if (o) { openId = +o.dataset.open; renderSheet(); return; }
+    if (e.target.closest("[data-close]")) { $("#sheet").hidden = true; openId = null; }
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && openId) { $("#sheet").hidden = true; openId = null; } });
+  $("#sheetBody").addEventListener("click", async (e) => {
+    const t = tasks.find((x) => x.id === openId); if (!t) return;
+    const more = e.target.closest("[data-more]");
+    if (more) { more.previousElementSibling.classList.remove("clamp"); more.hidden = true; return; }
+    const cp = e.target.closest("[data-copy]");
+    if (cp) { try { await navigator.clipboard.writeText(t.outputs[cp.dataset.copy].text); toast("Đã chép"); } catch { toast("Không chép được"); } return; }
+    const b = e.target.closest("button[data-a]"); if (!b) return;
+    const note = ($("#note")?.value || "").trim();
+    if (b.dataset.a === "approve") return act(boss.approve, t, "Đã duyệt");
+    if (b.dataset.a === "revise") { if (!note) return toast("Ghi cần sửa gì trước đã"); return act(boss.revise, t, "Đã gửi yêu cầu sửa", note); }
+    if (b.dataset.a === "answer") { if (!note) return toast("Nhập câu trả lời trước đã"); return act(boss.answer, t, "Đã gửi", note); }
+    if (b.dataset.a === "retry") return act(boss.retry, t, "Đã giao lại");
+    if (b.dataset.a === "cancel") { if (confirm(`Hủy việc #${t.id}?`)) return act(boss.cancel, t, "Đã hủy việc"); }
+  });
+  $("#sheetBody").addEventListener("change", (e) => {
+    const s = e.target.closest("select[data-a=urgency]"); const t = tasks.find((x) => x.id === openId);
+    if (s && t) act(boss.urgency, t, "Đã đổi mức khẩn", +s.value);
+  });
+
+  $("#brandFilter").addEventListener("change", (e) => { brandFilter = e.target.value; try { localStorage.setItem("vp-brand", brandFilter); } catch {} render(); });
+
+  const flowSel = $("#fFlow");
+  const hint = () => { const f = META.quy_trinh.find((x) => x.ma === flowSel.value); $("#flowHint").textContent = f ? f.buoc.map(roomName).join(" › ") : ""; };
+  flowSel.addEventListener("change", hint); hint();
+  $("#newTask").addEventListener("input", () => { $("#newErr").textContent = ""; });
+  $("#newTask").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target), title = String(f.get("title") || "").trim();
+    if (!title) { $("#newErr").textContent = "Nhập tên việc trước đã."; return; }
+    const flow = META.quy_trinh.find((x) => x.ma === f.get("flow"));
+    const due = f.get("due") ? new Date(f.get("due")).toISOString() : null;
+    const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
+    try {
+      const t = await api.create({ title, brand: f.get("brand"), urgency: +f.get("urgency") || 3, pipeline: flow.buoc, brief: String(f.get("brief") || "").trim(), due_at: due });
+      e.target.reset(); setUrgDefault(); hint(); toast(`Đã giao việc #${t.id}`);
+      tab = "phong"; await reload();
+    } catch (err) { $("#newErr").textContent = err.message || "Không giao được việc"; }
+    finally { btn.disabled = false; }
+  });
+
+  $("#loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const f = new FormData(e.target);
+    try { await api.login(f.get("email"), f.get("password")); $("#login").hidden = true; await start(); }
+    catch (err) { $("#loginErr").textContent = err.message === "Invalid login credentials" ? "Sai email hoặc mật khẩu." : err.message; }
+  });
+  $("#logout").addEventListener("click", async () => { await api.logout(); location.reload(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) reload(); });
+}
+
+function setUrgDefault() { const r = document.querySelector('#fUrg input[value="3"]'); if (r) r.checked = true; }
+
+function fillForm() {
+  const opts = (arr, v, l) => arr.map((x) => `<option value="${esc(x[v])}">${esc(x[l])}</option>`).join("");
+  $("#fBrand").innerHTML = opts(META.thuong_hieu, "ma", "ten");
+  $("#brandFilter").innerHTML = `<option value="">Mọi brand</option>` + opts(META.thuong_hieu, "ma", "ma");
+  $("#brandFilter").value = brandFilter;
+  const flows = META.quy_trinh.filter((q) => q.buoc.every((b) => ROOMS[b]?.bat));
+  $("#fFlow").innerHTML = opts(flows, "ma", "ten");
+  $("#fUrg").innerHTML = `<legend>Mức khẩn</legend>` + META.muc_khan.map((m) => `<label class="u${m.so}" style="background:none"><input type="radio" name="urgency" value="${m.so}"><span>${esc(m.ten)}</span></label>`).join("");
+  setUrgDefault();
+}
+
+let started = false;
+async function start() {
+  if (started) return; started = true;
+  $("#logout").hidden = DEMO;
+  await reload();
+  api.subscribe(() => reload());
+  setInterval(reload, 60000);
+}
+
+(async function boot() {
+  META = await (await fetch("rooms.json", { cache: "no-cache" })).json();
+  for (const r of META.phong) ROOMS[r.ma] = r;
+  fillForm(); wire();
+  $("#mode").hidden = !DEMO;
+  try { api = DEMO ? makeDemo() : await makeSupabase(); }
+  catch { toast("Không tải được thư viện Supabase. Kiểm tra mạng."); return; }
+  if (await api.session()) await start(); else { $("#login").hidden = false; document.querySelectorAll(".view").forEach((v) => { v.hidden = true; }); }
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+})();

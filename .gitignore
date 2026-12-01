@@ -1,0 +1,7 @@
+# Bí mật của máy này — KHÔNG đưa lên GitHub
+worker/config.json
+*.bak
+# Kết quả các phòng (ảnh, bài viết) để trên máy
+ket-qua/
+node_modules/
+*.log

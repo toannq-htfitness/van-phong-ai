@@ -1,0 +1,34 @@
+{
+  "_ghi_chu": "Danh sách phòng, quy trình và thương hiệu. App và worker cùng đọc file này. 'bat': true = phòng đã chạy tự động ở Bản 1.",
+  "phong": [
+    { "ma": "hoc-kien-thuc", "ten": "Học kiến thức mới", "bat": false },
+    { "ma": "quet-doi-thu", "ten": "Quét đối thủ & từ khóa", "bat": false },
+    { "ma": "lap-ke-hoach", "ten": "Lập kế hoạch", "bat": false },
+    { "ma": "viet-content", "ten": "Viết content", "bat": true },
+    { "ma": "design-anh", "ten": "Design ảnh", "bat": true },
+    { "ma": "edit-video", "ten": "Edit video", "bat": false },
+    { "ma": "phieu-base", "ten": "Phiếu base", "bat": false },
+    { "ma": "dang-bai", "ten": "Đăng bài", "bat": false },
+    { "ma": "bao-cao", "ten": "Báo cáo hiệu quả", "bat": false },
+    { "ma": "nha-sep", "ten": "Nhà Sếp", "bat": true, "nguoi": true }
+  ],
+  "quy_trinh": [
+    { "ma": "bai-viet", "ten": "Bài viết", "buoc": ["viet-content", "nha-sep"] },
+    { "ma": "bai-viet-anh", "ten": "Bài viết + ảnh", "buoc": ["viet-content", "nha-sep", "design-anh", "nha-sep"] },
+    { "ma": "anh", "ten": "Chỉ ảnh", "buoc": ["design-anh", "nha-sep"] }
+  ],
+  "thuong_hieu": [
+    { "ma": "HFP", "ten": "HT Fitness Private" },
+    { "ma": "HFA", "ten": "HT Fitness Academy" },
+    { "ma": "HFI", "ten": "HFI" },
+    { "ma": "TLG", "ten": "The Legend Gym" },
+    { "ma": "STEPUP", "ten": "CLB Step Up" },
+    { "ma": "CA-NHAN", "ten": "Cá nhân" }
+  ],
+  "muc_khan": [
+    { "so": 1, "ten": "Gấp" },
+    { "so": 2, "ten": "Cao" },
+    { "so": 3, "ten": "Thường" },
+    { "so": 4, "ten": "Thấp" }
+  ]
+}

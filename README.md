@@ -1,0 +1,89 @@
+# Văn phòng AI — Bản 1
+
+Giao việc trên điện thoại → các phòng (AI agent chạy skill của anh trên PC) làm lần lượt từng khâu → dừng ở **Nhà Sếp** chờ anh duyệt / trả lời → Telegram nhắc theo mức khẩn.
+
+Bản 1 có 2 phòng tự động: **Viết content** và **Design ảnh**, cùng Nhà Sếp. Các phòng khác đã có trên sơ đồ, ghi "Sắp mở".
+
+| Phần | Chạy ở đâu | Chi phí |
+|---|---|---|
+| App (`app/`) | GitHub Pages, mở trên điện thoại như app | 0 đ |
+| Dữ liệu việc (`supabase/schema.sql`) | Supabase gói Free | 0 đ |
+| Worker (`worker/`) | PC của anh, gọi Claude Code | gói Claude anh đang trả |
+| Nhắc việc | Bot Telegram | 0 đ |
+
+---
+
+## Cài đặt một lần (khoảng 20 phút)
+
+### Bước 1. Supabase (nơi lưu việc)
+1. Vào https://supabase.com → **Start your project** → đăng nhập bằng GitHub.
+2. **New project**: tên `van-phong-ai`, Region **Southeast Asia (Singapore)**, tự đặt mật khẩu database (ghi lại, ít dùng).
+3. Menu trái **SQL Editor** → **New query** → dán toàn bộ file `supabase/schema.sql` → **Run**.
+4. Cũng trong SQL Editor, chạy dòng sau (thay bằng email của anh):
+   ```sql
+   insert into public.owners (email) values ('email-cua-anh@gmail.com');
+   ```
+5. **Authentication → Users → Add user → Create new user**: nhập email trên + mật khẩu đăng nhập app, tích **Auto Confirm User**.
+6. **Authentication → Sign In / Providers**: tắt **Allow new users to sign up** (để người lạ không tự tạo tài khoản).
+7. **Project Settings → API** (hoặc **API Keys**), lấy 3 thứ:
+   - **Project URL**
+   - **anon / publishable key**: dán vào `app/config.js`
+   - **service_role / secret key**: chỉ dán vào `worker/config.json`, không đưa ai, không đưa lên mạng.
+
+### Bước 2. Bot Telegram (nhắc việc)
+1. Trong Telegram tìm **@BotFather** → gõ `/newbot` → đặt tên, ví dụ `Văn phòng AI HT` → nhận **token**.
+2. Mở bot vừa tạo, bấm **Start**, nhắn một chữ bất kỳ.
+
+### Bước 3. Cấu hình worker
+1. Chép `worker/config.example.json` thành `worker/config.json`, điền:
+   - `supabaseUrl`, `supabaseServiceKey` (Bước 1)
+   - `telegramToken` (Bước 2)
+2. Mở PowerShell trong thư mục `worker`, chạy:
+   ```
+   node worker.js --tim-chat-id
+   ```
+   Chép số `chat id` vào `telegramChatId`.
+
+### Bước 4. Claude Code dòng lệnh (để các phòng tự làm)
+Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
+1. Cài:
+   ```
+   npm install -g @anthropic-ai/claude-code
+   ```
+2. Mở PowerShell, gõ `claude`, rồi gõ `/login` và đăng nhập tài khoản Claude của anh trên trình duyệt. Xong thì gõ `/exit`.
+3. Kiểm tra tất cả:
+   ```
+   node worker.js --kiem-tra
+   ```
+   Đủ 3 dấu ✓ (Supabase, Telegram, Claude Code) là xong. Telegram sẽ nhận tin "kết nối thành công".
+
+### Bước 5. Đưa app lên mạng
+Đưa repo này lên GitHub (công khai, vì GitHub Pages miễn phí cần repo công khai), bật **Settings → Pages → Source: GitHub Actions**. Link app có dạng `https://<tên-github>.github.io/van-phong-ai/`.
+- Repo công khai **không lộ dữ liệu**: `worker/config.json` và `ket-qua/` đã bị chặn trong `.gitignore`; khóa anon trong `app/config.js` là khóa công khai, dữ liệu được khóa bằng tài khoản của anh.
+- Điền link app vào `appUrl` trong `worker/config.json` để tin Telegram có nút "Mở văn phòng".
+- Trên điện thoại mở link → đăng nhập → **Thêm vào màn hình chính** (iPhone: nút Chia sẻ; Android: menu ⋮).
+
+---
+
+## Dùng hằng ngày
+1. Bật worker: bấm đúp `chay-worker.cmd` (để cửa sổ chạy; đóng cửa sổ = các phòng nghỉ).
+2. Giao việc trên app: tên việc, brand, quy trình, mức khẩn, hạn, yêu cầu chi tiết.
+3. Phòng làm xong → Telegram gửi bài / ảnh kèm nút **Duyệt** / **Yêu cầu sửa**. Bấm "Yêu cầu sửa" rồi trả lời (reply) tin bot gửi lại, ghi cần sửa gì.
+4. Phòng thiếu thông tin → nó hỏi anh (Telegram + mục Nhà Sếp), anh trả lời là nó làm tiếp.
+5. Gõ `/ds` cho bot để xem việc đang chờ anh.
+
+**Kết quả** nằm ở `ket-qua/<ngày>_<BRAND>_<tên-việc>_<số>/<phòng>/` trên PC. Ảnh cũng được đưa lên Supabase để xem trên điện thoại.
+
+**Nhắc lại** khi việc còn chờ anh: Gấp mỗi 1 giờ, Cao 3 giờ, Thường 6 giờ, Thấp 12 giờ; từ 22h–7h nhắc không kêu chuông (đổi trong `worker/config.json`).
+
+## Giới hạn cần biết
+- PC tắt thì anh vẫn giao việc và duyệt được, nhưng các phòng chỉ làm khi worker chạy.
+- Mỗi lượt phòng làm tốn lượt dùng của gói Claude. Giữ `maxParallel` = 1.
+- Supabase Free: 500 MB dữ liệu, 1 GB ảnh; dự án tạm dừng nếu 7 ngày không ai dùng (vào dashboard bấm Restore là chạy lại).
+- Worker cho Claude quyền chạy lệnh trong thư mục kết quả để dựng ảnh. Chỉ tài khoản của anh tạo được việc; đừng chia sẻ khóa `service_role`.
+- Phòng không bao giờ tự đăng bài hay gửi tin: lời dặn cấm việc đó và Bản 1 chưa mở phòng Đăng bài.
+
+## Sửa / mở rộng
+- Thêm phòng, quy trình, brand: `app/rooms.json` (`"bat": true` = bật).
+- Cách một phòng làm việc (lời dặn cho Claude): `worker/lib/prompts.js`.
+- Chạy thử không cần mạng: `cd worker` rồi `node test/engine.test.js`. App để trống `app/config.js` sẽ chạy chế độ Demo.

@@ -1,0 +1,86 @@
+"use strict";
+// Gọi Claude Code ở chế độ tự chạy (claude -p) cho một phòng. Lời dặn đưa qua stdin.
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const { spawn, spawnSync } = require("child_process");
+
+// Tìm lệnh claude: config → PATH → bản đi kèm app Claude desktop (mới nhất).
+function findClaude(cfgBin) {
+  if (cfgBin) return cfgBin;
+  const which = spawnSync(process.platform === "win32" ? "where" : "which", ["claude"], { encoding: "utf8", windowsHide: true });
+  if (which.status === 0) {
+    const lines = which.stdout.split(/\r?\n/).filter(Boolean);
+    const exe = lines.find((l) => /\.exe$/i.test(l)) || lines.find((l) => /\.cmd$/i.test(l)) || lines[0];
+    if (exe) return /\.cmd$/i.test(exe) ? unwrapCmd(exe) : exe;
+  }
+  const root = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Claude-Data");
+  const found = [];
+  try {
+    for (const a of fs.readdirSync(root)) {
+      const cc = path.join(root, a, "claude-code");
+      for (const v of safeList(cc)) for (const h of safeList(path.join(cc, v))) {
+        const exe = path.join(cc, v, h, "claude.exe");
+        if (fs.existsSync(exe)) found.push({ exe, t: fs.statSync(exe).mtimeMs });
+      }
+    }
+  } catch { /* không có */ }
+  found.sort((x, y) => y.t - x.t);
+  return found[0] ? found[0].exe : null;
+}
+// claude.cmd của npm chỉ gọi lại bin\claude.exe; gọi thẳng exe để đường dẫn có dấu cách không bị tách.
+function unwrapCmd(cmd) {
+  try {
+    const m = /"%dp0%\\([^"]+\.exe)"/i.exec(fs.readFileSync(cmd, "utf8"));
+    const exe = m && path.join(path.dirname(cmd), m[1]);
+    if (exe && fs.existsSync(exe)) return exe;
+  } catch { /* giữ nguyên */ }
+  return cmd;
+}
+const safeList = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
+
+const ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "WebSearch", "WebFetch", "TodoWrite"];
+
+function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [] }) {
+  return new Promise((resolve) => {
+    const args = ["-p", "--output-format", "json", "--no-session-persistence",
+      "--permission-mode", "acceptEdits", "--allowedTools", ALLOWED.join(","), "--add-dir", cwd];
+    for (const d of extraDirs) args.push("--add-dir", d);
+    if (model) args.push("--model", model);
+    const env = { ...process.env };
+    for (const k of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"]) delete env[k];
+    const started = Date.now();
+    let child;
+    try {
+      child = spawn(bin, args, { cwd, env, windowsHide: true, shell: /\.cmd$/i.test(bin) });
+    } catch (e) {
+      return resolve({ ok: false, error: `Không chạy được Claude: ${e.message}` });
+    }
+    let out = "", err = "", timedOut = false;
+    child.stdout.on("data", (d) => { out += d; });
+    child.stderr.on("data", (d) => { err += d; if (err.length > 20000) err = err.slice(-20000); });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+      else child.kill("SIGKILL");
+    }, timeoutMin * 60000);
+    child.on("error", (e) => { clearTimeout(timer); resolve({ ok: false, error: `Không chạy được Claude: ${e.message}` }); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      const secs = Math.round((Date.now() - started) / 1000);
+      if (timedOut) return resolve({ ok: false, error: `Quá thời gian ${timeoutMin} phút`, secs });
+      let j = null;
+      try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch { /* không phải JSON */ }
+      if (!j) return resolve({ ok: false, error: `Claude thoát mã ${code}: ${(err || out).trim().slice(-400)}`, secs });
+      const text = String(j.result || "");
+      if (j.is_error) {
+        const login = /not logged in|\/login|invalid api key|authentication/i.test(text);
+        return resolve({ ok: false, error: login ? "Claude Code chưa đăng nhập trên máy này (mở terminal, gõ: claude  rồi /login)" : `Claude báo lỗi: ${text.slice(0, 400)}`, needLogin: login, secs });
+      }
+      resolve({ ok: true, summary: text.trim().slice(0, 1500), costUsd: j.total_cost_usd || 0, turns: j.num_turns || 0, secs });
+    });
+    child.stdin.end(prompt, "utf8");
+  });
+}
+
+module.exports = { findClaude, runClaude };

@@ -1,0 +1,10 @@
+{
+  "supabaseUrl": "https://xxxxxxxx.supabase.co",
+  "supabaseServiceKey": "dán khóa service_role vào đây (bí mật)",
+  "telegramToken": "",
+  "telegramChatId": "",
+  "appUrl": "",
+  "claudeBin": "",
+  "outputRoot": "../ket-qua",
+  "maxParallel": 1
+}

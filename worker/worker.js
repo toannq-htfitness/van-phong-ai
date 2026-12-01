@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+"use strict";
+// Worker Văn phòng AI — chạy trên PC của anh. Nhận việc từ Supabase, gọi Claude Code chạy skill từng phòng,
+// nhắc anh qua Telegram.
+//   node worker.js              chạy
+//   node worker.js --kiem-tra   kiểm tra cấu hình, Supabase, Telegram, Claude
+//   node worker.js --tim-chat-id  in chat id Telegram (nhắn 1 tin cho bot trước)
+const { loadConfig, loadRooms } = require("./lib/config");
+const { createStore } = require("./lib/store");
+const { createTelegram } = require("./lib/telegram");
+const { findClaude, runClaude } = require("./lib/claude");
+const { createEngine } = require("./lib/engine");
+
+const args = process.argv.slice(2);
+const stamp = () => new Date().toLocaleTimeString("vi-VN", { hour12: false });
+const log = (m) => console.log(`[${stamp()}] ${m}`);
+
+async function main() {
+  const cfg = loadConfig();
+  if (!cfg) { console.error("Chưa có worker/config.json. Chép config.example.json thành config.json rồi điền."); process.exit(1); }
+  const tg = createTelegram({ token: cfg.telegramToken, chatId: cfg.telegramChatId, log });
+
+  if (args.includes("--tim-chat-id")) {
+    if (!cfg.telegramToken) { console.error("Điền telegramToken trước."); process.exit(1); }
+    const ups = await tg.api("getUpdates", {});
+    const chats = new Map();
+    for (const u of ups) { const c = (u.message || {}).chat; if (c) chats.set(c.id, c.first_name || c.title || ""); }
+    if (!chats.size) console.log("Chưa thấy tin nào. Mở Telegram, nhắn bất kỳ cho bot của anh, rồi chạy lại lệnh này.");
+    for (const [id, name] of chats) console.log(`chat id: ${id}   (${name})  → điền vào telegramChatId`);
+    return;
+  }
+
+  const meta = loadRooms();
+  const store = createStore({ url: cfg.supabaseUrl, key: cfg.supabaseServiceKey });
+  const bin = findClaude(cfg.claudeBin);
+
+  if (args.includes("--kiem-tra")) {
+    let ok = true;
+    try { await store.list({ limit: 1 }); console.log("✓ Supabase: kết nối được, bảng tasks có sẵn"); }
+    catch (e) { ok = false; console.log(`✗ Supabase: ${e.message}`); }
+    if (tg.enabled && cfg.telegramChatId) {
+      try { await tg.send("Văn phòng AI: worker kết nối Telegram thành công."); console.log("✓ Telegram: đã gửi tin thử"); }
+      catch (e) { ok = false; console.log(`✗ Telegram: ${e.message}`); }
+    } else console.log("– Telegram: chưa cấu hình (không bắt buộc, nhưng sẽ không có nhắc việc)");
+    if (!bin) { ok = false; console.log("✗ Claude Code: không tìm thấy lệnh claude"); }
+    else {
+      const os = require("os"), fs = require("fs"), path = require("path");
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vp-kiem-tra-"));
+      const r = await runClaude({ bin, prompt: "Trả lời đúng một chữ: OK", cwd: dir, timeoutMin: 3, model: cfg.model });
+      if (r.ok) console.log(`✓ Claude Code: chạy được (${bin})`);
+      else { ok = false; console.log(`✗ Claude Code (${bin}): ${r.error}`); }
+    }
+    process.exit(ok ? 0 : 1);
+  }
+
+  if (!bin) { console.error("Không tìm thấy lệnh claude. Cài Claude Code CLI hoặc điền claudeBin trong config.json."); process.exit(1); }
+  const runner = (o) => runClaude({ bin, ...o });
+  const engine = createEngine({ store, tg, runner, cfg, meta, log });
+
+  log(`Văn phòng AI — worker chạy. Claude: ${bin}`);
+  log(`Phòng tự động: ${Object.entries(meta.rooms).filter(([k, r]) => r.enabled && !r.human).map(([, r]) => r.name).join(", ")}`);
+  log(`Kết quả lưu ở: ${cfg.outputRoot}`);
+  if (!tg.enabled) log("(chưa cấu hình Telegram: sẽ không có nhắc việc)");
+
+  let stopped = false;
+  process.on("SIGINT", () => { log("Dừng worker…"); stopped = true; setTimeout(() => process.exit(0), 500); });
+
+  const safe = (name, fn) => async () => { try { await fn(); } catch (e) { log(`[${name}] ${e.message}`); } };
+  await safe("khôi phục", engine.recoverStale)();
+  const loop = safe("hàng việc", async () => { while (await engine.tick()) { /* nhận tiếp nếu còn chỗ */ } });
+  await loop();
+  setInterval(loop, cfg.pollSeconds * 1000);
+  setInterval(safe("khôi phục", engine.recoverStale), 10 * 60000);
+  const rem = safe("nhắc việc", engine.remind);
+  await rem();
+  setInterval(rem, 60000);
+  if (tg.enabled && cfg.telegramChatId) tg.poll(engine.onTelegram, () => stopped);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

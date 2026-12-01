@@ -1,0 +1,43 @@
+"use strict";
+// Đọc worker/config.json (riêng máy này, không đưa lên GitHub) + giá trị mặc định.
+const fs = require("fs");
+const path = require("path");
+
+const ROOT = path.resolve(__dirname, "..");
+const DEFAULTS = {
+  supabaseUrl: "",            // https://xxxx.supabase.co
+  supabaseServiceKey: "",     // khóa service_role (bí mật, chỉ để trên máy này)
+  telegramToken: "",          // token bot từ @BotFather
+  telegramChatId: "",         // chat id của anh (chạy: node worker.js --tim-chat-id)
+  appUrl: "",                 // link app trên điện thoại, ví dụ https://ten.github.io/van-phong-ai/
+  claudeBin: "",              // để trống = tự tìm lệnh claude
+  outputRoot: path.join(ROOT, "..", "ket-qua"),
+  pollSeconds: 20,
+  maxParallel: 1,             // số việc chạy cùng lúc (giữ 1–2 để không chạm giới hạn gói Claude)
+  maxAttempts: 2,
+  staleMinutes: 120,          // việc "đang làm" quá lâu (máy tắt giữa chừng) thì trả lại hàng chờ
+  remindMinutes: { "1": 60, "2": 180, "3": 360, "4": 720 },
+  quietHours: [22, 7],        // từ 22h tới 7h: nhắc lại thì không kêu chuông
+  timezone: "Asia/Ho_Chi_Minh",
+  model: "",                  // để trống = model mặc định của Claude Code
+};
+
+function loadConfig(file = path.join(ROOT, "config.json")) {
+  if (!fs.existsSync(file)) return null;
+  const user = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
+  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) } };
+  cfg.outputRoot = path.resolve(ROOT, cfg.outputRoot);
+  cfg.supabaseUrl = String(cfg.supabaseUrl || "").replace(/\/+$/, "");
+  return cfg;
+}
+
+function loadRooms() {
+  const j = JSON.parse(fs.readFileSync(path.join(ROOT, "..", "app", "rooms.json"), "utf8"));
+  const rooms = {};
+  for (const r of j.phong) rooms[r.ma] = { name: r.ten, enabled: !!r.bat, human: !!r.nguoi };
+  const brands = Object.fromEntries(j.thuong_hieu.map((b) => [b.ma, b.ten]));
+  const urgency = Object.fromEntries(j.muc_khan.map((m) => [m.so, m.ten]));
+  return { rooms, brands, urgency };
+}
+
+module.exports = { loadConfig, loadRooms, DEFAULTS, ROOT };

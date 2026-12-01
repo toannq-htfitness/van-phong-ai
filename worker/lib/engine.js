@@ -1,0 +1,213 @@
+"use strict";
+// Bộ điều phối: lấy việc khẩn nhất → giao đúng phòng (Claude chạy skill) → chuyển khâu tiếp theo →
+// dừng ở Nhà Sếp chờ duyệt / trả lời → nhắc qua Telegram.
+const fs = require("fs");
+const path = require("path");
+const { buildPrompt, ROOM_TASK } = require("./prompts");
+const { esc } = require("./telegram");
+
+const IMG = /\.(png|jpe?g|webp|gif)$/i;
+const KEEP = /\.(png|jpe?g|webp|gif|pdf|mp4|mov|srt|txt|md|html|tiff?)$/i;
+const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+
+const slug = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
+  .replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 40) || "viec";
+
+function taskDir(root, t) {
+  const day = new Date(t.created_at || Date.now()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+  return path.join(root, `${day}_${t.brand}_${slug(t.title)}_${t.id}`);
+}
+
+function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = () => Date.now() }) {
+  const { rooms, brands, urgency } = meta;
+  const running = new Map(); // id -> { room, job }
+  let lastLoginWarn = 0;
+
+  const workerRooms = () => Object.keys(rooms).filter((k) => rooms[k].enabled && !rooms[k].human && ROOM_TASK[k]);
+  const roomName = (k) => (rooms[k] ? rooms[k].name : k);
+  const label = (t) => `#${t.id} <b>${esc(t.title)}</b> · ${esc(t.brand)} · ${esc(urgency[t.urgency] || "")}`;
+  const appBtn = () => (/^https:\/\//.test(cfg.appUrl || "") ? [[{ text: "Mở văn phòng", url: cfg.appUrl }]] : []);
+
+  async function recoverStale() {
+    for (const t of await store.listStale(cfg.staleMinutes)) {
+      if (running.has(t.id)) continue;
+      await store.patch(t.id, { status: "cho" }, { status: "dang-lam" });
+      log(`Trả việc #${t.id} về hàng chờ (đang làm dở quá ${cfg.staleMinutes} phút)`);
+    }
+  }
+
+  async function tick() {
+    if (running.size >= cfg.maxParallel) return false;
+    const busy = new Set([...running.values()].map((r) => r.room));
+    const free = workerRooms().filter((r) => !busy.has(r));
+    const t = await store.nextTask(free);
+    if (!t) return false;
+    const claimed = await store.claim(t.id);
+    if (!claimed) return false;
+    const job = work(claimed).catch((e) => log(`Việc #${t.id} lỗi ngoài dự kiến: ${e.stack || e}`)).finally(() => running.delete(t.id));
+    running.set(t.id, { room: claimed.room, job });
+    return true;
+  }
+
+  async function work(t) {
+    const room = t.room;
+    const dir = path.join(taskDir(cfg.outputRoot, t), room);
+    fs.mkdirSync(dir, { recursive: true });
+    const ask = path.join(dir, "can-sep.md"), res = path.join(dir, "ket-qua.md");
+    try { fs.unlinkSync(ask); } catch { /* chưa có */ }
+    if (fs.existsSync(res)) fs.renameSync(res, path.join(dir, "ket-qua.lan-truoc.md")); // bản cũ vẫn nằm trong prompt
+    const started = now();
+    log(`→ ${roomName(room)} nhận việc #${t.id} "${t.title}"`);
+    await store.event(t.id, "bat-dau", room, `${roomName(room)} nhận việc`);
+
+    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency });
+    const r = await runner({ prompt, cwd: dir, timeoutMin: ROOM_TASK[room].timeoutMin, model: cfg.model });
+    const fresh = (f) => fs.existsSync(f);
+
+    if (r.ok && fresh(res)) {
+      const text = fs.readFileSync(res, "utf8");
+      const files = [];
+      for (const name of fs.readdirSync(dir)) {
+        const p = path.join(dir, name);
+        if (!KEEP.test(name) || /^(ket-qua|can-sep)|^_/.test(name) || !fs.statSync(p).isFile()) continue;
+        const f = { name, local: p };
+        if (IMG.test(name) && fs.statSync(p).size < 8 * 1024 * 1024) {
+          try { f.storage = await store.upload(`${t.id}/${room}/${name}`, fs.readFileSync(p), MIME[name.split(".").pop().toLowerCase()]); }
+          catch (e) { log(`  không tải được ảnh ${name}: ${e.message}`); }
+        }
+        files.push(f);
+      }
+      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd } };
+      const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
+      if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
+      log(`✓ ${roomName(room)} xong việc #${t.id} (${r.secs}s) → ${roomName(done.room)}`);
+      await store.event(t.id, "xong", room, r.summary);
+      if (done.status === "xong") await tg.send(`Hoàn thành ${label(done)}\n${esc(r.summary)}`, appBtn()).catch(() => {});
+      return;
+    }
+
+    if (r.ok && fresh(ask)) {
+      const q = fs.readFileSync(ask, "utf8").trim().slice(0, 3000);
+      await store.patch(t.id, { status: "cho-sep", ask: q }, { status: "dang-lam" });
+      log(`? ${roomName(room)} cần Sếp trả lời việc #${t.id}`);
+      await store.event(t.id, "hoi-sep", room, q);
+      return;
+    }
+
+    const error = r.ok ? "Phòng làm xong nhưng không tạo ket-qua.md" : r.error;
+    const attempts = (t.attempts || 0) + 1;
+    const fail = attempts >= cfg.maxAttempts || r.needLogin;
+    await store.patch(t.id, { status: fail ? "loi" : "cho", attempts, last_error: error }, { status: "dang-lam" });
+    await store.event(t.id, "loi", room, error);
+    log(`✗ Việc #${t.id} ở ${roomName(room)}: ${error}${fail ? "" : " — sẽ thử lại"}`);
+    if (r.needLogin) {
+      if (now() - lastLoginWarn > 3600000) { lastLoginWarn = now(); await tg.send(`Worker không chạy được: Claude Code chưa đăng nhập trên PC.`).catch(() => {}); }
+    } else if (fail) {
+      await tg.send(`Lỗi ${label(t)} ở ${esc(roomName(room))}:\n${esc(error)}\nMở app để giao lại.`, appBtn()).catch(() => {});
+    }
+  }
+
+  // ---- Nhà Sếp: nhắc duyệt / trả lời ----
+  function kindOf(t) {
+    if (t.ask) return "hoi";
+    const prev = t.pipeline[t.step - 1];
+    return t.room === "nha-sep" && prev && t.outputs && t.outputs[prev] ? "duyet" : "nhap";
+  }
+
+  async function notifyBoss(t, silent) {
+    const k = kindOf(t), opts = silent ? { disable_notification: true } : {};
+    if (k === "duyet") {
+      const prev = t.pipeline[t.step - 1], o = t.outputs[prev];
+      const imgs = (o.files || []).filter((f) => IMG.test(f.name) && f.local).map((f) => f.local);
+      if (imgs.length) await tg.sendPhotos(imgs, opts).catch((e) => log(`[telegram] ảnh: ${e.message}`));
+      const body = (o.text || "").slice(0, 2800);
+      await tg.send(`Cần duyệt ${label(t)}\nPhòng ${esc(roomName(prev))} đã làm xong:\n\n${esc(body)}${o.text && o.text.length > 2800 ? "\n…" : ""}`,
+        [[{ text: "Duyệt", callback_data: `ok:${t.id}` }, { text: "Yêu cầu sửa", callback_data: `sua:${t.id}` }], ...appBtn()], opts);
+    } else if (k === "hoi") {
+      await tg.send(`Cần anh trả lời ${label(t)}\nPhòng ${esc(roomName(t.room))} hỏi:\n\n${esc(t.ask)}`,
+        [[{ text: "Trả lời", callback_data: `tl:${t.id}` }], ...appBtn()], opts);
+    } else {
+      await tg.send(`Cần anh gửi dữ liệu ${label(t)}\n\n${esc(t.brief || "")}`.trim(),
+        [[{ text: "Gửi dữ liệu", callback_data: `tl:${t.id}` }], ...appBtn()], opts);
+    }
+  }
+
+  function quiet() {
+    const h = +new Date(now()).toLocaleString("en-US", { timeZone: cfg.timezone, hour: "numeric", hour12: false }) % 24;
+    const [a, b] = cfg.quietHours;
+    return a > b ? h >= a || h < b : h >= a && h < b;
+  }
+
+  async function remind() {
+    if (!tg.enabled) return;
+    const list = await store.list({ status: "eq.cho-sep" });
+    for (const t of list) {
+      const every = (cfg.remindMinutes[String(t.urgency)] || 360) * 60000;
+      const first = !t.last_reminded_at;
+      if (!first && (now() - Date.parse(t.last_reminded_at) < every || quiet())) continue;
+      await notifyBoss(t, quiet());
+      await store.patch(t.id, { last_reminded_at: new Date(now()).toISOString() }, { status: "cho-sep" });
+    }
+  }
+
+  // ---- Hành động của Sếp (dùng cho Telegram; app làm tương tự phía trình duyệt) ----
+  async function mustWait(id) {
+    const t = await store.get(id);
+    if (!t) throw new Error(`Không có việc #${id}`);
+    if (t.status !== "cho-sep") throw new Error(`Việc #${id} không còn chờ anh (đang: ${t.status})`);
+    return t;
+  }
+  const boss = {
+    async approve(id) {
+      const t = await mustWait(id);
+      if (t.ask) throw new Error(`Việc #${id} đang chờ anh trả lời câu hỏi, không phải duyệt`);
+      const u = await store.patch(id, { step: t.step + 1, status: "cho", boss_note: null }, { status: "cho-sep", step: t.step });
+      if (u) await store.event(id, "sep-duyet", t.room, "Sếp duyệt");
+      return u;
+    },
+    async revise(id, note) {
+      const t = await mustWait(id);
+      const prev = t.pipeline[t.step - 1];
+      if (t.ask || t.room !== "nha-sep" || !prev || prev === "nha-sep") throw new Error(`Việc #${id} không có bản nào để sửa`);
+      const u = await store.patch(id, { step: t.step - 1, status: "cho", boss_note: note }, { status: "cho-sep", step: t.step });
+      if (u) await store.event(id, "sep-sua", t.room, note);
+      return u;
+    },
+    async answer(id, text) {
+      const t = await mustWait(id);
+      const fields = t.ask ? { status: "cho", ask: null, boss_note: text } : { step: t.step + 1, status: "cho", boss_note: text };
+      const u = await store.patch(id, fields, { status: "cho-sep", step: t.step });
+      if (u) await store.event(id, "sep-tra-loi", t.room, text);
+      return u;
+    },
+  };
+
+  async function onTelegram(ev) {
+    if (ev.kind === "callback") {
+      const [act, idS] = ev.data.split(":"); const id = +idS;
+      if (act === "ok") { await boss.approve(id); return tg.send(`Đã duyệt việc #${id}. Chuyển khâu tiếp theo.`); }
+      if (act === "sua") return tg.send(`Ghi chú sửa cho việc #${id}`, null, { reply_markup: { force_reply: true, input_field_placeholder: "Cần sửa gì?" } });
+      if (act === "tl") return tg.send(`Trả lời cho việc #${id}`, null, { reply_markup: { force_reply: true, input_field_placeholder: "Câu trả lời / link source…" } });
+      return;
+    }
+    const m = /(Ghi chú sửa|Trả lời) cho việc #(\d+)/.exec(ev.replyTo || "");
+    if (m) {
+      const id = +m[2];
+      if (m[1] === "Ghi chú sửa") { await boss.revise(id, ev.text); return tg.send(`Đã gửi yêu cầu sửa việc #${id}.`); }
+      await boss.answer(id, ev.text); return tg.send(`Đã nhận trả lời việc #${id}, phòng làm tiếp.`);
+    }
+    if (/^\/(ds|start)/.test(ev.text)) {
+      const waiting = await store.list({ status: "eq.cho-sep" });
+      const doing = await store.list({ status: "in.(cho,dang-lam)" });
+      const lines = waiting.map((t) => `• ${label(t)} — ${kindOf(t) === "duyet" ? "chờ duyệt" : kindOf(t) === "hoi" ? "chờ trả lời" : "chờ dữ liệu"}`);
+      return tg.send(`Chờ anh: ${waiting.length} · Đang chạy/xếp hàng: ${doing.length}\n${lines.join("\n")}`, appBtn());
+    }
+    return tg.send("Bấm nút dưới tin nhắc việc, hoặc trả lời (reply) đúng tin \"Ghi chú sửa / Trả lời cho việc #…\". Gõ /ds để xem việc đang chờ anh.");
+  }
+
+  async function idle() { await Promise.all([...running.values()].map((r) => r.job)); }
+
+  return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf };
+}
+
+module.exports = { createEngine, taskDir, slug };

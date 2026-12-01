@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Văn phòng AI</title>
+  <meta name="description" content="Điều phối việc cho các AI agent theo phòng, duyệt trên điện thoại.">
+  <meta name="theme-color" content="#f6f1e9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#17140f" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Văn phòng AI">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand-line">
+      <span class="logo" aria-hidden="true"></span>
+      <h1>Văn phòng AI</h1>
+      <span id="mode" class="mode" hidden>Demo</span>
+    </div>
+    <div class="top-actions">
+      <label class="sr" for="brandFilter">Lọc thương hiệu</label>
+      <select id="brandFilter"><option value="">Mọi brand</option></select>
+      <button id="logout" class="ghost small" hidden>Thoát</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="login" class="panel" hidden>
+      <h2>Đăng nhập</h2>
+      <p class="muted">Dùng email và mật khẩu anh đã tạo trong Supabase.</p>
+      <form id="loginForm" class="form">
+        <label>Email<input name="email" type="email" autocomplete="username" required></label>
+        <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit">Vào văn phòng</button>
+        <p id="loginErr" class="err" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="view-sep" class="view" data-view="sep"></section>
+    <section id="view-phong" class="view" data-view="phong" hidden></section>
+    <section id="view-giao" class="view" data-view="giao" hidden>
+      <form id="newTask" class="form panel">
+        <h2>Giao việc mới</h2>
+        <label>Tên việc<input name="title" maxlength="200" required placeholder="VD: Bài 5 lý do người 40+ nên tập sức mạnh"></label>
+        <div class="row2">
+          <label>Thương hiệu<select name="brand" id="fBrand"></select></label>
+          <label>Quy trình<select name="flow" id="fFlow"></select></label>
+        </div>
+        <p id="flowHint" class="hint"></p>
+        <fieldset class="seg" id="fUrg"><legend>Mức khẩn</legend></fieldset>
+        <label>Hạn (không bắt buộc)<input name="due" type="datetime-local"></label>
+        <label>Yêu cầu chi tiết<textarea name="brief" rows="6" placeholder="Mục tiêu, đối tượng, ý chính, giọng văn, kích thước ảnh, link tham khảo…"></textarea></label>
+        <button class="primary" type="submit">Giao việc</button>
+        <p id="newErr" class="err" role="alert"></p>
+      </form>
+    </section>
+    <section id="view-xong" class="view" data-view="xong" hidden></section>
+  </main>
+
+  <nav class="tabs" id="tabs" aria-label="Màn hình">
+    <button data-tab="sep" class="on"><span class="ic ic-home" aria-hidden="true"></span>Nhà Sếp<b id="badge" class="badge" hidden></b></button>
+    <button data-tab="phong"><span class="ic ic-grid" aria-hidden="true"></span>Các phòng</button>
+    <button data-tab="giao"><span class="ic ic-plus" aria-hidden="true"></span>Giao việc</button>
+    <button data-tab="xong"><span class="ic ic-check" aria-hidden="true"></span>Đã xong</button>
+  </nav>
+
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-bg" data-close></div>
+    <article class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <button class="close" data-close aria-label="Đóng">×</button>
+      <div id="sheetBody"></div>
+    </article>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
