@@ -13,6 +13,7 @@ const DEFAULTS = {
   claudeBin: "",              // để trống = tự tìm lệnh claude
   outputRoot: path.join(ROOT, "..", "ket-qua"),
   libraryRoot: path.join(ROOT, "..", "thu-vien"), // bản sao Thư viện trên máy để phòng đọc
+  videoExportRoot: path.join(ROOT, "..", "..", "Video xuất ra"), // thành phẩm video: <YYYY-MM-DD>_<BRAND>_<chủ-đề>/
   pollSeconds: 20,
   watchSeconds: 30,           // việc đang làm: bao lâu kiểm tra Sếp có hủy / sửa yêu cầu
   maxParallel: 1,             // số việc chạy cùng lúc (giữ 1–2 để không chạm giới hạn gói Claude)
@@ -30,6 +31,7 @@ function loadConfig(file = path.join(ROOT, "config.json")) {
   const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) } };
   cfg.outputRoot = path.resolve(ROOT, cfg.outputRoot);
   cfg.libraryRoot = path.resolve(ROOT, cfg.libraryRoot);
+  if (cfg.videoExportRoot) cfg.videoExportRoot = path.resolve(ROOT, cfg.videoExportRoot);
   cfg.supabaseUrl = String(cfg.supabaseUrl || "").replace(/\/+$/, "");
   return cfg;
 }

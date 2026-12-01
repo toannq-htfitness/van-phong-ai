@@ -29,7 +29,7 @@ function fakeStore() {
     async patch(id, f, where = {}) { const t = rows.get(id); if (!t || !match(t, where)) return null; const old = clone(t); Object.assign(t, clone(f)); norm(t, old); return clone(t); },
     async get(id) { return rows.has(id) ? clone(rows.get(id)) : null; },
     async list(filter) { const st = (filter.status || "").replace(/^eq\./, ""); return [...rows.values()].filter((t) => !st || st.startsWith("in.") || t.status === st).map(clone); },
-    async listStale() { return []; },
+    async listStale(min) { const cut = Date.now() - min * 60000; return [...rows.values()].filter((t) => t.status === "dang-lam" && Date.parse(t.locked_at) <= cut).map(clone); },
     async event(id, kind, room, msg) { events.push({ id, kind, room, msg }); },
     async upload(p) { return p; },
   };
@@ -55,7 +55,7 @@ function fakeRunner(script) {
 
 async function run() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-test-"));
-  const cfg = { ...DEFAULTS, outputRoot: tmp, appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0] };
+  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0] };
   const meta = loadRooms();
   const store = fakeStore(), tg = fakeTg();
   const script = ["ok", "hoi", "ok", "ok"];
@@ -150,7 +150,15 @@ async function run() {
   await eng4.remind();
   assert.ok(tg.sent.some((m) => m.video && m.video.endsWith("clip_preview.mp4")), "gửi bản xem trước, không gửi bản đầy đủ");
   assert.equal(calls[0].chrome, false);
-  await eng4.boss.approve(v.id); await eng4.tick(); await eng4.idle();
+  const ex = tv.outputs["edit-video"].export;
+  assert.ok(ex && ex.dir.startsWith(cfg.videoExportRoot) && /_TLG_video-thu$/.test(ex.dir), "thư mục thành phẩm <ngày>_<BRAND>_<chủ-đề>");
+  assert.deepEqual(fs.readdirSync(ex.dir).sort(), ["PHIEU-DUYET.md", "clip.mp4", "clip_cover.jpg", "clip_preview.mp4"]);
+  await eng4.cleanPreviews();
+  assert.ok(fs.existsSync(path.join(ex.dir, "clip_preview.mp4")), "chưa duyệt thì giữ preview");
+  await eng4.boss.approve(v.id);
+  await eng4.cleanPreviews();
+  assert.deepEqual(fs.readdirSync(ex.dir).sort(), ["PHIEU-DUYET.md", "clip.mp4", "clip_cover.jpg"], "duyệt xong: xóa preview, giữ bản đầy đủ");
+  await eng4.tick(); await eng4.idle();
   const pPhieu = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${v.id}`)), "dang-bai", "_prompt.txt"), "utf8");
   assert.match(pPhieu, /File: .*clip\.mp4/, "phòng lập phiếu thấy đường dẫn file video");
   assert.match(pPhieu, /Không đăng bài/, "lập phiếu: vẫn cấm đăng");
@@ -205,8 +213,15 @@ async function run() {
   assert.match(pb[0].prompt, /tạo MỘT ticket mới/); assert.match(pb[0].prompt, /không tạo trùng/); assert.doesNotMatch(pb[0].prompt, /4\. Không đăng bài/);
   assert.equal(store.rows.get(q.id).status, "xong");
 
+  // 14. Worker bật lại: việc "đang làm" bị bỏ dở được nhận lại ngay (giữ yêu cầu sửa của Sếp)
+  const o = store.insert({ title: "Bỏ dở", brand: "HFP", pipeline: ["edit-video", "nha-sep"] });
+  Object.assign(store.rows.get(o.id), { status: "dang-lam", locked_at: new Date(Date.now() - 5 * 60000).toISOString(), boss_note: "thêm nhạc" });
+  const eng8 = createEngine({ store, tg, runner: fakeRunner(["ok"]), cfg, meta, log: () => {} });
+  await eng8.recoverStale(); assert.equal(store.rows.get(o.id).status, "dang-lam", "chạy thường: chưa quá staleMinutes thì để yên");
+  await eng8.recoverStale(0); assert.equal(store.rows.get(o.id).status, "cho"); assert.equal(store.rows.get(o.id).boss_note, "thêm nhạc");
+
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log("✓ Tất cả 13 kịch bản chạy đúng");
+  console.log("✓ Tất cả 14 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

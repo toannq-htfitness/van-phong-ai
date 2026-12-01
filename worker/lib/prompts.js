@@ -43,7 +43,8 @@ const ROOM_TASK = {
   Sếp không chỉ định thì chọn theo footage và ghi lý do ở "## Giả định".
 - Source: link Google Drive hoặc thư mục trong yêu cầu. Link Drive thì tìm file/thư mục cùng tên trong ổ đã đồng bộ G:/Drive của tôi/ (kho Marketing: G:/Drive của tôi/[HT Fitness] Marketing). Không tìm thấy source → ghi can-sep.md, không tải footage từ nơi khác.
 - Skill báo thiếu công cụ (check_env) → ghi can-sep.md liệt kê công cụ thiếu và lệnh cài, không tự cài.
-- Bỏ qua quy định thư mục xuất của skill: thành phẩm (.mp4, .srt, ảnh bìa .jpg) để thẳng trong thư mục làm việc, tên file không dấu; file tạm để trong thư mục con _tam/.
+- Thành phẩm (.mp4, .srt, ảnh bìa _cover.jpg) render thẳng vào thư mục làm việc, đặt tên theo chuẩn của skill (<BRAND>_<ChuDe>_<YYYYMMDD>), không dấu; file tạm để trong thư mục con _tam/.
+  Worker sẽ tự chép thành phẩm và ket-qua.md (thành PHIEU-DUYET.md) vào thư mục "Video xuất ra/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/" đúng chuẩn của Sếp, và tự xóa bản preview khi Sếp duyệt. Bạn không tự chép.
 - Mỗi video thêm một bản xem trước nhẹ <tên>_preview.mp4 (720p, dưới 45 MB) để Sếp duyệt trên điện thoại.
 - ket-qua.md: từng video (tên file, thời lượng, skill đã dùng, hook, cấu trúc cảnh), ghi chú, "## Giả định".`,
   },

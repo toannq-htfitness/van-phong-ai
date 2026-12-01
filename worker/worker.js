@@ -77,7 +77,7 @@ async function main() {
   process.on("SIGINT", () => { log("Dừng worker…"); stopped = true; setTimeout(() => process.exit(0), 500); });
 
   const safe = (name, fn) => async () => { try { await fn(); } catch (e) { log(`[${name}] ${e.message}`); } };
-  await safe("khôi phục", engine.recoverStale)();
+  await safe("khôi phục", () => engine.recoverStale(0))();
   const loop = safe("hàng việc", async () => { while (await engine.tick()) { /* nhận tiếp nếu còn chỗ */ } });
   await loop();
   setInterval(loop, cfg.pollSeconds * 1000);

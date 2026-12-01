@@ -20,6 +20,26 @@ function taskDir(root, t) {
   return path.join(root, `${day}_${t.brand}_${slug(t.title)}_${t.id}`);
 }
 
+// Thành phẩm video vào "Video xuất ra/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/" (chuẩn của Sếp): video, preview, .srt, ảnh bìa, phiếu duyệt.
+// Dựng lại thì ghi đè trong cùng thư mục; Sếp duyệt xong thì xóa bản preview.
+const EXPORT_ROOMS = new Set(["edit-video"]);
+const EXPORT_FILE = /\.(mp4|mov|srt|jpe?g|png)$/i;
+function exportVideo(root, t, dir, prev) {
+  const day = new Date(t.created_at || Date.now()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+  const out = path.join(root, `${day}_${t.brand}_${slug(t.title)}`);
+  fs.mkdirSync(out, { recursive: true });
+  for (const f of (prev && prev.files) || []) { try { fs.unlinkSync(path.join(out, f)); } catch { /* đã xóa */ } }
+  const files = [];
+  for (const name of fs.readdirSync(dir)) {
+    const p = path.join(dir, name);
+    if (!EXPORT_FILE.test(name) || name.startsWith("_") || !fs.statSync(p).isFile()) continue;
+    fs.copyFileSync(p, path.join(out, name)); files.push(name);
+  }
+  const res = path.join(dir, "ket-qua.md");
+  if (fs.existsSync(res)) { fs.copyFileSync(res, path.join(out, "PHIEU-DUYET.md")); files.push("PHIEU-DUYET.md"); }
+  return { dir: out, files, cleaned: false };
+}
+
 function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = () => Date.now() }) {
   const { rooms, brands, urgency } = meta;
   const running = new Map(); // id -> { room, job }
@@ -30,11 +50,12 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   const label = (t) => `#${t.id} <b>${esc(t.title)}</b> · ${esc(t.brand)} · ${esc(urgency[t.urgency] || "")}`;
   const appBtn = () => (/^https:\/\//.test(cfg.appUrl || "") ? [[{ text: "Mở văn phòng", url: cfg.appUrl }]] : []);
 
-  async function recoverStale() {
-    for (const t of await store.listStale(cfg.staleMinutes)) {
+  // minutes = 0 lúc worker vừa bật: mọi việc "đang làm" đều do worker cũ bỏ dở (chỉ một worker trên máy) → nhận lại ngay.
+  async function recoverStale(minutes = cfg.staleMinutes) {
+    for (const t of await store.listStale(minutes)) {
       if (running.has(t.id)) continue;
       await store.patch(t.id, { status: "cho" }, { status: "dang-lam" });
-      log(`Trả việc #${t.id} về hàng chờ (đang làm dở quá ${cfg.staleMinutes} phút)`);
+      log(minutes ? `Trả việc #${t.id} về hàng chờ (đang làm dở quá ${minutes} phút)` : `Nhận lại việc #${t.id} bị dừng giữa chừng lần chạy trước`);
     }
   }
 
@@ -109,7 +130,12 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
         }
         files.push(f);
       }
-      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd } };
+      let exported = null;
+      if (EXPORT_ROOMS.has(room) && cfg.videoExportRoot) {
+        try { exported = exportVideo(cfg.videoExportRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export); log(`  thành phẩm → ${exported.dir}`); }
+        catch (e) { log(`  không chép được thành phẩm vào Video xuất ra: ${e.message}`); }
+      }
+      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(exported ? { export: exported } : {}) } };
       const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
       log(`✓ ${roomName(room)} xong việc #${t.id} (${r.secs}s) → ${roomName(done.room)}`);
@@ -177,7 +203,30 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     return a > b ? h >= a || h < b : h >= a && h < b;
   }
 
+  // Sếp đã duyệt video (qua app hoặc Telegram) → xóa bản preview trong thư mục thành phẩm, giữ bản đầy đủ.
+  async function cleanPreviews() {
+    const since = new Date(now() - 3 * 864e5).toISOString();
+    const list = await store.list({ status: "in.(cho,dang-lam,cho-sep,xong)", updated_at: `gt.${since}` });
+    for (const t of list) {
+      for (const room of EXPORT_ROOMS) {
+        const o = t.outputs && t.outputs[room], ex = o && o.export;
+        if (!ex || ex.cleaned) continue;
+        const approved = t.status === "xong" || t.step > t.pipeline.indexOf(room) + 1;
+        if (!approved) continue;
+        const keep = [];
+        for (const f of ex.files) {
+          if (/_preview\.(mp4|mov)$/i.test(f)) { try { fs.unlinkSync(path.join(ex.dir, f)); } catch { /* đã xóa */ } }
+          else keep.push(f);
+        }
+        const outputs = { ...t.outputs, [room]: { ...o, export: { ...ex, files: keep, cleaned: true } } };
+        await store.patch(t.id, { outputs });
+        log(`  đã duyệt #${t.id}: xóa bản preview trong ${ex.dir}`);
+      }
+    }
+  }
+
   async function remind() {
+    try { await cleanPreviews(); } catch (e) { log(`[dọn preview] ${e.message}`); }
     if (!tg.enabled) return;
     const list = await store.list({ status: "eq.cho-sep" });
     for (const t of list) {
@@ -246,7 +295,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); }
 
-  return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf };
+  return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews };
 }
 
-module.exports = { createEngine, taskDir, slug };
+module.exports = { createEngine, taskDir, slug, exportVideo };
