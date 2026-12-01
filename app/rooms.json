@@ -33,6 +33,16 @@
     { "ma": "STEPUP", "ten": "CLB Step Up" },
     { "ma": "CA-NHAN", "ten": "Cá nhân" }
   ],
+  "trang_dang": [
+    { "ten": "FB · HT Fitness Private", "brand": ["HFP"] },
+    { "ten": "FB · HFP Bình Tây", "brand": ["HFP"] },
+    { "ten": "FB · HFP Times", "brand": ["HFP"] },
+    { "ten": "FB · HT Fitness Active", "brand": ["HFA", "HFP"], "ghi_chu": { "HFP": "chỉ bài về giá trị HLV", "HFA": "mọi cơ sở trừ Phú Nhuận" } },
+    { "ten": "FB · The Legend Gym", "brand": ["TLG", "HFA"], "ghi_chu": { "HFA": "chỉ bài cơ sở Phú Nhuận", "TLG": "dùng chung TLG và TNGG" } },
+    { "ten": "FB · CLB Step Up", "brand": ["STEPUP"] },
+    { "ten": "TikTok · @thelegendgym", "brand": ["TLG"] },
+    { "ten": "Web · private.htfitness.vn", "brand": ["HFP"] }
+  ],
   "nhom_tu_lieu": [
     { "ma": "HT", "ten": "Hệ HT (HFP, HFA, HFI, TLG)" }
   ],

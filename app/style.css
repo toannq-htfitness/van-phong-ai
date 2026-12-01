@@ -178,3 +178,7 @@ button:disabled { opacity: .5; cursor: default; }
 .lib-file img { max-width: 100%; max-height: 220px; border-radius: 8px; background: repeating-conic-gradient(var(--card-2) 0 25%, var(--card) 0 50%) 0 0/16px 16px; }
 .check { display: flex !important; gap: 8px; align-items: center; color: var(--ink) !important; }
 .check input { width: auto; min-height: 0; }
+.lich { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px 4px; display: grid; gap: 10px; }
+.lich legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
+.checks { display: grid; gap: 6px; }
+.check small { color: var(--muted); font-size: 12px; }

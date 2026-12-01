@@ -286,6 +286,7 @@ function renderSheet() {
     <div id="briefEdit" hidden><textarea id="briefText" rows="6">${esc(t.brief || "")}</textarea>
     <p class="hint">${t.status === "dang-lam" ? "Phòng đang làm: lưu xong phòng sẽ dừng lượt hiện tại và làm lại theo yêu cầu mới (trong khoảng 30 giây)." : "Phòng sẽ làm theo yêu cầu mới."}</p>
     <button class="primary small" data-a="savebrief">Lưu yêu cầu</button></div></div>`;
+  h += lichText(t);
   if (t.status === "loi") h += `<div class="block error"><h3>Lỗi</h3>${esc(t.last_error || "Không rõ")}</div>`;
   if (t.ask) h += `<div class="block ask"><h3>Phòng ${esc(roomName(t.room))} hỏi anh</h3><div class="md">${md(t.ask)}</div></div>`;
   if (t.boss_note && t.status !== "cho-sep") h += `<div class="block"><h3>Ghi chú của anh cho lượt này</h3><div class="md">${md(t.boss_note)}</div></div>`;
@@ -411,7 +412,10 @@ function wire() {
       : f.buoc.includes("edit-video") ? " — Dán link Drive / thư mục footage vào Yêu cầu chi tiết."
       : f.buoc[0] === "dang-bai" ? " — Ghi nội dung / file cần đăng, trang và giờ nếu có." : "";
     $("#flowHint").textContent = f.buoc.map(roomName).join(" › ") + need;
+    $("#fLich").hidden = !f.buoc.includes("dang-bai");
+    if (!$("#fLich").hidden) renderTrang();
   };
+  $("#fBrand").addEventListener("change", () => { if (!$("#fLich").hidden) renderTrang(); });
   flowSel.addEventListener("change", hint); hint();
   $("#newTask").addEventListener("input", () => { $("#newErr").textContent = ""; });
   $("#newTask").addEventListener("submit", async (e) => {
@@ -420,9 +424,19 @@ function wire() {
     if (!title) { $("#newErr").textContent = "Nhập tên việc trước đã."; return; }
     const flow = META.quy_trinh.find((x) => x.ma === f.get("flow"));
     const due = f.get("due") ? new Date(f.get("due")).toISOString() : null;
+    let lich_dang = null;
+    if (flow.buoc.includes("dang-bai")) {
+      const trang = f.getAll("trang").map(String), gioV = f.get("lich_gio");
+      if (gioV) {
+        const g = new Date(gioV).getTime();
+        if (g < Date.now() + 20 * 6e4) { $("#newErr").textContent = "Giờ đăng phải sau bây giờ ít nhất 20 phút."; return; }
+        if (g > Date.now() + 29 * 864e5) { $("#newErr").textContent = "Facebook chỉ cho hẹn trước tối đa 29 ngày. Chọn ngày gần hơn."; return; }
+      }
+      if (trang.length || gioV) lich_dang = { trang, gio: gioV ? new Date(gioV).toISOString() : null };
+    }
     const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
     try {
-      const t = await api.create({ title, brand: f.get("brand"), urgency: +f.get("urgency") || 3, pipeline: flow.buoc, brief: String(f.get("brief") || "").trim(), due_at: due });
+      const t = await api.create({ title, brand: f.get("brand"), urgency: +f.get("urgency") || 3, pipeline: flow.buoc, brief: String(f.get("brief") || "").trim(), due_at: due, lich_dang });
       e.target.reset(); setUrgDefault(); hint(); toast(`Đã giao việc #${t.id}`);
       tab = "phong"; await reload();
     } catch (err) { $("#newErr").textContent = err.message || "Không giao được việc"; }
@@ -437,6 +451,24 @@ function wire() {
   $("#logout").addEventListener("click", async () => { await api.logout(); location.reload(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) reload(); });
 }
+
+// ---------- Lịch đăng (chọn lúc giao việc) ----------
+const pad = (n) => String(n).padStart(2, "0");
+const localInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function renderTrang() {
+  const b = $("#fBrand").value;
+  const list = (META.trang_dang || []).filter((p) => p.brand.includes(b));
+  $("#fTrang").innerHTML = list.length ? list.map((p) => `<label class="check"><input type="checkbox" name="trang" value="${esc(p.ten)}"> ${esc(p.ten)}${p.ghi_chu?.[b] ? ` <small>· ${esc(p.ghi_chu[b])}</small>` : ""}</label>`).join("")
+    : `<p class="hint" style="margin:0">Brand này chưa có trang đăng trong danh bạ: ghi trang muốn đăng vào Yêu cầu chi tiết.</p>`;
+  const now = Date.now(); $("#fLichGio").min = localInput(new Date(now + 30 * 6e4)); $("#fLichGio").max = localInput(new Date(now + 29 * 864e5));
+}
+const lichText = (t) => {
+  if (!t.pipeline.includes("dang-bai")) return "";
+  const l = t.lich_dang || {};
+  const trang = l.trang?.length ? l.trang.join(", ") : "phòng chọn theo danh bạ Page";
+  const gio = l.gio ? new Date(l.gio).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }) : "phòng đề xuất (sau 24 giờ, khung giờ vàng)";
+  return `<div class="block"><h3>Lịch đăng</h3><div class="md"><p><b>Trang:</b> ${esc(trang)}</p><p><b>Giờ:</b> ${esc(gio)}</p></div></div>`;
+};
 
 function setUrgDefault() { const r = document.querySelector('#fUrg input[value="3"]'); if (r) r.checked = true; }
 

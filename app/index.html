@@ -52,6 +52,12 @@
           <label>Quy trình<select name="flow" id="fFlow"></select></label>
         </div>
         <p id="flowHint" class="hint"></p>
+        <fieldset id="fLich" class="lich" hidden>
+          <legend>Lịch đăng</legend>
+          <div id="fTrang" class="checks"></div>
+          <label>Giờ đăng<input name="lich_gio" id="fLichGio" type="datetime-local"></label>
+          <p class="hint">Không chọn trang: phòng chọn theo danh bạ Page. Để trống giờ: phòng đề xuất giờ đăng sau 24 giờ, trong khung giờ vàng. Facebook chỉ cho hẹn trước tối đa 29 ngày.</p>
+        </fieldset>
         <fieldset class="seg" id="fUrg"><legend>Mức khẩn</legend></fieldset>
         <label>Hạn (không bắt buộc)<input name="due" type="datetime-local"></label>
         <label>Yêu cầu chi tiết<textarea name="brief" rows="6" placeholder="Mục tiêu, đối tượng, ý chính, giọng văn, kích thước ảnh, link tham khảo…"></textarea></label>

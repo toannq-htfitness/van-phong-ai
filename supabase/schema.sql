@@ -78,6 +78,9 @@ create table if not exists public.task_events (
 create index if not exists task_events_task_idx on public.task_events (task_id, at);
 
 -- 4. Quyền: chỉ chủ văn phòng (đăng nhập) mới xem/sửa; worker dùng service key ----
+-- Lịch đăng chọn lúc giao việc: { trang: [tên Page / kênh], gio: thời điểm ISO hoặc null }
+alter table public.tasks add column if not exists lich_dang jsonb;
+
 alter table public.tasks enable row level security;
 alter table public.task_events enable row level security;
 

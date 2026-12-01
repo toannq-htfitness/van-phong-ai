@@ -53,7 +53,10 @@ const ROOM_TASK = {
     task: `Lập PHIẾU ĐĂNG theo skill post-scheduler, chỉ làm Bước 1–4 (xác định lô, chuẩn bị nội dung, soạn bản từng nền tảng, lập phiếu). KHÔNG mở trình duyệt để đăng ở bước này.
 - Nội dung đăng lấy từ "Kết quả các phòng trước" (bài đã duyệt, ảnh, video — đường dẫn file ở dòng "File:"), hoặc từ yêu cầu của Sếp.
 - Caption phải đúng giọng skill content của đúng thương hiệu / trang. Footer, hotline lấy từ Thư viện.
-- Sếp không nói nền tảng / trang / giờ: chọn theo skill (trang đúng brand, khung giờ đề xuất, ngày cụ thể trong tương lai) và ghi ở "## Giả định".
+- Trang đích và giờ đăng: làm ĐÚNG mục "Lịch đăng Sếp chọn" ở đầu việc.
+  Sếp không chọn trang → chọn theo tư liệu Ghim "Danh bạ Page đăng bài" trong Thư viện (trùng skill post-scheduler, references/accounts.md). Không bao giờ chọn Page trong danh sách "KHÔNG dùng nữa".
+  Sếp không chọn giờ → đề xuất mốc SAU ÍT NHẤT 24 GIỜ kể từ lúc giao việc, rơi vào khung giờ gợi ý của skill (references/timing.md), không quá 29 ngày (giới hạn hẹn giờ của Facebook). Ghi lý do ở "## Giả định".
+  Trang Sếp chọn không hợp nội dung theo quy tắc chọn Page (vd. bài HFA cơ sở Phú Nhuận mà chọn HT Fitness Active) → vẫn lập phiếu nhưng nêu rõ điểm lệch ở đầu phiếu để Sếp quyết.
 - ket-qua.md là PHIẾU ĐĂNG. Sếp duyệt phiếu = cho phép phòng "Đăng bài · lên lịch" làm đúng như phiếu, nên phiếu phải đủ và chính xác:
   bảng tóm tắt (nền tảng · trang đích tên + link · giờ đăng GMT+7 ngày cụ thể · file đính kèm · dòng đầu caption), rồi từng bài: caption đầy đủ, hashtag, file (đường dẫn đầy đủ + dung lượng), ảnh bìa / phụ đề nếu có.
   Ghi rõ bài nào có video từ 10 MB trở lên: lúc lên lịch Sếp phải tự bấm chọn file video.`,
@@ -114,7 +117,12 @@ function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, librar
       return `### ${rooms[r] ? rooms[r].name : r}\n${clip(o.text, 8000)}${files ? `\n- File: ${files}` : ""}`;
     }).join("\n\n");
   const mine = task.outputs && task.outputs[room] && task.outputs[room].text;
-  const due = task.due_at ? new Date(task.due_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "không đặt";
+  const vn = (iso) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
+  const due = task.due_at ? vn(task.due_at) : "không đặt";
+  const l = task.lich_dang || {};
+  const lich = (task.pipeline || []).includes("dang-bai")
+    ? `\n- Lịch đăng Sếp chọn: trang = ${l.trang && l.trang.length ? l.trang.join(", ") : "(Sếp chưa chọn — chọn theo Danh bạ Page)"}; giờ = ${l.gio ? vn(l.gio) + " (GMT+7)" : "(Sếp chưa chọn — đề xuất sau ít nhất 24 giờ kể từ lúc giao việc)"}`
+    : "";
 
   return `Bạn là nhân viên phòng "${roomName}" trong Toon's Office, văn phòng AI làm marketing cho HT Fitness và các thương hiệu liên quan.
 Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin nhắn giữa chừng của bạn.
@@ -123,6 +131,7 @@ Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin
 - Thương hiệu: ${task.brand} (${brands[task.brand] || task.brand})
 - Mức khẩn: ${urgency[task.urgency] || task.urgency}
 - Hạn: ${due}
+- Giao lúc: ${task.created_at ? vn(task.created_at) : "không rõ"} (giờ Việt Nam)${lich}
 
 ## Yêu cầu của Sếp
 ${task.brief || "(không ghi thêm)"}
