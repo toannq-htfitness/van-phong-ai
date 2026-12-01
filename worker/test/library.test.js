@@ -25,8 +25,10 @@ async function run() {
 
   // 1. Đồng bộ lần đầu: chỉ CHUNG + HFP, không lẫn TLG; tải logo.
   let lib = await syncLibrary({ store, root, brand: "HFP", meta });
-  assert.deepStrictEqual(lib.map((l) => path.basename(l.dir)), ["CHUNG", "HFP"]);
-  assert.strictEqual(lib[1].count, 2);
+  assert.deepStrictEqual(lib.map((l) => path.basename(l.dir)), ["CHUNG", "HT", "HFP"]);
+  assert.strictEqual(lib[2].count, 2);
+  const su = await syncLibrary({ store, root, brand: "STEPUP", meta });
+  assert.deepStrictEqual(su.map((l) => path.basename(l.dir)), ["CHUNG", "STEPUP"], "Step Up không đọc tư liệu hệ HT");
   assert.ok(!fs.existsSync(path.join(root, "TLG")), "không tải thư viện brand khác");
   const idx = fs.readFileSync(path.join(root, "HFP", "INDEX.md"), "utf8");
   assert.ok(idx.includes("USP HFP") && idx.includes("Logo HFP") && idx.includes("file/3_logo.png"));
@@ -54,7 +56,7 @@ async function run() {
   // 4. Mất mạng: dùng bản đã có trên máy, không lỗi.
   offline = true;
   lib = await syncLibrary({ store, root, brand: "HFP", meta });
-  assert.strictEqual(lib.length, 2);
+  assert.deepStrictEqual(lib.map((l) => [path.basename(l.dir), l.count]), [["CHUNG", 1], ["HT", 0], ["HFP", 1]], "mất mạng: dùng bản trên máy");
   offline = false;
 
   // 5. Lời dặn cho phòng có Thư viện + mục Ghim; không có tư liệu thì không thêm mục.

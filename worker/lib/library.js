@@ -10,6 +10,7 @@ const slug = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").rep
 const safeFile = (s) => String(s || "file").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[đĐ]/g, "d")
   .replace(/[^\w.-]+/g, "-").slice(-80);
 
+const label = (b) => (b === "CHUNG" ? "Chung (mọi brand)" : b === "HT" ? "Hệ HT (dùng cho HFP, HFA, HFI, TLG)" : b);
 function readJson(f) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return {}; } }
 
 async function syncBrand({ store, root, brand, rows, loai, log }) {
@@ -32,7 +33,7 @@ async function syncBrand({ store, root, brand, rows, loai, log }) {
     }
     if (prev.file && prev.file !== local) { try { fs.unlinkSync(path.join(dir, prev.file)); } catch { /* đã xóa */ } }
     if (prev.md && prev.md !== `${base}.md`) { try { fs.unlinkSync(path.join(dir, prev.md)); } catch { /* đã xóa */ } }
-    const head = [`# ${d.title}`, "", `- Thương hiệu: ${brand === "CHUNG" ? "Chung (mọi brand)" : brand}`, `- Loại: ${loai[d.loai] || d.loai}`,
+    const head = [`# ${d.title}`, "", `- Thương hiệu: ${label(brand)}`, `- Loại: ${loai[d.loai] || d.loai}`,
       `- Cập nhật: ${d.updated_at}`, d.ghim ? "- GHIM: bắt buộc đọc" : null, local ? `- File: ${local.split(path.sep).join("/")}` : null].filter((x) => x !== null);
     fs.writeFileSync(path.join(dir, `${base}.md`), `${head.join("\n")}\n\n${d.content || ""}\n`, "utf8");
     next[d.id] = { updated_at: d.updated_at, md: `${base}.md`, file: local };
@@ -43,7 +44,7 @@ async function syncBrand({ store, root, brand, rows, loai, log }) {
     for (const f of [p.md, p.file]) if (f) { try { fs.unlinkSync(path.join(dir, f)); } catch { /* đã xóa */ } }
   }
   const sorted = [...rows].sort((a, b) => (b.ghim - a.ghim) || a.loai.localeCompare(b.loai) || a.title.localeCompare(b.title));
-  const idx = [`# Thư viện · ${brand === "CHUNG" ? "Chung (mọi brand)" : brand}`, "",
+  const idx = [`# Thư viện · ${label(brand)}`, "",
     rows.length ? "Mỗi dòng là một tư liệu; mở file .md tương ứng để đọc. (GHIM) = bắt buộc đọc." : "Chưa có tư liệu.", "",
     ...sorted.map((d) => `- ${d.ghim ? "(GHIM) " : ""}[${loai[d.loai] || d.loai}] ${d.title} → ${next[d.id].md}${next[d.id].file ? ` · file: ${next[d.id].file.split(path.sep).join("/")}` : ""}`)];
   fs.writeFileSync(path.join(dir, "INDEX.md"), idx.join("\n") + "\n", "utf8");
@@ -51,10 +52,10 @@ async function syncBrand({ store, root, brand, rows, loai, log }) {
   return { dir, count: rows.length, pinned: sorted.filter((d) => d.ghim).map((d) => path.join(dir, next[d.id].md)) };
 }
 
-// Trả về thư mục CHUNG + thư mục brand đã đồng bộ. Mất mạng thì dùng bản đã có trên máy.
+// Trả về thư mục CHUNG + nhóm (vd. HT cho HFP/HFA/HFI/TLG) + thư mục brand đã đồng bộ. Mất mạng thì dùng bản đã có trên máy.
 async function syncLibrary({ store, root, brand, meta, log = () => {} }) {
   const loai = Object.fromEntries((meta.docTypes || []).map((x) => [x.ma, x.ten]));
-  const groups = [...new Set(["CHUNG", brand].filter(Boolean))];
+  const groups = [...new Set(["CHUNG", (meta.brandGroup || {})[brand], brand].filter(Boolean))];
   let rows = null;
   try { rows = await store.listDocs(groups); }
   catch (e) { log(`  [thư viện] không tải được danh sách, dùng bản trên máy: ${e.message}`); }

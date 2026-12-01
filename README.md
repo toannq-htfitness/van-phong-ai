@@ -79,7 +79,7 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 ## Nhà Thư viện
 
 Tab **Thư viện** giữ tư liệu cho các phòng: hồ sơ thương hiệu, USP & dịch vụ, quy chuẩn (màu, font, văn phong), logo, tư liệu (ảnh, PDF…), ghi chú.
-- Mỗi tư liệu thuộc một brand hoặc **Chung** (dùng cho mọi brand). Có thể ghi chữ, kèm một file (tối đa 20 MB; file lớn hơn để trên Drive rồi dán link vào nội dung).
+- Mỗi tư liệu thuộc một brand, nhóm **Hệ HT** (chỉ HFP, HFA, HFI, TLG đọc; Step Up và Cá nhân không đọc) hoặc **Chung** (mọi brand đọc). Có thể ghi chữ, kèm một file (tối đa 20 MB; file lớn hơn để trên Drive rồi dán link vào nội dung).
 - **Ghim** = phòng nào làm việc của brand đó cũng phải đọc.
 - Trước mỗi việc, worker chép tư liệu của brand đó + mục Chung về `thu-vien/<BRAND>/` trên máy (chỉ tải lại khi có sửa, xóa trên app thì xóa trên máy) rồi dặn phòng đọc `INDEX.md`.
 - Thư viện là thông tin mới nhất: nếu khác hồ sơ trong skill, phòng làm theo Thư viện và ghi lại điểm khác ở mục "Giả định".

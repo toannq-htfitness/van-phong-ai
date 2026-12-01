@@ -40,7 +40,8 @@ function loadRooms() {
   const brands = Object.fromEntries(j.thuong_hieu.map((b) => [b.ma, b.ten]));
   const urgency = Object.fromEntries(j.muc_khan.map((m) => [m.so, m.ten]));
   const docTypes = j.loai_tu_lieu || [];
-  return { rooms, brands, urgency, docTypes };
+  const brandGroup = Object.fromEntries(j.thuong_hieu.filter((b) => b.nhom).map((b) => [b.ma, b.nhom]));
+  return { rooms, brands, urgency, docTypes, brandGroup };
 }
 
 module.exports = { loadConfig, loadRooms, DEFAULTS, ROOT };

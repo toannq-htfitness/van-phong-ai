@@ -205,9 +205,10 @@ function renderXong() {
 }
 
 // ---------- Thư viện ----------
-const inBrand = (d) => !brandFilter || d.brand === brandFilter || d.brand === "CHUNG";
+const groupOf = (b) => META.thuong_hieu.find((x) => x.ma === b)?.nhom;
+const inBrand = (d) => !brandFilter || d.brand === brandFilter || d.brand === "CHUNG" || d.brand === groupOf(brandFilter);
 const loaiName = (k) => META.loai_tu_lieu.find((x) => x.ma === k)?.ten || k;
-const brandName = (k) => k === "CHUNG" ? "Chung" : k;
+const brandName = (k) => k === "CHUNG" ? "Chung" : (META.nhom_tu_lieu || []).some((g) => g.ma === k) ? `Hệ ${k}` : k;
 const kb = (n) => !n ? "" : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 const isImg = (d) => /^image\//.test(d.mime || "") || /\.(png|jpe?g|webp|gif|svg)$/i.test(d.file_name || "");
 
@@ -220,7 +221,7 @@ function renderThuVien() {
     <span class="title">${esc(d.title)}</span>
     <span class="what">${esc((d.content || d.file_name || "").replace(/[#*>|-]+/g, " ").slice(0, 160))}</span></button>`).join("");
   $("#view-thuvien").innerHTML = `<div class="lib-head"><div class="sec-title" style="margin:0"><h2>Thư viện${brandFilter ? " · " + esc(brandFilter) : ""}</h2><small>${list.length} tư liệu</small></div><button class="primary small" data-lib="new">+ Thêm</button></div>
-    <p class="hint" style="margin-top:0">Các phòng đọc tư liệu của đúng brand (và mục Chung) trước khi làm. Mục có Ghim là bắt buộc đọc.</p>${chips}
+    <p class="hint" style="margin-top:0">Các phòng đọc tư liệu của đúng brand, nhóm Hệ HT (với HFP, HFA, HFI, TLG) và mục Chung trước khi làm. Mục có Ghim là bắt buộc đọc.</p>${chips}
     ${cards || `<p class="empty">Chưa có tư liệu nào${libType ? " loại này" : ""}.</p>`}`;
 }
 
@@ -230,7 +231,7 @@ function renderLibSheet() {
   if (!d) { libOpen = null; $("#sheet").hidden = true; return; }
   let h;
   if (editing) {
-    const bopts = [{ ma: "CHUNG", ten: "Chung (mọi brand)" }, ...META.thuong_hieu].map((b) => `<option value="${esc(b.ma)}" ${b.ma === d.brand ? "selected" : ""}>${esc(b.ten)}</option>`).join("");
+    const bopts = [{ ma: "CHUNG", ten: "Chung (mọi brand)" }, ...(META.nhom_tu_lieu || []), ...META.thuong_hieu].map((b) => `<option value="${esc(b.ma)}" ${b.ma === d.brand ? "selected" : ""}>${esc(b.ten)}</option>`).join("");
     const lopts = META.loai_tu_lieu.map((l) => `<option value="${l.ma}" ${l.ma === d.loai ? "selected" : ""}>${esc(l.ten)}</option>`).join("");
     h = `<h2 id="sheetTitle">${d.id ? "Sửa tư liệu" : "Thêm tư liệu"}</h2>
       <form id="libForm" class="form" style="margin-top:12px">

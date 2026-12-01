@@ -18,12 +18,15 @@
     { "ma": "anh", "ten": "Chỉ ảnh", "buoc": ["design-anh", "nha-sep"] }
   ],
   "thuong_hieu": [
-    { "ma": "HFP", "ten": "HT Fitness Private" },
-    { "ma": "HFA", "ten": "HT Fitness Active" },
-    { "ma": "HFI", "ten": "HT Fitness Institute" },
-    { "ma": "TLG", "ten": "The Legend Gym" },
+    { "ma": "HFP", "ten": "HT Fitness Private", "nhom": "HT" },
+    { "ma": "HFA", "ten": "HT Fitness Active", "nhom": "HT" },
+    { "ma": "HFI", "ten": "HT Fitness Institute", "nhom": "HT" },
+    { "ma": "TLG", "ten": "The Legend Gym", "nhom": "HT" },
     { "ma": "STEPUP", "ten": "CLB Step Up" },
     { "ma": "CA-NHAN", "ten": "Cá nhân" }
+  ],
+  "nhom_tu_lieu": [
+    { "ma": "HT", "ten": "Hệ HT (HFP, HFA, HFI, TLG)" }
   ],
   "loai_tu_lieu": [
     { "ma": "ho-so", "ten": "Hồ sơ thương hiệu" },

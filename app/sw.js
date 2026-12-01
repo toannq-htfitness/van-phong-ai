@@ -1,5 +1,5 @@
 // Cho phép "Thêm vào màn hình chính" và mở nhanh. Luôn lấy bản mới từ mạng trước, mất mạng mới dùng bản lưu.
-const CACHE = "vp-v4";
+const CACHE = "vp-v5";
 const SHELL = ["./", "index.html", "style.css", "app.js", "config.js", "rooms.json", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

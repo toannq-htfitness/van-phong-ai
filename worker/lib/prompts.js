@@ -36,7 +36,7 @@ function libraryBlock(library) {
   const pinned = has.flatMap((l) => l.pinned);
   return `
 ## Thư viện — đọc trước khi làm
-Tư liệu Sếp lưu cho thương hiệu này (hồ sơ, USP, quy chuẩn, logo, tư liệu). Mở INDEX.md để xem có gì, đọc những mục liên quan tới việc này:
+Tư liệu Sếp lưu cho thương hiệu này, nhóm thương hiệu của nó và mục Chung (hồ sơ, USP, quy chuẩn, logo, tư liệu). Mở INDEX.md để xem có gì, đọc những mục liên quan tới việc này:
 ${has.map((l) => `- ${slash(path.join(l.dir, "INDEX.md"))} (${l.count} tư liệu)`).join("\n")}
 ${pinned.length ? `Bắt buộc đọc (Ghim):\n${pinned.map((p) => `- ${slash(p)}`).join("\n")}\n` : ""}- Thư viện là thông tin MỚI NHẤT do Sếp cập nhật. Nếu khác với hồ sơ trong skill hoặc file brand-context, làm theo Thư viện và ghi điểm khác đó vào mục "## Giả định".
 - Cần logo / ảnh / file trong thư viện thì dùng đúng file ở thư mục file/ của thư viện. Chỉ đọc, không sửa hay xóa gì trong thư viện.
