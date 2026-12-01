@@ -1,6 +1,6 @@
 {
-  "name": "Văn phòng của Toàn",
-  "short_name": "Văn phòng của Toàn",
+  "name": "Toon's Office",
+  "short_name": "Toon's Office",
   "description": "Điều phối việc cho các AI agent theo phòng, duyệt trên điện thoại.",
   "start_url": "./",
   "scope": "./",

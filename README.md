@@ -1,4 +1,4 @@
-# Văn phòng của Toàn — Bản 1
+# Toon's Office — Bản 1
 
 Giao việc trên điện thoại → các phòng (AI agent chạy skill của anh trên PC) làm lần lượt từng khâu → dừng ở **Nhà Sếp** chờ anh duyệt / trả lời → Telegram nhắc theo mức khẩn.
 
