@@ -39,7 +39,7 @@ async function main() {
     try { await store.list({ limit: 1 }); console.log("✓ Supabase: kết nối được, bảng tasks có sẵn"); }
     catch (e) { ok = false; console.log(`✗ Supabase: ${e.message}`); }
     if (tg.enabled && cfg.telegramChatId) {
-      try { await tg.send("Văn phòng AI: worker kết nối Telegram thành công."); console.log("✓ Telegram: đã gửi tin thử"); }
+      try { await tg.send("Văn phòng của Toàn: worker kết nối Telegram thành công."); console.log("✓ Telegram: đã gửi tin thử"); }
       catch (e) { ok = false; console.log(`✗ Telegram: ${e.message}`); }
     } else console.log("– Telegram: chưa cấu hình (không bắt buộc, nhưng sẽ không có nhắc việc)");
     if (!bin) { ok = false; console.log("✗ Claude Code: không tìm thấy lệnh claude"); }
@@ -57,7 +57,7 @@ async function main() {
   const runner = (o) => runClaude({ bin, ...o });
   const engine = createEngine({ store, tg, runner, cfg, meta, log });
 
-  log(`Văn phòng AI — worker chạy. Claude: ${bin}`);
+  log(`Văn phòng của Toàn — worker chạy. Claude: ${bin}`);
   log(`Phòng tự động: ${Object.entries(meta.rooms).filter(([k, r]) => r.enabled && !r.human).map(([, r]) => r.name).join(", ")}`);
   log(`Kết quả lưu ở: ${cfg.outputRoot}`);
   if (!tg.enabled) log("(chưa cấu hình Telegram: sẽ không có nhắc việc)");
