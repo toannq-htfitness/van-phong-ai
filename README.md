@@ -18,7 +18,7 @@ Bản 1 có 2 phòng tự động: **Viết content** và **Design ảnh**, cùn
 ### Bước 1. Supabase (nơi lưu việc)
 1. Vào https://supabase.com → **Start your project** → đăng nhập bằng GitHub.
 2. **New project**: tên `van-phong-ai`, Region **Southeast Asia (Singapore)**, tự đặt mật khẩu database (ghi lại, ít dùng).
-3. Menu trái **SQL Editor** → **New query** → dán toàn bộ file `supabase/schema.sql` → **Run**.
+3. Menu trái **SQL Editor** → **New query** → dán toàn bộ file `supabase/schema.sql` → **Run**. Làm tiếp như vậy với `supabase/thu-vien.sql` (nhà Thư viện).
 4. Cũng trong SQL Editor, chạy dòng sau (thay bằng email của anh):
    ```sql
    insert into public.owners (email) values ('email-cua-anh@gmail.com');
@@ -75,6 +75,14 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 **Kết quả** nằm ở `ket-qua/<ngày>_<BRAND>_<tên-việc>_<số>/<phòng>/` trên PC. Ảnh cũng được đưa lên Supabase để xem trên điện thoại.
 
 **Nhắc lại** khi việc còn chờ anh: Gấp mỗi 1 giờ, Cao 3 giờ, Thường 6 giờ, Thấp 12 giờ; từ 22h–7h nhắc không kêu chuông (đổi trong `worker/config.json`).
+
+## Nhà Thư viện
+
+Tab **Thư viện** giữ tư liệu cho các phòng: hồ sơ thương hiệu, USP & dịch vụ, quy chuẩn (màu, font, văn phong), logo, tư liệu (ảnh, PDF…), ghi chú.
+- Mỗi tư liệu thuộc một brand hoặc **Chung** (dùng cho mọi brand). Có thể ghi chữ, kèm một file (tối đa 20 MB; file lớn hơn để trên Drive rồi dán link vào nội dung).
+- **Ghim** = phòng nào làm việc của brand đó cũng phải đọc.
+- Trước mỗi việc, worker chép tư liệu của brand đó + mục Chung về `thu-vien/<BRAND>/` trên máy (chỉ tải lại khi có sửa, xóa trên app thì xóa trên máy) rồi dặn phòng đọc `INDEX.md`.
+- Thư viện là thông tin mới nhất: nếu khác hồ sơ trong skill, phòng làm theo Thư viện và ghi lại điểm khác ở mục "Giả định".
 
 ## Giới hạn cần biết
 - PC tắt thì anh vẫn giao việc và duyệt được, nhưng các phòng chỉ làm khi worker chạy.

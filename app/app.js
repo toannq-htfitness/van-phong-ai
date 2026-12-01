@@ -1,10 +1,11 @@
-// Văn phòng AI — app điện thoại. Không cần build: chỉ HTML + JS.
+// Toon's Office — app điện thoại. Không cần build: chỉ HTML + JS.
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const CFG = window.VP_CONFIG || {};
 const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 
 let META, ROOMS = {}, tasks = [], tab = "sep", openId = null, brandFilter = "";
+let docs = [], libType = "", libOpen = null; // Thư viện: libOpen = id | "new" | { edit: id }
 try { brandFilter = localStorage.getItem("vp-brand") || ""; tab = localStorage.getItem("vp-tab") || "sep"; } catch {}
 
 // ---------- Logic chung (giống trigger tasks_normalize trong schema.sql) ----------
@@ -50,11 +51,31 @@ async function makeSupabase() {
       return data[0];
     },
     async event(task_id, kind, room, message) { await sb.from("task_events").insert({ task_id, kind, room, message }); },
-    async imageUrl(path) {
-      const c = urlCache.get(path); if (c && c.exp > Date.now()) return c.url;
-      const { data } = await sb.storage.from("ket-qua").createSignedUrl(path, 3600);
-      if (data) urlCache.set(path, { url: data.signedUrl, exp: Date.now() + 3300e3 });
+    async imageUrl(path, bucket = "ket-qua") {
+      const key = bucket + "/" + path, c = urlCache.get(key); if (c && c.exp > Date.now()) return c.url;
+      const { data } = await sb.storage.from(bucket).createSignedUrl(path, 3600);
+      if (data) urlCache.set(key, { url: data.signedUrl, exp: Date.now() + 3300e3 });
       return data?.signedUrl;
+    },
+    async libList() { const { data, error } = await sb.from("tu_lieu").select("*").order("brand").order("loai").order("title").limit(1000); if (error) throw error; return data; },
+    async libSave(row, file) {
+      const old = row.id ? docs.find((d) => d.id === row.id) : null;
+      if (file) {
+        const safe = file.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").replace(/[^\w.-]+/g, "-").slice(-80);
+        const path = `${row.brand}/${Date.now()}-${safe}`;
+        const { error } = await sb.storage.from("thu-vien").upload(path, file, { contentType: file.type || "application/octet-stream" });
+        if (error) throw error;
+        Object.assign(row, { file_path: path, file_name: file.name, mime: file.type || null, size: file.size });
+      }
+      const { id, ...fields } = row;
+      const q = id ? sb.from("tu_lieu").update(fields).eq("id", id) : sb.from("tu_lieu").insert(fields);
+      const { data, error } = await q.select().single(); if (error) throw error;
+      if (file && old?.file_path) await sb.storage.from("thu-vien").remove([old.file_path]);
+      return data;
+    },
+    async libDelete(d) {
+      const { error } = await sb.from("tu_lieu").delete().eq("id", d.id); if (error) throw error;
+      if (d.file_path) await sb.storage.from("thu-vien").remove([d.file_path]);
     },
     subscribe(cb) { sb.channel("tasks").on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, cb).subscribe(); },
   };
@@ -100,6 +121,14 @@ function makeDemo() {
       const old = { ...t }; Object.assign(t, fields); normalize(t, old); save(); return t;
     },
     async event() {}, async imageUrl() { return null; },
+    async libList() { try { return JSON.parse(localStorage.getItem("vp-demo-lib")) || []; } catch { return []; } },
+    async libSave(row, file) {
+      const all = await this.libList(); if (file) Object.assign(row, { file_name: file.name, mime: file.type, size: file.size });
+      row.updated_at = new Date().toISOString();
+      if (row.id) Object.assign(all.find((d) => d.id === row.id), row); else { row = { ...row, id: Math.max(0, ...all.map((d) => d.id)) + 1 }; all.push(row); }
+      try { localStorage.setItem("vp-demo-lib", JSON.stringify(all)); } catch {} return row;
+    },
+    async libDelete(d) { const all = (await this.libList()).filter((x) => x.id !== d.id); try { localStorage.setItem("vp-demo-lib", JSON.stringify(all)); } catch {} },
     subscribe(cb) { listeners.push(cb); },
     reset() { rows = seed(); save(); },
   };
@@ -164,13 +193,65 @@ function renderPhong() {
   });
   const idle = tiles.filter((x) => x.idle).map((x) => x.r.ten);
   const canteen = `<div class="room canteen"><h3>Căng tin</h3><div class="room-state">${idle.length ? `<span class="bot" aria-hidden="true">${idle.map(() => '<i class="rest"></i>').join("")}</span> Đang nghỉ: ${esc(idle.join(", "))}` : "Không ai nghỉ, cả nhà đang làm"}</div></div>`;
-  $("#view-phong").innerHTML = `<div class="sec-title"><h2>Ngôi nhà</h2><small>${live.filter((t) => t.status === "dang-lam").length} phòng đang làm</small></div><div class="house">${tiles.map((x) => x.html).join("")}${canteen}</div>`;
+  const nDocs = docs.filter(inBrand).length;
+  const lib = `<button class="room lib" data-go="thuvien"><h3>Thư viện</h3><div class="room-state">${nDocs} tư liệu · hồ sơ, USP, quy chuẩn, logo — các phòng đọc trước khi làm</div></button>`;
+  $("#view-phong").innerHTML = `<div class="sec-title"><h2>Ngôi nhà</h2><small>${live.filter((t) => t.status === "dang-lam").length} phòng đang làm</small></div><div class="house">${tiles.map((x) => x.html).join("")}${lib}${canteen}</div>`;
 }
 
 function renderXong() {
   const done = visible().filter((t) => ["xong", "huy"].includes(t.status)).sort((a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0));
   $("#view-xong").innerHTML = `<div class="sec-title"><h2>Đã xong (30 ngày)</h2><small>${done.length} việc</small></div>` +
     (done.length ? done.map((t) => card(t, t.status === "huy" ? "Đã hủy" : `Xong ${t.updated_at ? esc(ago(t.updated_at)) : ""}`)).join("") : `<p class="empty">Chưa có việc nào xong.</p>`);
+}
+
+// ---------- Thư viện ----------
+const inBrand = (d) => !brandFilter || d.brand === brandFilter || d.brand === "CHUNG";
+const loaiName = (k) => META.loai_tu_lieu.find((x) => x.ma === k)?.ten || k;
+const brandName = (k) => k === "CHUNG" ? "Chung" : k;
+const kb = (n) => !n ? "" : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+const isImg = (d) => /^image\//.test(d.mime || "") || /\.(png|jpe?g|webp|gif|svg)$/i.test(d.file_name || "");
+
+function renderThuVien() {
+  const list = docs.filter(inBrand).filter((d) => !libType || d.loai === libType)
+    .sort((a, b) => (b.ghim - a.ghim) || (a.brand === "CHUNG" ? -1 : b.brand === "CHUNG" ? 1 : a.brand.localeCompare(b.brand)) || a.title.localeCompare(b.title, "vi"));
+  const chips = `<div class="chips"><button data-loai="" class="${libType ? "" : "on"}">Tất cả</button>${META.loai_tu_lieu.map((l) => `<button data-loai="${l.ma}" class="${libType === l.ma ? "on" : ""}">${esc(l.ten.replace(/ \(.*\)/, ""))}</button>`).join("")}</div>`;
+  const cards = list.map((d) => `<button class="card" data-lib="${d.id}">
+    <span class="meta">${d.ghim ? `<span class="pill u1">Ghim</span>` : ""}<span class="pill">${esc(brandName(d.brand))}</span><span>${esc(loaiName(d.loai))}</span>${d.file_name ? `<span>· có file</span>` : ""}</span>
+    <span class="title">${esc(d.title)}</span>
+    <span class="what">${esc((d.content || d.file_name || "").replace(/[#*>|-]+/g, " ").slice(0, 160))}</span></button>`).join("");
+  $("#view-thuvien").innerHTML = `<div class="lib-head"><div class="sec-title" style="margin:0"><h2>Thư viện${brandFilter ? " · " + esc(brandFilter) : ""}</h2><small>${list.length} tư liệu</small></div><button class="primary small" data-lib="new">+ Thêm</button></div>
+    <p class="hint" style="margin-top:0">Các phòng đọc tư liệu của đúng brand (và mục Chung) trước khi làm. Mục có Ghim là bắt buộc đọc.</p>${chips}
+    ${cards || `<p class="empty">Chưa có tư liệu nào${libType ? " loại này" : ""}.</p>`}`;
+}
+
+function renderLibSheet() {
+  const editing = libOpen === "new" || typeof libOpen === "object";
+  const d = editing ? (libOpen === "new" ? { brand: brandFilter || "CHUNG", loai: libType || "ho-so", title: "", content: "", ghim: false } : docs.find((x) => x.id === libOpen.edit)) : docs.find((x) => x.id === libOpen);
+  if (!d) { libOpen = null; $("#sheet").hidden = true; return; }
+  let h;
+  if (editing) {
+    const bopts = [{ ma: "CHUNG", ten: "Chung (mọi brand)" }, ...META.thuong_hieu].map((b) => `<option value="${esc(b.ma)}" ${b.ma === d.brand ? "selected" : ""}>${esc(b.ten)}</option>`).join("");
+    const lopts = META.loai_tu_lieu.map((l) => `<option value="${l.ma}" ${l.ma === d.loai ? "selected" : ""}>${esc(l.ten)}</option>`).join("");
+    h = `<h2 id="sheetTitle">${d.id ? "Sửa tư liệu" : "Thêm tư liệu"}</h2>
+      <form id="libForm" class="form" style="margin-top:12px">
+        <div class="row2"><label>Thương hiệu<select name="brand">${bopts}</select></label><label>Loại<select name="loai">${lopts}</select></label></div>
+        <label>Tên tư liệu<input name="title" maxlength="200" value="${esc(d.title)}" placeholder="VD: USP HFP 2026, Logo HFA bản Since 2017"></label>
+        <label>Nội dung (chữ)<textarea name="content" rows="10" placeholder="Dán nội dung: USP, giá, quy chuẩn, văn phong, điều cấm…">${esc(d.content)}</textarea></label>
+        <label>File (logo, ảnh, PDF… tối đa 20 MB)${d.file_name ? `<small>Đang có: ${esc(d.file_name)} — chọn file mới để thay</small>` : ""}<input name="file" type="file"></label>
+        <label class="check"><input name="ghim" type="checkbox" ${d.ghim ? "checked" : ""}> Ghim: phòng nào cũng phải đọc</label>
+        <button class="primary" type="submit">Lưu</button><p id="libErr" class="err" role="alert"></p>
+      </form>`;
+  } else {
+    h = `<span class="meta" style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px">${d.ghim ? `<span class="pill u1">Ghim</span>` : ""}<span class="pill">${esc(brandName(d.brand))}</span><span class="pill">${esc(loaiName(d.loai))}</span></span>
+      <h2 id="sheetTitle" style="margin-top:8px">${esc(d.title)}</h2>
+      ${d.content ? `<div class="block"><h3><span>Nội dung</span><button class="ghost small" data-libcopy>Chép chữ</button></h3><div class="md">${md(d.content)}</div></div>` : ""}
+      ${d.file_name ? `<div class="block"><h3>File</h3><div class="lib-file">${isImg(d) ? `<a data-libfile target="_blank" rel="noopener"><img alt="${esc(d.file_name)}"></a>` : `<a data-libfile target="_blank" rel="noopener">${esc(d.file_name)}</a>`}</div><div class="files">${esc(d.file_name)} · ${kb(d.size)}</div></div>` : ""}
+      <div class="files">Cập nhật ${d.updated_at ? esc(ago(d.updated_at)) : ""}</div>
+      <div class="toolbar"><button class="primary small" data-libedit>Sửa</button><button class="ghost small" data-libdel>Xóa</button></div>`;
+  }
+  $("#sheetBody").innerHTML = h; $("#sheet").hidden = false;
+  const a = $("#sheetBody [data-libfile]");
+  if (a && d.file_path) api.imageUrl(d.file_path, "thu-vien").then((url) => { if (!url) return; a.href = url; const img = a.querySelector("img"); if (img) img.src = url; });
 }
 
 function md(s) {
@@ -227,14 +308,14 @@ function renderSheet() {
 }
 
 function render() {
-  renderSep(); renderPhong(); renderXong();
+  renderSep(); renderPhong(); renderXong(); renderThuVien();
   document.querySelectorAll(".view").forEach((v) => { v.hidden = v.dataset.view !== tab; });
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   if (openId) renderSheet();
 }
 
 async function reload() {
-  try { tasks = await api.list(); render(); }
+  try { [tasks, docs] = await Promise.all([api.list(), api.libList().catch(() => docs)]); render(); }
   catch (e) { toast("Không tải được việc: " + (e.message || e)); }
 }
 
@@ -247,10 +328,42 @@ function wire() {
   });
   document.addEventListener("click", (e) => {
     const o = e.target.closest("[data-open]");
-    if (o) { openId = +o.dataset.open; renderSheet(); return; }
-    if (e.target.closest("[data-close]")) { $("#sheet").hidden = true; openId = null; }
+    if (o) { openId = +o.dataset.open; libOpen = null; renderSheet(); return; }
+    const lb = e.target.closest("[data-lib]");
+    if (lb) { openId = null; libOpen = lb.dataset.lib === "new" ? "new" : +lb.dataset.lib; renderLibSheet(); return; }
+    const go = e.target.closest("[data-go]");
+    if (go) { tab = go.dataset.go; try { localStorage.setItem("vp-tab", tab); } catch {} render(); window.scrollTo({ top: 0 }); return; }
+    const ch = e.target.closest("[data-loai]");
+    if (ch) { libType = ch.dataset.loai; renderThuVien(); return; }
+    if (e.target.closest("[data-close]")) { $("#sheet").hidden = true; openId = null; libOpen = null; }
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && openId) { $("#sheet").hidden = true; openId = null; } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (openId || libOpen)) { $("#sheet").hidden = true; openId = null; libOpen = null; } });
+  $("#sheetBody").addEventListener("click", async (e) => {
+    if (libOpen === null || typeof libOpen !== "number") return;
+    const d = docs.find((x) => x.id === libOpen); if (!d) return;
+    if (e.target.closest("[data-libedit]")) { libOpen = { edit: d.id }; renderLibSheet(); return; }
+    if (e.target.closest("[data-libcopy]")) { try { await navigator.clipboard.writeText(d.content); toast("Đã chép"); } catch { toast("Không chép được"); } return; }
+    if (e.target.closest("[data-libdel]") && confirm(`Xóa tư liệu "${d.title}"? File đi kèm cũng bị xóa, không lấy lại được.`)) {
+      try { await api.libDelete(d); toast("Đã xóa"); libOpen = null; $("#sheet").hidden = true; await reload(); } catch (err) { toast(err.message || "Không xóa được"); }
+    }
+  });
+  $("#sheetBody").addEventListener("input", (e) => { if (e.target.closest("#libForm")) $("#libErr").textContent = ""; });
+  $("#sheetBody").addEventListener("submit", async (e) => {
+    if (e.target.id !== "libForm") return; e.preventDefault();
+    const f = new FormData(e.target), title = String(f.get("title") || "").trim(), file = f.get("file");
+    const content = String(f.get("content") || "").trim(), hasFile = file && file.size;
+    const cur = typeof libOpen === "object" ? docs.find((x) => x.id === libOpen.edit) : null;
+    if (!title) { $("#libErr").textContent = "Nhập tên tư liệu trước đã."; return; }
+    if (!content && !hasFile && !cur?.file_path) { $("#libErr").textContent = "Cần có nội dung chữ hoặc một file."; return; }
+    if (hasFile && file.size > 20971520) { $("#libErr").textContent = "File lớn hơn 20 MB. Để file trên Drive rồi dán link vào phần nội dung."; return; }
+    const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; btn.textContent = hasFile ? "Đang tải file lên…" : "Đang lưu…";
+    try {
+      const row = { brand: f.get("brand"), loai: f.get("loai"), title, content, ghim: !!f.get("ghim") };
+      if (cur) row.id = cur.id;
+      const saved = await api.libSave(row, hasFile ? file : null);
+      toast("Đã lưu vào Thư viện"); await reload(); libOpen = saved.id || null; if (libOpen) renderLibSheet(); else $("#sheet").hidden = true;
+    } catch (err) { $("#libErr").textContent = err.message || "Không lưu được"; btn.disabled = false; btn.textContent = "Lưu"; }
+  });
   $("#sheetBody").addEventListener("click", async (e) => {
     const t = tasks.find((x) => x.id === openId); if (!t) return;
     const more = e.target.closest("[data-more]");

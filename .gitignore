@@ -5,3 +5,5 @@ worker/config.json
 ket-qua/
 node_modules/
 *.log
+# Bản sao Thư viện trên máy (tự tải từ Supabase)
+thu-vien/

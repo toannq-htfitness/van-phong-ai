@@ -28,7 +28,22 @@ const ROOM_TASK = {
 
 const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + "\n…(đã cắt bớt)" : s || "");
 
-function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency }) {
+const slash = (p) => String(p).split(path.sep).join("/");
+
+function libraryBlock(library) {
+  const has = (library || []).filter((l) => l.count);
+  if (!has.length) return "";
+  const pinned = has.flatMap((l) => l.pinned);
+  return `
+## Thư viện — đọc trước khi làm
+Tư liệu Sếp lưu cho thương hiệu này (hồ sơ, USP, quy chuẩn, logo, tư liệu). Mở INDEX.md để xem có gì, đọc những mục liên quan tới việc này:
+${has.map((l) => `- ${slash(path.join(l.dir, "INDEX.md"))} (${l.count} tư liệu)`).join("\n")}
+${pinned.length ? `Bắt buộc đọc (Ghim):\n${pinned.map((p) => `- ${slash(p)}`).join("\n")}\n` : ""}- Thư viện là thông tin MỚI NHẤT do Sếp cập nhật. Nếu khác với hồ sơ trong skill hoặc file brand-context, làm theo Thư viện và ghi điểm khác đó vào mục "## Giả định".
+- Cần logo / ảnh / file trong thư viện thì dùng đúng file ở thư mục file/ của thư viện. Chỉ đọc, không sửa hay xóa gì trong thư viện.
+`;
+}
+
+function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, library }) {
   const def = ROOM_TASK[room];
   const prev = Object.entries(task.outputs || {})
     .filter(([r, o]) => r !== room && o && o.text)
@@ -36,7 +51,7 @@ function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency }) {
   const mine = task.outputs && task.outputs[room] && task.outputs[room].text;
   const due = task.due_at ? new Date(task.due_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "không đặt";
 
-  return `Bạn là nhân viên phòng "${roomName}" trong Văn phòng AI của HT Fitness.
+  return `Bạn là nhân viên phòng "${roomName}" trong Toon's Office, văn phòng AI làm marketing cho HT Fitness và các thương hiệu liên quan.
 Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin nhắn giữa chừng của bạn.
 
 # Việc #${task.id}: ${task.title}
@@ -46,7 +61,7 @@ Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin
 
 ## Yêu cầu của Sếp
 ${task.brief || "(không ghi thêm)"}
-${task.boss_note ? `\n## Sếp vừa trả lời / yêu cầu sửa (ưu tiên làm theo)\n${task.boss_note}\n` : ""}${mine ? `\n## Bản lần trước của phòng bạn (sửa trên bản này)\n${clip(mine, 8000)}\n` : ""}${prev ? `\n## Kết quả các phòng trước\n${prev}\n` : ""}
+${task.boss_note ? `\n## Sếp vừa trả lời / yêu cầu sửa (ưu tiên làm theo)\n${task.boss_note}\n` : ""}${mine ? `\n## Bản lần trước của phòng bạn (sửa trên bản này)\n${clip(mine, 8000)}\n` : ""}${prev ? `\n## Kết quả các phòng trước\n${prev}\n` : ""}${libraryBlock(library)}
 ## Nhiệm vụ của phòng ${roomName}
 ${def.task}
 

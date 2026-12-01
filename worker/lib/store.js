@@ -54,6 +54,14 @@ function createStore({ url, key }) {
     async event(task_id, kind, room, message) {
       try { await req("POST", "/rest/v1/task_events", { task_id, kind, room, message: String(message || "").slice(0, 2000) }); } catch { /* nhật ký không quan trọng */ }
     },
+    async listDocs(brands) {
+      return req("GET", `/rest/v1/tu_lieu?${q({ brand: `in.(${brands.join(",")})`, order: "id.asc" })}`);
+    },
+    async download(objectPath) {
+      const res = await fetch(`${url}/storage/v1/object/thu-vien/${objectPath.split("/").map(encodeURIComponent).join("/")}`, { headers: base });
+      if (!res.ok) throw new Error(`Tải file thư viện lỗi ${res.status}`);
+      return Buffer.from(await res.arrayBuffer());
+    },
     async upload(objectPath, buf, contentType) {
       const res = await fetch(`${url}/storage/v1/object/ket-qua/${objectPath.split("/").map(encodeURIComponent).join("/")}`, {
         method: "POST", headers: { ...base, "Content-Type": contentType, "x-upsert": "true" }, body: buf,

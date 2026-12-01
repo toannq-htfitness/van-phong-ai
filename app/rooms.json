@@ -19,11 +19,19 @@
   ],
   "thuong_hieu": [
     { "ma": "HFP", "ten": "HT Fitness Private" },
-    { "ma": "HFA", "ten": "HT Fitness Academy" },
-    { "ma": "HFI", "ten": "HFI" },
+    { "ma": "HFA", "ten": "HT Fitness Active" },
+    { "ma": "HFI", "ten": "HT Fitness Institute" },
     { "ma": "TLG", "ten": "The Legend Gym" },
     { "ma": "STEPUP", "ten": "CLB Step Up" },
     { "ma": "CA-NHAN", "ten": "Cá nhân" }
+  ],
+  "loai_tu_lieu": [
+    { "ma": "ho-so", "ten": "Hồ sơ thương hiệu" },
+    { "ma": "usp", "ten": "USP & dịch vụ" },
+    { "ma": "quy-chuan", "ten": "Quy chuẩn (màu, font, văn phong)" },
+    { "ma": "logo", "ten": "Logo & nhận diện" },
+    { "ma": "tu-lieu", "ten": "Tư liệu (ảnh, video, tài liệu)" },
+    { "ma": "ghi-chu", "ten": "Ghi chú khác" }
   ],
   "muc_khan": [
     { "so": 1, "ten": "Gấp" },

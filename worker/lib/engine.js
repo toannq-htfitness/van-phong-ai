@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const { buildPrompt, ROOM_TASK } = require("./prompts");
 const { esc } = require("./telegram");
+const { syncLibrary } = require("./library");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const KEEP = /\.(png|jpe?g|webp|gif|pdf|mp4|mov|srt|txt|md|html|tiff?)$/i;
@@ -60,8 +61,13 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     log(`→ ${roomName(room)} nhận việc #${t.id} "${t.title}"`);
     await store.event(t.id, "bat-dau", room, `${roomName(room)} nhận việc`);
 
-    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency });
-    const r = await runner({ prompt, cwd: dir, timeoutMin: ROOM_TASK[room].timeoutMin, model: cfg.model });
+    let library = [];
+    if (cfg.libraryRoot && store.listDocs) {
+      try { library = await syncLibrary({ store, root: cfg.libraryRoot, brand: t.brand, meta, log }); }
+      catch (e) { log(`  [thư viện] lỗi đồng bộ: ${e.message}`); }
+    }
+    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library });
+    const r = await runner({ prompt, cwd: dir, timeoutMin: ROOM_TASK[room].timeoutMin, model: cfg.model, extraDirs: library.map((l) => l.dir) });
     const fresh = (f) => fs.existsSync(f);
 
     if (r.ok && fresh(res)) {

@@ -12,6 +12,7 @@ const DEFAULTS = {
   appUrl: "",                 // link app trên điện thoại, ví dụ https://ten.github.io/van-phong-ai/
   claudeBin: "",              // để trống = tự tìm lệnh claude
   outputRoot: path.join(ROOT, "..", "ket-qua"),
+  libraryRoot: path.join(ROOT, "..", "thu-vien"), // bản sao Thư viện trên máy để phòng đọc
   pollSeconds: 20,
   maxParallel: 1,             // số việc chạy cùng lúc (giữ 1–2 để không chạm giới hạn gói Claude)
   maxAttempts: 2,
@@ -27,6 +28,7 @@ function loadConfig(file = path.join(ROOT, "config.json")) {
   const user = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
   const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) } };
   cfg.outputRoot = path.resolve(ROOT, cfg.outputRoot);
+  cfg.libraryRoot = path.resolve(ROOT, cfg.libraryRoot);
   cfg.supabaseUrl = String(cfg.supabaseUrl || "").replace(/\/+$/, "");
   return cfg;
 }
@@ -37,7 +39,8 @@ function loadRooms() {
   for (const r of j.phong) rooms[r.ma] = { name: r.ten, enabled: !!r.bat, human: !!r.nguoi };
   const brands = Object.fromEntries(j.thuong_hieu.map((b) => [b.ma, b.ten]));
   const urgency = Object.fromEntries(j.muc_khan.map((m) => [m.so, m.ten]));
-  return { rooms, brands, urgency };
+  const docTypes = j.loai_tu_lieu || [];
+  return { rooms, brands, urgency, docTypes };
 }
 
 module.exports = { loadConfig, loadRooms, DEFAULTS, ROOT };
