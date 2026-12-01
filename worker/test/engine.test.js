@@ -220,8 +220,25 @@ async function run() {
   await eng8.recoverStale(); assert.equal(store.rows.get(o.id).status, "dang-lam", "chạy thường: chưa quá staleMinutes thì để yên");
   await eng8.recoverStale(0); assert.equal(store.rows.get(o.id).status, "cho"); assert.equal(store.rows.get(o.id).boss_note, "thêm nhạc");
 
+  // 15. Hết hạn mức Claude: không tính lỗi, về hàng chờ, cả văn phòng nghỉ tới giờ reset, báo Telegram một lần
+  const { parseLimit } = require("../lib/claude");
+  const base = Date.UTC(2026, 11, 1, 11, 0); // 18:00 giờ VN
+  assert.equal(parseLimit("You've hit your 5-hour limit · resets 8:20pm (Asia/Ho_Chi_Minh)", base).resetAt, Date.UTC(2026, 11, 1, 13, 21));
+  assert.equal(parseLimit("hit your limit · resets 2am", base).resetAt, Date.UTC(2026, 11, 1, 19, 1), "giờ đã qua trong ngày → sáng hôm sau");
+  assert.equal(parseLimit("lỗi khác", base), null);
+  let clock = base;
+  const eng9 = createEngine({ store, tg, now: () => clock, runner: async () => ({ ok: false, limited: true, resetAt: base + 3600000, error: "hết hạn mức" }), cfg, meta, log: () => {} });
+  const lm = store.insert({ title: "Bị chặn hạn mức", brand: "HFP", urgency: 1, pipeline: ["viet-content", "nha-sep"] });
+  const sentBefore = tg.sent.length;
+  await eng9.tick(); await eng9.idle();
+  assert.equal(store.rows.get(lm.id).status, "cho"); assert.equal(store.rows.get(lm.id).attempts, 0, "không tính là lỗi");
+  assert.equal(tg.sent.length, sentBefore + 1); assert.match(tg.sent[tg.sent.length - 1].text, /tạm nghỉ tới/);
+  assert.equal(await eng9.tick(), false, "đang nghỉ thì không nhận việc");
+  clock = base + 3600000 + 1; assert.equal(await eng9.tick(), true, "hết giờ nghỉ thì làm tiếp"); await eng9.idle();
+  await store.patch(lm.id, { status: "huy" });
+
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log("✓ Tất cả 14 kịch bản chạy đúng");
+  console.log("✓ Tất cả 15 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

@@ -44,6 +44,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   const { rooms, brands, urgency } = meta;
   const running = new Map(); // id -> { room, job }
   let lastLoginWarn = 0;
+  let pausedUntil = 0; // hết hạn mức Claude: cả văn phòng nghỉ tới lúc reset
 
   const workerRooms = () => Object.keys(rooms).filter((k) => rooms[k].enabled && !rooms[k].human && ROOM_TASK[k]);
   const roomName = (k) => (rooms[k] ? rooms[k].name : k);
@@ -60,6 +61,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   }
 
   async function tick() {
+    if (now() < pausedUntil) return false;
     if (running.size >= cfg.maxParallel) return false;
     const busy = new Set([...running.values()].map((r) => r.room));
     // Chỉ một phòng dùng Chrome chạy một lúc (cùng một trình duyệt của Sếp).
@@ -116,6 +118,18 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       return;
     }
     const fresh = (f) => fs.existsSync(f);
+
+    if (r.limited) {
+      await store.patch(t.id, { status: "cho" }, { status: "dang-lam" });
+      const until = r.resetAt || now() + 30 * 60000;
+      const hhmm = new Date(until).toLocaleTimeString("vi-VN", { timeZone: cfg.timezone, hour: "2-digit", minute: "2-digit" });
+      log(`⏸ Hết hạn mức Claude: việc #${t.id} về hàng chờ, văn phòng nghỉ tới ${hhmm}`);
+      if (until > pausedUntil) {
+        pausedUntil = until;
+        await tg.send(`⏸ Hết hạn mức Claude. Các phòng tạm nghỉ tới <b>${hhmm}</b> rồi tự làm tiếp (việc #${t.id} đã về hàng chờ, không tính là lỗi).`).catch(() => {});
+      }
+      return;
+    }
 
     if (r.ok && fresh(res)) {
       const text = fs.readFileSync(res, "utf8");
@@ -295,7 +309,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); }
 
-  return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews };
+  return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, taskDir, slug, exportVideo };

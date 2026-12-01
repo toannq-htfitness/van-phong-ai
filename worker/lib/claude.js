@@ -39,6 +39,19 @@ function unwrapCmd(cmd) {
 }
 const safeList = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
 
+// "You've hit your 5-hour limit · resets 8:20pm (Asia/Ho_Chi_Minh)" → thời điểm reset (ms), hoặc null.
+function parseLimit(text, now = Date.now()) {
+  if (!/hit your .*limit|usage limit|limit reached|rate limit/i.test(text)) return null;
+  const m = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(text);
+  if (!m) return { resetAt: now + 30 * 60000 };
+  let h = +m[1] % 12; const min = +(m[2] || 0);
+  if ((m[3] || "").toLowerCase() === "pm") h += 12; else if (!m[3]) h = +m[1];
+  const [y, mo, d] = new Date(now).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).split("-").map(Number);
+  let at = Date.UTC(y, mo - 1, d, h - 7, min); // giờ Việt Nam = UTC+7
+  if (at <= now) at += 864e5;
+  return { resetAt: at + 60000 }; // thêm 1 phút cho chắc
+}
+
 const ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "WebSearch", "WebFetch", "TodoWrite"];
 
 function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], chrome = false, signal }) {
@@ -79,7 +92,9 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
       try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch { /* không phải JSON */ }
       if (!j) return resolve({ ok: false, error: `Claude thoát mã ${code}: ${(err || out).trim().slice(-400)}`, secs });
       const text = String(j.result || "");
-      if (j.is_error) {
+      if (j.is_error || /hit your .*limit/i.test(text)) {
+        const lim = parseLimit(text);
+        if (lim) return resolve({ ok: false, limited: true, resetAt: lim.resetAt, error: `Hết hạn mức Claude: ${text.slice(0, 200)}`, secs });
         const login = /not logged in|\/login|invalid api key|authentication/i.test(text);
         return resolve({ ok: false, error: login ? "Claude Code chưa đăng nhập trên máy này (mở terminal, gõ: claude  rồi /login)" : `Claude báo lỗi: ${text.slice(0, 400)}`, needLogin: login, secs });
       }
@@ -89,4 +104,4 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
   });
 }
 
-module.exports = { findClaude, runClaude };
+module.exports = { findClaude, runClaude, parseLimit };
