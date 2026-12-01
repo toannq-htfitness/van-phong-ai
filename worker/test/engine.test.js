@@ -196,8 +196,17 @@ async function run() {
   await eng6.idle();
   assert.equal(store.rows.get(w.id).status, "huy", "hủy → dừng, giữ trạng thái hủy");
 
+  // 13. Tạo phiếu base cho bài đã đăng: chạy Chrome, được phép tạo đúng một ticket, không được đăng bài
+  const pb = [];
+  const eng7 = createEngine({ store, tg, runner: (o) => { pb.push(o); return fakeRunner(["ok"])(o); }, cfg, meta, log: () => {} });
+  const q = store.insert({ title: "Phiếu cho bài đã đăng", brand: "TLG", urgency: 1, pipeline: ["phieu-base-xong"], brief: "https://facebook.com/thelegendgym1/posts/1" });
+  await eng7.tick(); await eng7.idle();
+  assert.equal(pb[0].chrome, true);
+  assert.match(pb[0].prompt, /tạo MỘT ticket mới/); assert.match(pb[0].prompt, /không tạo trùng/); assert.doesNotMatch(pb[0].prompt, /4\. Không đăng bài/);
+  assert.equal(store.rows.get(q.id).status, "xong");
+
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log("✓ Tất cả 12 kịch bản chạy đúng");
+  console.log("✓ Tất cả 13 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

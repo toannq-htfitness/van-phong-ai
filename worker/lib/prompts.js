@@ -13,7 +13,7 @@ const CHROME_RULES = `
 
 // Quy tắc 4 thay thế cho phòng được phép đăng / cập nhật (chỉ sau khi Sếp duyệt).
 const RULE4_PUBLISH = `4. Bạn được phép đăng / hẹn giờ ĐÚNG các bài trong phiếu đăng Sếp đã duyệt, chỉ qua Chrome. Ngoài phiếu thì không đăng gì. Không gửi tin nhắn, email, bình luận; không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
-const RULE4_BASE = `4. Bạn chỉ được điền trường và hoàn tất các bước giao cho toannq trên đúng ticket Base của việc này, qua Chrome. Không đăng bài, không gửi tin nhắn hay bình luận; không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
+const RULE4_BASE = `4. Trên Base (qua Chrome) bạn chỉ được: tạo MỘT ticket mới trong dịch vụ "Sản xuất nội dung" cho bài của việc này (khi chưa có ticket), điền trường, sửa danh mục, và hoàn tất các bước giao cho toannq trên đúng ticket đó. Không đăng bài, không gửi tin nhắn hay bình luận; không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
 
 const ROOM_TASK = {
   "viet-content": {
@@ -81,13 +81,19 @@ const ROOM_TASK = {
 - ket-qua.md là BRIEF cho các phòng sau: link ticket, brand, page đăng, định dạng, nền tảng, thời hạn, nội dung order (giữ nguyên số liệu, giá trị quà, tên khách), tệp đính kèm (tải ảnh đính kèm vào thư mục làm việc nếu được), người phụ trách các bước.`,
   },
   "phieu-base-xong": {
-    timeoutMin: 25,
+    timeoutMin: 30,
     chrome: true,
     rule4: RULE4_BASE,
-    task: `Cập nhật ticket Base theo skill base-content-ticket bước 5 (Điền trường và đẩy phiếu). Link ticket ở kết quả phòng "Phiếu base · đọc order".
-- Điền link bài đăng / bài đã lên lịch (kết quả phòng "Đăng bài · lên lịch"), sản phẩm (ảnh / video), các trường bắt buộc.
-- Chỉ hoàn tất các bước giao cho toannq; tới bước của người khác thì dừng, ghi lại.${CHROME_RULES}
-- ket-qua.md: các trường đã điền, các bước đã hoàn tất, bước đang dừng ở ai.`,
+    task: `Tạo hoặc cập nhật ticket Base "Sản xuất nội dung" cho bài của việc này, theo skill base-content-ticket.
+- ĐÃ CÓ ticket (link ở kết quả phòng "Phiếu base · đọc order" hoặc trong yêu cầu của Sếp) → làm bước 5 (điền trường, đẩy phiếu) và bước 6 (danh mục) trên ticket đó.
+- CHƯA CÓ ticket → làm bước 8 (cách B): tạo đúng MỘT phiếu mới, tên theo "Quy chuẩn đặt tên phiếu" (Định dạng + Brand + tháng.năm + Nội dung), người xử lý và Design/Editor nội bộ = @toannq, mô tả tóm tắt nội dung + Page đăng, gắn danh mục Ads theo bước 6; rồi điền trường và đẩy phiếu như bước 5.
+  Trước khi tạo, tìm trên kanban xem đã có phiếu cho đúng bài này chưa (cùng tên / cùng link bài) để không tạo trùng; có rồi thì dùng phiếu đó.
+- Thông tin bài lấy từ "Kết quả các phòng trước" (phiếu đăng, kết quả phòng "Đăng bài · lên lịch": Page, giờ, link) hoặc từ link bài Sếp đưa trong yêu cầu — mở link bài để đọc nội dung, Page, định dạng, giờ đăng.
+- Bài đã lên → điền ô 13 Link bài đăng, hoàn tất tới khi gặp bước của người khác. Bài hẹn giờ chưa lên → đẩy tới bước 5 Duyệt rồi dừng ở bước 8 Đăng nội dung, ghi rõ giờ bài sẽ lên.
+- Ô 10 Link sản phẩm cần link Drive: không có sẵn link Drive thì để trống và ghi lại, không tự chia sẻ file công khai.
+- Trường không suy ra được (vd. mã Tên brand của Page chưa có trong skill) → ghi can-sep.md hỏi Sếp một lần, kèm lựa chọn nếu được.
+- Chỉ hoàn tất các bước giao cho toannq; tới bước của người khác thì dừng.${CHROME_RULES}
+- ket-qua.md: link ticket, tên phiếu, tạo mới hay cập nhật, các trường đã điền, danh mục, các bước đã hoàn tất, phiếu đang dừng ở bước nào / ai phụ trách, việc chưa làm được.`,
   },
 };
 

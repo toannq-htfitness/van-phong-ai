@@ -409,6 +409,7 @@ function wire() {
   const hint = () => {
     const f = META.quy_trinh.find((x) => x.ma === flowSel.value); if (!f) { $("#flowHint").textContent = ""; return; }
     const need = f.buoc[0] === "phieu-base" ? " — Dán link ticket Base vào Yêu cầu chi tiết."
+      : f.buoc[0] === "phieu-base-xong" ? " — Dán link bài đã đăng vào Yêu cầu chi tiết (một hoặc nhiều Page)."
       : f.buoc.includes("edit-video") ? " — Dán link Drive / thư mục footage vào Yêu cầu chi tiết."
       : f.buoc[0] === "dang-bai" ? " — Ghi nội dung / file cần đăng, trang và giờ nếu có." : "";
     $("#flowHint").textContent = f.buoc.map(roomName).join(" › ") + need;

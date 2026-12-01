@@ -86,7 +86,7 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 | Đăng bài · lập phiếu | Soạn phiếu đăng (trang, giờ, caption, file) để Sếp duyệt | Không |
 | Đăng bài · lên lịch | Sau khi Sếp duyệt phiếu: tự điền và bấm Lên lịch trên Meta / TikTok / YouTube / WordPress, đúng phiếu. Video từ 10 MB: nhắn Sếp tự chọn file rồi làm tiếp | Có |
 | Phiếu base · đọc order | Đọc ticket base.vn thành brief cho các phòng sau | Có |
-| Phiếu base · cập nhật | Điền link bài, hoàn tất các bước của toannq trên ticket | Có |
+| Phiếu base · tạo / cập nhật | Chưa có ticket thì tự tạo phiếu mới (tên theo quy chuẩn, danh mục Ads), có rồi thì cập nhật; điền link bài, hoàn tất các bước của toannq. Tự chạy sau mỗi lần Đăng bài | Có |
 
 - Phòng dùng Chrome chạy trên Chrome thật của anh (đã đăng nhập sẵn), mở tab riêng; chỉ một phòng Chrome chạy một lúc. Để Chrome mở khi muốn các phòng này làm việc.
 - `maxParallel` trong `worker/config.json` = số việc chạy cùng lúc (mặc định 2: video dài không chặn viết bài).
