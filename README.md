@@ -58,7 +58,7 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
    Đủ 3 dấu ✓ (Supabase, Telegram, Claude Code) là xong. Telegram sẽ nhận tin "kết nối thành công".
 
 ### Bước 5. Đưa app lên mạng
-Đưa repo này lên GitHub (công khai, vì GitHub Pages miễn phí cần repo công khai), bật **Settings → Pages → Source: GitHub Actions**. Link app có dạng `https://<tên-github>.github.io/van-phong-ai/`.
+Đưa repo này lên GitHub (công khai, vì GitHub Pages miễn phí cần repo công khai), bật **Settings → Pages → Source: Deploy from a branch → main / (root)**. Link app có dạng `https://<tên-github>.github.io/van-phong-ai/app/`.
 - Repo công khai **không lộ dữ liệu**: `worker/config.json` và `ket-qua/` đã bị chặn trong `.gitignore`; khóa anon trong `app/config.js` là khóa công khai, dữ liệu được khóa bằng tài khoản của anh.
 - Điền link app vào `appUrl` trong `worker/config.json` để tin Telegram có nút "Mở văn phòng".
 - Trên điện thoại mở link → đăng nhập → **Thêm vào màn hình chính** (iPhone: nút Chia sẻ; Android: menu ⋮).
