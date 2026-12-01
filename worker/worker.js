@@ -53,6 +53,17 @@ async function main() {
     process.exit(ok ? 0 : 1);
   }
 
+  // Chỉ một worker trên máy: hai worker cùng đọc Telegram sẽ giành tin nhắn của nhau.
+  const fs = require("fs"), path = require("path");
+  const lock = path.join(__dirname, ".dang-chay.lock");
+  try {
+    const other = +fs.readFileSync(lock, "utf8");
+    if (other && other !== process.pid) { process.kill(other, 0); console.error(`Worker đã chạy ở cửa sổ khác (PID ${other}). Đóng cửa sổ này.`); process.exit(1); }
+  } catch (e) { if (e.code === "EPERM") { console.error("Worker đã chạy ở cửa sổ khác. Đóng cửa sổ này."); process.exit(1); } }
+  fs.writeFileSync(lock, String(process.pid));
+  const unlock = () => { try { if (+fs.readFileSync(lock, "utf8") === process.pid) fs.unlinkSync(lock); } catch { /* đã xóa */ } };
+  process.on("exit", unlock);
+
   if (!bin) { console.error("Không tìm thấy lệnh claude. Cài Claude Code CLI hoặc điền claudeBin trong config.json."); process.exit(1); }
   const runner = (o) => runClaude({ bin, ...o });
   const engine = createEngine({ store, tg, runner, cfg, meta, log });

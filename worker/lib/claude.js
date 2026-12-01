@@ -41,7 +41,7 @@ const safeList = (d) => { try { return fs.readdirSync(d); } catch { return []; }
 
 const ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "WebSearch", "WebFetch", "TodoWrite"];
 
-function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], chrome = false }) {
+function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], chrome = false, signal }) {
   return new Promise((resolve) => {
     const args = ["-p", "--output-format", "json", "--no-session-persistence",
       "--permission-mode", "acceptEdits", "--allowedTools", [...ALLOWED, ...(chrome ? ["mcp__claude-in-chrome"] : [])].join(","), "--add-dir", cwd];
@@ -57,18 +57,23 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
     } catch (e) {
       return resolve({ ok: false, error: `Không chạy được Claude: ${e.message}` });
     }
-    let out = "", err = "", timedOut = false;
+    let out = "", err = "", timedOut = false, cancelled = false;
+    const killTree = () => {
+      if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+      else child.kill("SIGKILL");
+    };
+    if (signal) signal.addEventListener("abort", () => { cancelled = true; killTree(); }, { once: true });
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { err += d; if (err.length > 20000) err = err.slice(-20000); });
     const timer = setTimeout(() => {
       timedOut = true;
-      if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
-      else child.kill("SIGKILL");
+      killTree();
     }, timeoutMin * 60000);
     child.on("error", (e) => { clearTimeout(timer); resolve({ ok: false, error: `Không chạy được Claude: ${e.message}` }); });
     child.on("close", (code) => {
       clearTimeout(timer);
       const secs = Math.round((Date.now() - started) / 1000);
+      if (cancelled) return resolve({ ok: false, cancelled: true, error: "Dừng vì Sếp hủy hoặc sửa yêu cầu", secs });
       if (timedOut) return resolve({ ok: false, error: `Quá thời gian ${timeoutMin} phút`, secs });
       let j = null;
       try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch { /* không phải JSON */ }

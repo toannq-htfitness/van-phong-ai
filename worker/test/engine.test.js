@@ -178,8 +178,25 @@ async function run() {
   rel.forEach((f) => f()); rel = []; await new Promise((r) => setTimeout(r, 20)); await eng5.idle();
   await eng5.tick(); assert.equal(store.rows.get(k2.id).status, "dang-lam"); rel.forEach((f) => f()); await new Promise((r) => setTimeout(r, 20)); await eng5.idle();
 
+  // 12. Đang làm mà Sếp sửa yêu cầu → dừng lượt cũ, về hàng chờ (không tính là lỗi); Sếp hủy → dừng hẳn
+  const waitAbort = (o) => new Promise((res) => {
+    if (o.signal.aborted) return res({ ok: false, cancelled: true, error: "dừng" });
+    o.signal.addEventListener("abort", () => res({ ok: false, cancelled: true, error: "dừng" }));
+  });
+  const eng6 = createEngine({ store, tg, runner: waitAbort, cfg: { ...cfg, watchSeconds: 0.01, maxParallel: 9 }, meta, log: () => {} });
+  const w = store.insert({ title: "Vlog test", brand: "HFP", urgency: 1, pipeline: ["edit-video", "nha-sep"], brief: "4 clip" });
+  await eng6.tick(); assert.equal(store.rows.get(w.id).status, "dang-lam");
+  store.rows.get(w.id).brief = "chỉ 1 clip";
+  await eng6.idle();
+  assert.equal(store.rows.get(w.id).status, "cho", "sửa yêu cầu → về hàng chờ");
+  assert.equal(store.rows.get(w.id).attempts, 0, "không tính là một lần lỗi");
+  await eng6.tick(); assert.equal(store.rows.get(w.id).status, "dang-lam");
+  await store.patch(w.id, { status: "huy" });
+  await eng6.idle();
+  assert.equal(store.rows.get(w.id).status, "huy", "hủy → dừng, giữ trạng thái hủy");
+
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log("✓ Tất cả 11 kịch bản chạy đúng");
+  console.log("✓ Tất cả 12 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

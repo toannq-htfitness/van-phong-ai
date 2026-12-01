@@ -14,6 +14,7 @@ const DEFAULTS = {
   outputRoot: path.join(ROOT, "..", "ket-qua"),
   libraryRoot: path.join(ROOT, "..", "thu-vien"), // bản sao Thư viện trên máy để phòng đọc
   pollSeconds: 20,
+  watchSeconds: 30,           // việc đang làm: bao lâu kiểm tra Sếp có hủy / sửa yêu cầu
   maxParallel: 1,             // số việc chạy cùng lúc (giữ 1–2 để không chạm giới hạn gói Claude)
   maxAttempts: 2,
   staleMinutes: 120,          // việc "đang làm" quá lâu (máy tắt giữa chừng) thì trả lại hàng chờ

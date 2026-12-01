@@ -72,7 +72,27 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library });
     const def = ROOM_TASK[room];
     const extraDirs = [...library.map((l) => l.dir), ...(def.dirs || []).filter((d) => fs.existsSync(d))];
-    const r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: cfg.model, extraDirs, chrome: !!def.chrome });
+    // Trong lúc phòng làm: Sếp hủy việc hoặc sửa yêu cầu → dừng ngay (không đợi làm xong mới bỏ).
+    const ctl = new AbortController();
+    let changed = false;
+    const watch = setInterval(async () => {
+      try {
+        const now = await store.get(t.id);
+        if (!now || now.status !== "dang-lam") ctl.abort();
+        else if ((now.brief || "") !== (t.brief || "") || (now.boss_note || "") !== (t.boss_note || "")) { changed = true; ctl.abort(); }
+      } catch { /* mất mạng: cứ làm tiếp */ }
+    }, cfg.watchSeconds * 1000);
+    let r;
+    try { r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: cfg.model, extraDirs, chrome: !!def.chrome, signal: ctl.signal }); }
+    finally { clearInterval(watch); }
+    if (r.cancelled) {
+      if (changed) {
+        await store.patch(t.id, { status: "cho" }, { status: "dang-lam" });
+        log(`↻ Sếp sửa yêu cầu việc #${t.id}: dừng lượt cũ, làm lại theo yêu cầu mới`);
+        await store.event(t.id, "lam-lai", room, "Sếp sửa yêu cầu, làm lại");
+      } else log(`■ Dừng việc #${t.id}: Sếp đã hủy`);
+      return;
+    }
     const fresh = (f) => fs.existsSync(f);
 
     if (r.ok && fresh(res)) {

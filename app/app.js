@@ -280,7 +280,12 @@ function renderSheet() {
   const st = { cho: "Đang xếp hàng", "dang-lam": "Phòng đang làm", "cho-sep": KIND_TEXT[kindOf(t)], xong: "Hoàn thành", loi: "Bị lỗi", huy: "Đã hủy" }[t.status];
   let h = `<span class="meta" style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px">${urgPill(t)}<span class="pill">${esc(t.brand)}</span><span class="pill ${t.status === "xong" ? "ok" : ""}">${esc(st)}</span>${t.due_at ? `<span class="pill ${late(t) ? "late" : ""}">Hạn ${esc(dueTxt(t))}</span>` : ""}</span>
     <h2 id="sheetTitle" style="margin-top:8px">#${t.id} ${esc(t.title)}</h2><div class="flow">${flow}</div>`;
-  if (t.brief) h += `<div class="block"><h3>Yêu cầu</h3><div class="md">${md(t.brief)}</div></div>`;
+  const canEdit = !["xong", "huy"].includes(t.status);
+  if (t.brief || canEdit) h += `<div class="block"><h3><span>Yêu cầu</span>${canEdit ? `<button class="ghost small" data-a="editbrief">Sửa yêu cầu</button>` : ""}</h3>
+    <div class="md" id="briefView">${md(t.brief || "(chưa ghi)")}</div>
+    <div id="briefEdit" hidden><textarea id="briefText" rows="6">${esc(t.brief || "")}</textarea>
+    <p class="hint">${t.status === "dang-lam" ? "Phòng đang làm: lưu xong phòng sẽ dừng lượt hiện tại và làm lại theo yêu cầu mới (trong khoảng 30 giây)." : "Phòng sẽ làm theo yêu cầu mới."}</p>
+    <button class="primary small" data-a="savebrief">Lưu yêu cầu</button></div></div>`;
   if (t.status === "loi") h += `<div class="block error"><h3>Lỗi</h3>${esc(t.last_error || "Không rõ")}</div>`;
   if (t.ask) h += `<div class="block ask"><h3>Phòng ${esc(roomName(t.room))} hỏi anh</h3><div class="md">${md(t.ask)}</div></div>`;
   if (t.boss_note && t.status !== "cho-sep") h += `<div class="block"><h3>Ghi chú của anh cho lượt này</h3><div class="md">${md(t.boss_note)}</div></div>`;
@@ -385,6 +390,11 @@ function wire() {
     if (b.dataset.a === "revise") { if (!note) return toast("Ghi cần sửa gì trước đã"); return act(boss.revise, t, "Đã gửi yêu cầu sửa", note); }
     if (b.dataset.a === "answer") { if (!note) return toast("Nhập câu trả lời trước đã"); return act(boss.answer, t, "Đã gửi", note); }
     if (b.dataset.a === "retry") return act(boss.retry, t, "Đã giao lại");
+    if (b.dataset.a === "editbrief") { $("#briefEdit").hidden = false; $("#briefView").hidden = true; b.hidden = true; $("#briefText").focus(); return; }
+    if (b.dataset.a === "savebrief") {
+      const text = $("#briefText").value.trim(); if (!text) return toast("Yêu cầu không được để trống");
+      return act((x) => api.update(x.id, { brief: text }), t, "Đã sửa yêu cầu");
+    }
     if (b.dataset.a === "cancel") { if (confirm(`Hủy việc #${t.id}?`)) return act(boss.cancel, t, "Đã hủy việc"); }
   });
   $("#sheetBody").addEventListener("change", (e) => {
