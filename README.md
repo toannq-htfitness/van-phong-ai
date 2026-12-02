@@ -118,7 +118,7 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 ## Lưu đồ và văn phòng 3D
 
 - Lưu đồ thống nhất giữa các phòng: [docs/luu-do.md](docs/luu-do.md) (đầu vào → chiến lược theo nhịp → tách việc → sản xuất → Sếp duyệt → phát hành → Tony đánh giá → quay lại kế hoạch).
-- Tab **Các phòng** có văn phòng 3D (Bản 2): mỗi nhà là một nhóm phòng, xếp theo lưu đồ; mỗi robot là một việc (màu thân theo brand, đèn trên đầu: xanh đang làm, xám xếp hàng, cam chờ anh, đỏ lỗi). Việc chuyển bước thì robot đi bộ sang nhà mới; xong thì ra cổng; phòng rảnh thì robot ngồi Căng tin. Chạm robot để mở việc, chạm tên nhà để xem danh sách, kéo để xoay, chụm để phóng to; nút ↺ về góc gốc, "Ẩn 3D" để chỉ xem danh sách.
+- Tab **Các phòng** có văn phòng 3D (Bản 2): mỗi nhà là một nhóm phòng, xếp theo lưu đồ; mỗi phòng là một ngôi nhà hở mái nhìn được bên trong; mỗi nhân sự áo hoodie là một việc (màu áo theo phòng, ba lô theo brand, đèn trên đầu: xanh đang làm, xám xếp hàng, cam chờ anh, đỏ lỗi). Đang làm thì ngồi bàn gõ máy; chuyển bước thì đi bộ sang nhà mới; xong thì ra cổng; phòng rảnh thì ngồi Căng tin. Tony (áo len đen, cốc cà phê) ở nhà Thư ký. Chạm nhân sự để mở việc, chạm tên nhà để xem danh sách, kéo để xoay, chụm để phóng to; nút ↺ về góc gốc, "Ẩn 3D" để chỉ xem danh sách.
 - Cần mạng để tải three.js lần đầu. Xem thử không cần đăng nhập: thêm `?demo` vào cuối địa chỉ app.
 
 ## Nhà Thư viện

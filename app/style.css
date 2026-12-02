@@ -204,7 +204,7 @@ button:disabled { opacity: .5; cursor: default; }
 .o3d.loading::after { content: "Đang dựng văn phòng 3D…"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; }
 .o3d-stage, .o3d-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
 .o3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.o3d-lbl { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 1px;
+.o3d-lbl { position: absolute; left: 0; top: 0; pointer-events: auto; display: block;
   padding: 3px 8px; border-radius: 9px; border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 88%, transparent);
   color: var(--ink); font-size: 12px; line-height: 1.25; white-space: nowrap; cursor: pointer; box-shadow: var(--shadow); max-width: 150px; min-height: 0; }
 .o3d-lbl span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 134px; }

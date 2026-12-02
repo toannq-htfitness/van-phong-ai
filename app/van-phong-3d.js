@@ -1,339 +1,487 @@
-// Văn phòng 3D (Bản 2): mỗi nhà là một nhóm phòng, mỗi robot là một việc đang chạy.
-// Robot đi theo đường phố từ nhà này sang nhà khác khi việc chuyển bước, xếp hàng trước nhà khi chờ,
-// đứng trước Nhà Sếp khi chờ duyệt, ra cổng khi xong. Robot rảnh ngồi ở Căng tin.
+// Văn phòng 3D (Bản 2): thị trấn nhỏ, mỗi phòng là một ngôi nhà hở mái để nhìn thấy nhân sự bên trong.
+// Mỗi nhân sự (áo hoodie, mặt phát sáng) là một việc; màu áo theo phòng, màu ba lô theo brand.
+// Đang làm → ngồi bàn gõ máy; chờ → xếp hàng ngoài sân; chờ Sếp → xếp hàng sân Nhà Sếp; xong → ra cổng.
+// Phòng rảnh → nhân sự ngồi Căng tin. Tony (áo len đen, quần vàng, cốc cà phê) luôn ở nhà Thư ký.
 // Bố cục theo lưu đồ (docs/luu-do.md): hàng sau = chiến lược, giữa = Sếp / Tony, trước = sản xuất, ngoài cùng = phát hành.
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/+esm";
 import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js/+esm";
+import { RoundedBoxGeometry } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/geometries/RoundedBoxGeometry.js/+esm";
 
-const COLS = [-10.5, -3.5, 3.5, 10.5], ROWS = [-12, -4, 4, 12];
-const STREETS = ROWS.map((z) => z + 4), AVENUES = [-14, -7, 0, 7, 14], GATE = new THREE.Vector3(0, 0, 21);
-// Vị trí (cột, hàng) và loại của từng nhà, theo khóa nhóm trong rooms.json ("nha" hoặc mã phòng).
+const COLS = [-12, -4, 4, 12], ROWS = [-13.5, -4.5, 4.5, 13.5];
+const STREETS = ROWS.map((z) => z + 4.5), AVENUES = [-16, -8, 0, 8, 16];
+const GATE = new THREE.Vector3(0, 0, 24);
+const HW = 5, HD = 4.2, HZ = -1, WALL = 1.5; // nhà: rộng, sâu, lệch về sau trong lô, cao tường
+const FRONT = HZ + HD / 2; // mép trước nhà so với tâm lô
+
+// Vị trí (cột, hàng), loại nhà và màu phòng (màu áo nhân sự, biển, mái hiên).
 const LAYOUT = {
-  "Học kiến thức mới": [0, 0, "plan"], "Nghiên cứu": [1, 0, "plan"], "Lập kế hoạch": [2, 0, "plan"], _lib: [3, 0, "lib"],
-  _canteen: [0, 1, "rest"], "nha-sep": [1, 1, "boss"], "Thư ký Tony": [2, 1, "tony"], "bao-cao": [3, 1, "tony"],
-  "Viết content": [0, 2, "make"], "design-anh": [1, 2, "make"], Video: [2, 2, "make"],
-  "Đăng bài": [1, 3, "ship"], "Phiếu base": [2, 3, "ship"],
+  "Học kiến thức mới": [0, 0, "work", 0x7d8fc8], "Nghiên cứu": [1, 0, "work", 0x58a1a3], "Lập kế hoạch": [2, 0, "work", 0x9a80c2], _lib: [3, 0, "lib", 0xa27a52],
+  _canteen: [0, 1, "rest", 0xc98d4f], "nha-sep": [1, 1, "boss", 0xb5562b], "Thư ký Tony": [2, 1, "tony", 0x7b5a3e], "bao-cao": [3, 1, "work", 0xc6a032],
+  "Viết content": [0, 2, "work", 0xdf8f5a], "design-anh": [1, 2, "work", 0xd9788c], Video: [2, 2, "work", 0xcf6a58],
+  "Đăng bài": [1, 3, "work", 0x5a8dd0], "Phiếu base": [2, 3, "work", 0x6ca866],
 };
 const FREE = [[3, 2], [0, 3], [3, 3]];
-const ROOF = { plan: 0x8b80d9, make: 0x36a47f, ship: 0x3a84c4, boss: 0xd4683a, tony: 0xc99a2e, lib: 0xa8703f, rest: 0x7d9b68, off: 0x9a958b };
 const BRAND = { HFP: 0x22426a, HFA: 0xe07a1f, HFI: 0x2f8f6a, TLG: 0xb3261e, STEPUP: 0xe8b923, "CA-NHAN": 0x7a6f9b };
-const TIP = { "dang-lam": 0x3ddc84, cho: 0x9a9a9a, "cho-sep": 0xffb020, loi: 0xff4040, done: 0x3ddc84, rest: 0x6fa8ff };
-const THEME = {
-  light: { bg: 0xf6f1e9, ground: 0xe8ddc9, street: 0xd7c9b0, wall: 0xfbf6ee, door: 0x6b5338, hemi: [0xffffff, 0xcbb994, 1.1], sun: 1.6, win: 0x5a6b7a, tree: 0x6f9e5a },
-  dark: { bg: 0x17140f, ground: 0x2e281f, street: 0x3d362a, wall: 0x6a604f, door: 0x2a2117, hemi: [0xb8c2dd, 0x3a3024, 1.25], sun: 1.15, win: 0x2b3440, tree: 0x3f6b3a },
+const PIN = { "dang-lam": 0x34c77b, cho: 0xa7a29a, "cho-sep": 0xffa726, loi: 0xff4d4d, done: 0x34c77b };
+const PAL = {
+  light: { bg: 0xf3ede3, ground: 0xd9d3c8, road: 0xbcb6ac, line: 0xf7f3ec, lot: 0xebe2d3, wall: 0xf1e7d6, trim: 0x8b6b4a, floor: 0xd6bf98, cornice: 0x9c958b, grass: 0xb3c49a, leaf: 0x9fb586, hemi: [0xffffff, 0xd8c9ad, 1.25], sun: 1.7 },
+  dark: { bg: 0x1d1913, ground: 0x2e2a24, road: 0x3b3731, line: 0x8f887c, lot: 0x4a4339, wall: 0x6e6352, trim: 0x5b4532, floor: 0x7a6548, cornice: 0x5e5850, grass: 0x4f5c40, leaf: 0x56684a, hemi: [0xbfc8e0, 0x3a3024, 1.15], sun: 1.0 },
 };
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const darkQ = matchMedia("(prefers-color-scheme: dark)");
+const V = (x, z) => new THREE.Vector3(x, 0, z);
+const near = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) - 1e-6 ? b : a));
 
 export function mount(el, { onTask, onHouse } = {}) {
-  const canvasWrap = document.createElement("div"); canvasWrap.className = "o3d-stage";
+  const stage = document.createElement("div"); stage.className = "o3d-stage";
   const labels = document.createElement("div"); labels.className = "o3d-labels";
-  el.append(canvasWrap, labels);
+  el.append(stage, labels);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  canvasWrap.appendChild(renderer.domElement);
-  renderer.domElement.setAttribute("aria-label", "Văn phòng 3D: các nhà và robot đang làm việc. Chạm vào robot để mở việc, chạm tên nhà để xem danh sách.");
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  stage.appendChild(renderer.domElement);
   renderer.domElement.setAttribute("role", "img");
+  renderer.domElement.setAttribute("aria-label", "Văn phòng 3D: các phòng là những ngôi nhà, nhân sự áo hoodie là các việc đang chạy. Chạm nhân sự để mở việc, chạm nhà để xem danh sách.");
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 300);
+  const camera = new THREE.PerspectiveCamera(36, 1, 0.5, 400);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enablePan = true; controls.screenSpacePanning = false;
-  controls.minPolarAngle = 0.35; controls.maxPolarAngle = 1.25; controls.minDistance = 14; controls.maxDistance = 90;
-  controls.target.set(0, 0, 3);
+  Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, screenSpacePanning: false, minPolarAngle: 0.3, maxPolarAngle: 1.2, minDistance: 10, maxDistance: 110 });
 
-  const hemi = new THREE.HemisphereLight(0xffffff, 0xcccccc, 1); scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(-18, 30, 16); sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 90 }); sun.shadow.bias = -0.0008;
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xdddddd, 1.2); scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff3e0, 1.6); sun.position.set(-20, 34, 18); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 110 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
   scene.add(sun);
 
-  const mats = {}; // vật liệu dùng chung, đổi màu theo sáng / tối
-  const mat = (k, color, opt = {}) => (mats[k] ||= new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, flatShading: true, ...opt }));
-  const shadow = (m, cast = true) => { m.castShadow = cast; m.receiveShadow = true; return m; };
+  // ---- Vật liệu dùng chung (màu nền đổi theo sáng / tối) ----
+  const themed = {};
+  const T = (name) => (themed[name] ||= new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }));
+  const cache = new Map();
+  const M = (color, o = {}) => { const k = color + JSON.stringify(o); if (!cache.has(k)) cache.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...o })); return cache.get(k); };
+  const sh = (m, cast = true) => { m.castShadow = cast; m.receiveShadow = true; return m; };
+  const at = (m, x, y, z) => { m.position.set(x, y, z); return m; };
+  const rbox = (w, h, d, mat, r = 0.06) => sh(new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2, h / 2, d / 2)), mat));
+  const box = (w, h, d, mat) => sh(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat));
+  const ball = (r, mat, seg = 16) => sh(new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.round(seg * 0.75)), mat));
+  const cyl = (rt, rb, h, mat, seg = 14) => sh(new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat));
+  const shade = (hex, k) => new THREE.Color(hex).lerp(new THREE.Color(k > 0 ? 0xffffff : 0x000000), Math.abs(k)).getHex();
 
-  // ---- Mặt đất, đường phố, cây ----
-  const ground = shadow(new THREE.Mesh(new THREE.BoxGeometry(36, 0.6, 40), mat("ground", 0)), false); ground.position.set(0, -0.3, 4.5); scene.add(ground);
-  for (const z of STREETS) { const s = shadow(new THREE.Mesh(new THREE.BoxGeometry(31, 0.04, 1.4), mat("street", 0)), false); s.position.set(0, 0.02, z); scene.add(s); }
-  for (const x of AVENUES) { const s = shadow(new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, STREETS.at(-1) - STREETS[0] + 1.4), mat("street", 0)), false); s.position.set(x, 0.025, (STREETS[0] + STREETS.at(-1)) / 2); scene.add(s); }
-  { const s = shadow(new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, GATE.z - STREETS.at(-1) + 1)), false); s.material = mat("street", 0); s.position.set(0, 0.025, (GATE.z + STREETS.at(-1)) / 2); scene.add(s); }
+  // ---- Mặt đất, đường, cây, đèn ----
+  const ground = sh(box(40, 0.4, 48, T("ground")), false); at(ground, 0, -0.2, 3); scene.add(ground);
+  const roadZ = [-18, ...STREETS];
+  for (const z of roadZ) { const r = sh(box(34, 0.04, 2, T("road")), false); at(r, 0, 0.02, z); scene.add(r); for (let x = -15; x <= 15; x += 1.6) { if (AVENUES.some((ax) => Math.abs(ax - x) < 1.2)) continue; const d = box(0.7, 0.02, 0.09, T("line")); d.castShadow = false; at(d, x, 0.05, z); scene.add(d); } }
+  for (const x of AVENUES) { const r = sh(box(2, 0.045, 36, T("road")), false); at(r, x, 0.022, 0); scene.add(r); for (let z = -17; z <= 17; z += 1.6) { if (roadZ.some((rz) => Math.abs(rz - z) < 1.2)) continue; const d = box(0.09, 0.02, 0.7, T("line")); d.castShadow = false; at(d, x, 0.05, z); scene.add(d); } }
+  { const r = sh(box(2, 0.045, GATE.z - 18, T("road")), false); at(r, 0, 0.022, (GATE.z + 18) / 2); scene.add(r); }
   const gate = new THREE.Group();
-  for (const x of [-1.3, 1.3]) { const p = shadow(new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.4, 0.35), mat("gate", 0x8a6a45))); p.position.set(x, 1.2, 0); gate.add(p); }
-  { const b = shadow(new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.35, 0.4), mat("gateTop", 0xb5562b))); b.position.y = 2.45; gate.add(b); }
-  gate.position.set(0, 0, GATE.z - 0.6); scene.add(gate);
-  const treeSpots = [[-14.5, -15], [14.5, -15], [-14.5, 8], [10.5, 4], [12.5, 2.5], [-14.5, 16], [14.5, 16], [6, 18], [-6, 18], [14.5, -6]];
-  for (const [x, z] of treeSpots) {
+  for (const x of [-1.4, 1.4]) gate.add(at(rbox(0.36, 2.6, 0.36, M(0x8b6b4a)), x, 1.3, 0));
+  gate.add(at(rbox(3.4, 0.5, 0.42, M(0xb5562b), 0.12), 0, 2.7, 0));
+  gate.position.set(0, 0, GATE.z - 0.8); scene.add(gate);
+  function tree(x, z, s = 1) {
     const t = new THREE.Group();
-    const trunk = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.8, 6), mat("trunk", 0x7a5a3a))); trunk.position.y = 0.4;
-    const top = shadow(new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.7, 7), mat("tree", 0))); top.position.y = 1.55;
-    t.add(trunk, top); t.position.set(x, 0, z); t.rotation.y = x * z; scene.add(t);
+    t.add(at(cyl(0.12 * s, 0.16 * s, 0.9 * s, M(0x8b6b4a), 8), 0, 0.45 * s, 0));
+    t.add(at(ball(0.75 * s, T("leaf"), 12), 0, 1.35 * s, 0), at(ball(0.55 * s, T("leaf"), 10), 0.35 * s, 1.75 * s, 0.1 * s), at(ball(0.5 * s, T("leaf"), 10), -0.35 * s, 1.65 * s, -0.15 * s));
+    t.position.set(x, 0, z); scene.add(t);
+  }
+  for (const [x, z, s] of [[-18.5, -16, 1.1], [18.5, -16, 1], [-18.5, -6, 0.9], [18.5, 3, 1.1], [-18.5, 10, 1], [18.5, 14, 0.9], [-18.5, 20, 1.1], [18.5, 21, 1], [-5, 21.5, 0.9], [5, 21.5, 1]]) tree(x, z, s);
+  const lampMat = M(0xffd48a, { emissive: 0xffc061, emissiveIntensity: 0 });
+  for (const x of [-8, 8]) for (const z of STREETS) {
+    const l = new THREE.Group(); l.add(at(cyl(0.05, 0.07, 2.4, M(0x6b665e), 8), 0, 1.2, 0), at(ball(0.16, lampMat, 10), 0, 2.45, 0));
+    l.position.set(x + 1.15, 0, z - 1.15); scene.add(l);
+  }
+
+  // ---- Biển tên (chữ vẽ bằng canvas) ----
+  function signTexture(text, bg) {
+    const c = document.createElement("canvas"); c.width = 640; c.height = 140;
+    const g = c.getContext("2d"), col = "#" + new THREE.Color(bg).getHexString();
+    g.fillStyle = col; g.beginPath(); g.roundRect(4, 4, 632, 132, 30); g.fill();
+    g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 6; g.beginPath(); g.roundRect(14, 14, 612, 112, 22); g.stroke();
+    let fs = 64; const font = () => `700 ${fs}px system-ui, "Segoe UI", Roboto, sans-serif`; g.font = font();
+    while (g.measureText(text).width > 560 && fs > 30) { fs -= 2; g.font = font(); }
+    g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, 320, 74);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
   }
 
   // ---- Nhà ----
-  const houses = new Map(); // key → { pos, w, d, h, kind, win, puffs, label, busy }
-  const pickables = [];
-  function buildHouse(key, kind, col, row) {
-    const big = kind === "boss", w = big ? 5.4 : kind === "rest" ? 4.6 : 4.2, d = big ? 4.4 : 3.6, h = big ? 2.6 : 2;
+  const houses = new Map();
+  const housePick = [];
+  function awning(g, color, w, y, z) {
+    const n = 7, sw = w / n;
+    for (let i = 0; i < n; i++) { const s = box(sw, 0.06, 0.6, M(i % 2 ? 0xfbf7f0 : color)); s.position.set(-w / 2 + sw * (i + 0.5), y, z + 0.26); s.rotation.x = 0.42; g.add(s); }
+    for (let i = 0; i < n; i++) { const f = ball(sw / 2, M(i % 2 ? 0xfbf7f0 : color), 8); f.scale.set(1, 0.5, 0.35); at(f, -w / 2 + sw * (i + 0.5), y - 0.14, z + 0.54); g.add(f); }
+  }
+  function desk(g, x, z, color) {
+    const d = new THREE.Group(); d.position.set(x, 0.3, z);
+    d.add(at(rbox(1.15, 0.07, 0.6, M(0xc9a479), 0.03), 0, 0.45, 0));
+    for (const [lx, lz] of [[-0.5, -0.22], [0.5, -0.22], [-0.5, 0.22], [0.5, 0.22]]) d.add(at(box(0.05, 0.45, 0.05, M(0x8b6b4a)), lx, 0.22, lz));
+    d.add(at(rbox(0.62, 0.4, 0.05, M(0x2d2a27), 0.02), 0, 0.78, -0.18), at(box(0.06, 0.14, 0.06, M(0x2d2a27)), 0, 0.55, -0.18));
+    const scr = new THREE.MeshStandardMaterial({ color: 0x2b3440, emissive: color, emissiveIntensity: 0, roughness: 0.4 });
+    d.add(at(new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.32), scr), 0, 0.78, -0.152));
+    d.add(at(rbox(0.4, 0.03, 0.14, M(0xe9e4da), 0.01), 0, 0.5, 0.05));
+    const chair = M(shade(color, 0.35));
+    d.add(at(rbox(0.48, 0.08, 0.44, chair, 0.04), 0, 0.12, 0.62), at(rbox(0.48, 0.5, 0.08, chair, 0.04), 0, 0.38, 0.84), at(cyl(0.03, 0.03, 0.2, M(0x6b665e), 6), 0, -0.02, 0.62));
+    g.add(d); return { scr, seat: new THREE.Vector3(x, 0, z + 0.62) };
+  }
+  function plant(g, x, z, s = 1) {
+    g.add(at(cyl(0.16 * s, 0.12 * s, 0.28 * s, M(0xb07a52), 10), x, 0.32 + 0.14 * s, z));
+    g.add(at(ball(0.26 * s, T("leaf"), 10), x, 0.32 + 0.42 * s, z));
+  }
+  function makeSign(g, w, y, z) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.219), new THREE.MeshBasicMaterial({ transparent: true }));
+    at(s, 0, y, z); s.rotation.x = -0.55; g.add(s);
+    for (const sx of [-w / 3, w / 3]) g.add(at(box(0.06, y - 0.18 - WALL, 0.06, M(0x6b665e)), sx, (y + 0.18 + WALL) / 2 - 0.2, z - 0.1));
+    return s;
+  }
+  function buildHouse(key, kind, color, col, row) {
     const x = COLS[col], z = ROWS[row], g = new THREE.Group(); g.position.set(x, 0, z);
-    const roofMat = new THREE.MeshStandardMaterial({ color: ROOF[kind], roughness: 0.8, flatShading: true });
-    const winMat = new THREE.MeshStandardMaterial({ color: 0x5a6b7a, emissive: 0xffc861, emissiveIntensity: 0, roughness: 0.4, flatShading: true });
+    g.add(at(rbox(6, 0.18, 7, T("lot"), 0.3), 0, 0.09, 0));
+    for (const sx of [-1, 1]) { // luống cây trước sân
+      g.add(at(rbox(1.5, 0.12, 0.7, T("grass"), 0.1), sx * 2.1, 0.22, 3.0));
+      g.add(at(ball(0.32, T("leaf"), 10), sx * 2.4, 0.42, 3.0), at(ball(0.26, T("leaf"), 10), sx * 1.85, 0.38, 2.95));
+      for (let i = 0; i < 3; i++) g.add(at(ball(0.07, M([0xe7a8a0, 0xf0d27a, 0xffffff][i]), 6), sx * (1.6 + i * 0.35), 0.38, 3.25));
+    }
+    const info = { key, kind, color, g, pos: V(x, z), desks: [], seats: [], busy: false };
     if (kind === "rest") {
-      // Căng tin: mái che, bàn tròn.
-      for (const [px, pz] of [[-1.9, -1.4], [1.9, -1.4], [-1.9, 1.4], [1.9, 1.4]]) { const p = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.2, 6), mat("pole", 0x8a6a45))); p.position.set(px, 1.1, pz); g.add(p); }
-      const roof = shadow(new THREE.Mesh(new THREE.ConeGeometry(3.4, 1.1, 4, 1), roofMat)); roof.position.y = 2.75; roof.rotation.y = Math.PI / 4; roof.scale.set(1, 1, 0.8); g.add(roof);
-      const table = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.12, 14), mat("table", 0xd9b98a))); table.position.y = 0.75; g.add(table);
-      const leg = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.75, 6), mat("pole", 0))); leg.position.y = 0.37; g.add(leg);
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.18, 8), mat("cup", 0xffffff)); cup.position.set(0.3, 0.9, 0.1); g.add(cup);
+      // Căng tin: quầy cà phê + 2 bàn tròn có ô che.
+      g.add(at(rbox(4.6, 0.95, 0.9, M(0xa27a52), 0.08), 0, 0.65, -2.2), at(rbox(4.8, 0.08, 1.05, M(0xf1e7d6), 0.04), 0, 1.15, -2.2));
+      g.add(at(rbox(0.5, 0.55, 0.4, M(0x3a3633), 0.06), -1.4, 1.45, -2.3), at(cyl(0.08, 0.07, 0.16, M(0xffffff), 10), -1.0, 1.28, -2.1));
+      awning(g, color, 4.8, 2.15, -2.6);
+      for (const px of [-2.35, 2.35]) g.add(at(box(0.12, 2.2, 0.12, M(0x8b6b4a)), px, 1.1, -2.6));
+      info.sign = makeSign(g, 3.6, 2.95, -2.75);
+      for (const tx of [-1.35, 1.35]) {
+        g.add(at(cyl(0.6, 0.6, 0.06, M(0xf1e7d6), 18), tx, 0.85, 0.8), at(cyl(0.05, 0.07, 0.6, M(0x6b665e), 8), tx, 0.52, 0.8));
+        g.add(at(cyl(0.03, 0.03, 2.2, M(0x6b665e), 6), tx, 1.9, 0.8));
+        g.add(at(sh(new THREE.Mesh(new THREE.ConeGeometry(0.7, 0.3, 8, 1, true), M(color, { side: THREE.DoubleSide }))), tx, 3.0, 0.8));
+        for (let k = 0; k < 4; k++) {
+          const a = k * Math.PI / 2 + Math.PI / 4, sx = tx + Math.cos(a) * 0.95, sz = 0.8 + Math.sin(a) * 0.95;
+          info.seats.push({ p: V(x + sx, z + sz), face: V(x + tx, z + 0.8) });
+          g.add(at(cyl(0.2, 0.2, 0.08, M(0xc9a479), 10), sx, 0.46, sz), at(cyl(0.04, 0.04, 0.3, M(0x6b665e), 6), sx, 0.3, sz));
+        }
+      }
     } else {
-      const body = shadow(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat("wall", 0))); body.position.y = h / 2; g.add(body);
-      const roof = shadow(new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2 + 0.25, big ? 1.8 : 1.4, 4, 1), roofMat));
-      roof.position.y = h + (big ? 0.9 : 0.7); roof.rotation.y = Math.PI / 4; roof.scale.set(w / Math.hypot(w, d) * 1.42, 1, d / Math.hypot(w, d) * 1.42); g.add(roof);
-      const door = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.25, 0.08), mat("door", 0)); door.position.set(0, 0.62, d / 2 + 0.03); g.add(door);
-      for (const wx of [-w / 2 + 0.75, w / 2 - 0.75]) { const wi = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.55, 0.06), winMat); wi.position.set(wx, h * 0.6, d / 2 + 0.03); g.add(wi); }
-      const ch = shadow(new THREE.Mesh(new THREE.BoxGeometry(0.4, 1, 0.4), mat("chimney", 0x9b7b5b))); ch.position.set(w / 2 - 0.8, h + 0.9, -d / 4); g.add(ch);
-      if (kind === "boss") { // cột cờ
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 6), mat("pole", 0)); pole.position.set(-w / 2 + 0.5, h + 2.1, 0); g.add(pole);
-        const flag = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.42, 0.03), mat("flag", 0xb5562b)); flag.position.set(-w / 2 + 0.88, h + 2.65, 0); g.add(flag);
+      g.add(at(box(HW, 0.12, HD, T("floor")), 0, 0.24, HZ));
+      g.add(at(box(HW, WALL, 0.2, T("wall")), 0, 0.18 + WALL / 2, HZ - HD / 2 + 0.1));
+      for (const sx of [-1, 1]) g.add(at(box(0.2, WALL, HD, T("wall")), sx * (HW / 2 - 0.1), 0.18 + WALL / 2, HZ));
+      g.add(at(box(HW + 0.2, 0.18, 0.34, T("cornice")), 0, 0.18 + WALL + 0.09, HZ - HD / 2 + 0.1));
+      for (const sx of [-1, 1]) g.add(at(box(0.34, 0.18, HD + 0.2, T("cornice")), sx * (HW / 2 - 0.1), 0.18 + WALL + 0.09, HZ));
+      for (const sx of [-1, 1]) { // cột, tường thấp phía trước để nhìn vào trong
+        g.add(at(box(0.22, WALL + 0.18, 0.22, T("trim")), sx * (HW / 2 - 0.1), 0.18 + (WALL + 0.18) / 2, FRONT));
+        g.add(at(box(1.5, 0.55, 0.16, T("wall")), sx * 1.6, 0.18 + 0.27, FRONT));
+        g.add(at(box(1.6, 0.06, 0.24, T("trim")), sx * 1.6, 0.18 + 0.57, FRONT));
       }
-      if (kind === "tony") { // ăng-ten của thư ký
-        const dish = shadow(new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2.2), mat("dish", 0xe8e4dc))); dish.rotation.x = -0.9; dish.position.set(-w / 2 + 0.8, h + 1.1, 0.2); g.add(dish);
+      g.add(at(box(HW, 0.22, 0.24, T("trim")), 0, 0.18 + WALL + 0.07, FRONT));
+      awning(g, color, HW - 0.2, 0.18 + WALL - 0.12, FRONT);
+      info.sign = makeSign(g, 4.2, 0.18 + WALL + 0.75, FRONT - 0.05);
+      info.signFixed = { boss: "Nhà Sếp", lib: "Thư viện", tony: "Thư ký Tony" }[kind] || null;
+      g.add(at(rbox(1, 0.6, 0.05, M(shade(color, 0.55)), 0.03), -1.4, 1.2, HZ - HD / 2 + 0.22), at(rbox(0.6, 0.6, 0.05, M(shade(color, 0.2)), 0.03), 1.6, 1.15, HZ - HD / 2 + 0.22));
+      plant(g, HW / 2 - 0.5, FRONT - 0.5, 1);
+      if (kind === "work" || kind === "tony") {
+        const n = kind === "tony" ? 1 : 3;
+        for (let i = 0; i < n; i++) { const d = desk(g, n === 1 ? -1.1 : (i - 1) * 1.45, HZ - 0.55, color); d.seat.add(V(x, z)); info.desks.push(d); }
+        if (kind === "tony") {
+          g.add(at(rbox(0.6, 0.9, 0.5, M(0x3a3633), 0.06), 1.6, 0.7, HZ - 1.4), at(cyl(0.07, 0.06, 0.12, M(0xffffff), 10), 1.6, 1.22, HZ - 1.25));
+          info.tonySpot = V(x + 0.7, z + HZ + 0.5);
+        }
       }
-      if (kind === "lib") { // chồng sách trước cửa
-        [0x3a84c4, 0xd4683a, 0x36a47f].forEach((c, i) => { const b = shadow(new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.14, 0.45), mat("book" + i, c))); b.position.set(w / 2 - 0.5, 0.07 + i * 0.15, d / 2 + 0.5); b.rotation.y = i * 0.3; g.add(b); });
+      if (kind === "boss") {
+        g.add(at(rbox(2.2, 0.09, 0.95, M(0x8b6b4a), 0.04), 0, 0.98, HZ - 0.6), at(rbox(2.0, 0.62, 0.8, M(0x7b5a3e), 0.05), 0, 0.62, HZ - 0.6));
+        g.add(at(rbox(0.9, 0.12, 0.8, M(0xb5562b), 0.05), 0, 0.62, HZ + 0.35), at(rbox(0.9, 1.0, 0.14, M(0xb5562b), 0.06), 0, 1.0, HZ + 0.7));
+        g.add(at(rbox(0.5, 0.34, 0.04, M(0x2d2a27), 0.02), -0.5, 1.22, HZ - 0.85));
+        const flag = new THREE.Group(); flag.add(at(cyl(0.03, 0.03, 1.4, M(0x6b665e), 6), 0, 0.7, 0), at(box(0.5, 0.3, 0.02, M(0xb5562b)), 0.26, 1.22, 0));
+        flag.position.set(-HW / 2 + 0.5, 0.24, HZ - HD / 2 + 0.5); g.add(flag);
+      }
+      if (kind === "lib") {
+        const books = [0x7d8fc8, 0xdf8f5a, 0x6ca866, 0xd9788c, 0xc6a032, 0x58a1a3];
+        for (const sx of [-1.2, 1.2]) {
+          const s = new THREE.Group(); s.position.set(sx, 0.24, HZ - HD / 2 + 0.45);
+          s.add(at(rbox(2, 1.6, 0.5, M(0x8b6b4a), 0.04), 0, 0.8, 0));
+          for (let r = 0; r < 3; r++) for (let b = 0; b < 8; b++) s.add(at(box(0.18, 0.36, 0.36, M(books[(r * 3 + b) % 6])), -0.75 + b * 0.21, 0.3 + r * 0.5, 0.08));
+          g.add(s);
+        }
+        g.add(at(cyl(0.6, 0.6, 0.06, M(0xc9a479), 16), 0, 0.85, HZ + 0.6), at(cyl(0.06, 0.08, 0.55, M(0x6b665e), 8), 0, 0.55, HZ + 0.6));
       }
     }
-    const puffs = [];
-    if (kind !== "rest") for (let i = 0; i < 3; i++) {
-      const p = new THREE.Mesh(new THREE.SphereGeometry(0.22, 7, 5), new THREE.MeshStandardMaterial({ color: 0xeeeeee, transparent: true, opacity: 0, flatShading: true }));
-      p.position.set(w / 2 - 0.8, h + 1.5, -d / 4); p.userData.phase = i / 3; g.add(p); puffs.push(p);
-    }
-    g.traverse((m) => { if (m.isMesh) { m.userData.houseKey = key; pickables.push(m); } });
+    g.traverse((m) => { if (m.isMesh) { m.userData.houseKey = key; housePick.push(m); } });
     scene.add(g);
-    const lbl = document.createElement("button"); lbl.type = "button"; lbl.className = "o3d-lbl"; lbl.dataset.house = key;
+    const lbl = document.createElement("button"); lbl.type = "button"; lbl.className = "o3d-lbl"; lbl.dataset.house = key; lbl.hidden = true;
     lbl.addEventListener("click", () => onHouse && onHouse(key)); labels.appendChild(lbl);
-    const info = { key, kind, g, pos: new THREE.Vector3(x, 0, z), w, d, h, roofMat, winMat, puffs, lbl, busy: false, slots: 0 };
+    Object.assign(info, { lbl, labelY: kind === "rest" ? 3.7 : 3.4, labelZ: kind === "rest" ? -2.6 : FRONT });
     houses.set(key, info); return info;
   }
-
-  // ---- Robot ----
-  const robots = new Map(); // id → robot
-  const robotPick = [];
-  function makeRobot(color, tipColor) {
-    const g = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.1, flatShading: true });
-    const body = shadow(new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.38, 3, 8), bodyMat)); body.position.y = 0.55;
-    const head = shadow(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.5), mat("head", 0xf4f1ea, { roughness: 0.5 }))); head.position.y = 1.18;
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.18, 0.03), mat("visor", 0x1d2430, { roughness: 0.3 })); visor.position.set(0, 1.2, 0.26);
-    const eyeMat = mat("eye", 0x7fe9ff, { emissive: 0x4fd8ff, emissiveIntensity: 1.2 });
-    for (const ex of [-0.11, 0.11]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 4), eyeMat); e.position.set(ex, 1.2, 0.28); g.add(e); }
-    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.26, 4), mat("stalk", 0x666666)); stalk.position.y = 1.52;
-    const tipMat = new THREE.MeshStandardMaterial({ color: tipColor, emissive: tipColor, emissiveIntensity: 1.1, roughness: 0.4 });
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), tipMat); tip.position.y = 1.68;
-    const armMat = bodyMat;
-    const arms = [-1, 1].map((s) => { const a = shadow(new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.3, 2, 6), armMat)); a.position.set(s * 0.38, 0.62, 0); g.add(a); return a; });
-    g.add(body, head, visor, stalk, tip);
-    g.scale.setScalar(1.3);
-    return { g, body, head, tipMat, bodyMat, arms };
-  }
-  function addRobot(id, color, at) {
-    const r = makeRobot(color, TIP.cho);
-    r.id = id; r.g.position.copy(at); r.path = []; r.phase = Math.random() * 6; r.house = null; r.spot = at.clone(); r.face = 0;
-    r.g.traverse((m) => { if (m.isMesh) { m.userData.taskId = id; robotPick.push(m); } });
-    scene.add(r.g); robots.set(id, r); return r;
-  }
-  function removeRobot(r) {
-    scene.remove(r.g); robots.delete(r.id);
-    for (let i = robotPick.length - 1; i >= 0; i--) if (robotPick[i].userData.taskId === r.id) robotPick.splice(i, 1);
+  function park(col, row) { // lô trống: công viên nhỏ
+    const x = COLS[col], z = ROWS[row], g = new THREE.Group(); g.position.set(x, 0, z);
+    g.add(at(rbox(6, 0.18, 7, T("lot"), 0.3), 0, 0.09, 0), at(rbox(5, 0.1, 5.8, T("grass"), 0.4), 0, 0.2, 0));
+    g.add(at(rbox(1.4, 0.08, 0.45, M(0xa27a52), 0.03), 0, 0.55, 1.6), at(rbox(1.4, 0.4, 0.08, M(0xa27a52), 0.03), 0, 0.78, 1.38));
+    for (const bx of [-0.6, 0.6]) g.add(at(box(0.08, 0.35, 0.4, M(0x6b665e)), bx, 0.36, 1.6));
+    scene.add(g); tree(x - 1.4, z - 1.5, 1.1); tree(x + 1.5, z - 0.8, 0.9);
   }
 
-  const near = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
-  function route(from, to) {
-    const sA = near(STREETS, from.z), sB = near(STREETS, to.z), pts = [];
-    const v = (x, z) => new THREE.Vector3(x, 0, z);
-    if (from.z > STREETS.at(-1) + 0.5) pts.push(v(0, from.z), v(0, sA)); else pts.push(v(from.x, sA));
-    if (Math.abs(sA - sB) > 0.1) { const av = near(AVENUES, (from.x + to.x) / 2); pts.push(v(av, sA), v(av, sB)); }
-    if (to.z > STREETS.at(-1) + 0.5) pts.push(v(0, sB), v(0, to.z)); else pts.push(v(to.x, sB), to.clone());
-    return pts.filter((p, i) => i === 0 || p.distanceTo(pts[i - 1]) > 0.05);
+  // ---- Nhân sự áo hoodie ----
+  const people = new Map();
+  const peoplePick = [];
+  const faceMat = new THREE.MeshStandardMaterial({ color: 0xffd36b, emissive: 0xffb52e, emissiveIntensity: 0.9, roughness: 0.25 });
+  function hoodie(color, pack) {
+    const g = new THREE.Group(), hips = new THREE.Group(); hips.position.y = 0.55; g.add(hips);
+    const cloth = M(color, { roughness: 0.9 }), dark = M(shade(color, -0.18), { roughness: 0.9 }), pants = M(0xe6e0d6, { roughness: 0.9 }), shoe = M(0xfbfaf7, { roughness: 0.6 });
+    const legs = [-1, 1].map((s) => { const l = new THREE.Group(); l.position.set(s * 0.13, 0, 0); l.add(at(sh(new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.26, 4, 10), pants)), 0, -0.2, 0), at(rbox(0.21, 0.14, 0.34, shoe, 0.06), 0, -0.45, 0.05)); hips.add(l); return l; });
+    const torso = sh(new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.22, 6, 14), cloth)); at(torso, 0, 0.3, 0); torso.scale.set(1, 1, 0.85); hips.add(torso);
+    hips.add(at(rbox(0.3, 0.12, 0.06, dark, 0.03), 0, 0.2, 0.22));
+    const arms = [-1, 1].map((s) => { const a = new THREE.Group(); a.position.set(s * 0.31, 0.44, 0); a.rotation.z = s * 0.12; a.add(at(sh(new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.26, 4, 10), cloth)), 0, -0.19, 0), at(ball(0.075, M(0xf4efe6), 10), 0, -0.4, 0)); hips.add(a); return a; });
+    const head = new THREE.Group(); head.position.y = 0.88; hips.add(head);
+    const hood = ball(0.4, cloth, 20); hood.scale.set(1, 0.96, 0.95); head.add(hood);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.3, 18, 14), faceMat); face.scale.set(1, 0.92, 0.5); at(face, 0, 0, 0.25); head.add(face);
+    for (const ex of [-0.1, 0.1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), M(0x5a3a12)); e.scale.set(0.8, 1.35, 0.5); at(e, ex, 0.03, 0.415); head.add(e); }
+    head.add(at(new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.04, 8, 24), cloth), 0, 0, 0.27));
+    hips.add(at(rbox(0.36, 0.42, 0.17, M(pack), 0.08), 0, 0.33, -0.27));
+    const pinMat = new THREE.MeshStandardMaterial({ color: PIN.cho, emissive: PIN.cho, emissiveIntensity: 0.9 });
+    const pin = at(new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), pinMat), 0, 2.02, 0); g.add(pin);
+    g.scale.setScalar(0.92);
+    return { g, hips, legs, arms, head, pinMat, pin };
+  }
+  function addPerson(id, color, pack, pos) {
+    const p = hoodie(color, pack);
+    Object.assign(p, { id, path: [], phase: Math.random() * 6, house: null, spot: pos.clone(), face: 0, mode: "cho", seated: false });
+    p.g.position.copy(pos);
+    p.g.traverse((m) => { if (m.isMesh) { m.userData.taskId = id; peoplePick.push(m); } });
+    scene.add(p.g); people.set(id, p); return p;
+  }
+  function removePerson(p) {
+    scene.remove(p.g); people.delete(p.id);
+    for (let i = peoplePick.length - 1; i >= 0; i--) if (peoplePick[i].userData.taskId === p.id) peoplePick.splice(i, 1);
+  }
+  function sit(p, on) {
+    p.seated = on;
+    p.hips.position.y = on ? 0.5 : 0.55;
+    p.legs.forEach((l) => { l.rotation.x = on ? -1.45 : 0; });
   }
 
-  // Chỗ đứng của robot quanh một nhà: đang làm → trước cửa; chờ → hàng trên phố; chờ Sếp → vòng cung trước Nhà Sếp.
-  function spot(h, mode, i) {
-    const p = h.pos, front = p.z + h.d / 2;
-    if (h.kind === "boss") { const n = i % 7, ring = Math.floor(i / 7), a = (n - 3) * 0.42; return new THREE.Vector3(p.x + Math.sin(a) * (2.6 + ring * 1.1), 0, front - 0.2 + Math.cos(a) * (1.3 + ring * 1.1)); }
-    if (mode === "dang-lam") return new THREE.Vector3(p.x + (i % 3 - 1) * 1.1, 0, front + 0.95 + Math.floor(i / 3) * 1);
-    const s = p.z + 4; return new THREE.Vector3(p.x - 1.4 + (i % 4) * 0.95, 0, s + 0.2 + Math.floor(i / 4) * 0.95);
-  }
-
-  // ---- Căng tin: robot nghỉ ----
-  const resting = [];
-  function setResting(n) {
-    const h = houses.get("_canteen"); if (!h) return;
-    n = Math.min(n, 8);
-    while (resting.length > n) scene.remove(resting.pop().g);
-    while (resting.length < n) {
-      const i = resting.length, a = (i / 8) * Math.PI * 2 + 0.4, r = makeRobot(0xb9b2a4, TIP.rest);
-      r.g.position.set(h.pos.x + Math.cos(a) * 1.6, 0, h.pos.z + Math.sin(a) * 1.4); r.g.scale.setScalar(1.05); r.g.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a));
-      r.phase = Math.random() * 6; scene.add(r.g); resting.push(r);
+  // ---- Tony: áo len đen, quần vàng, cốc cà phê ----
+  let tony = null;
+  function buildTony() {
+    const g = new THREE.Group(), skin = M(0xf6d8c2, { roughness: 0.6 }), sweater = M(0x2b2a29, { roughness: 0.95 }), hair = M(0x2a211c, { roughness: 0.8 });
+    for (const s of [-1, 1]) g.add(at(cyl(0.15, 0.17, 0.55, M(0xd9a441, { roughness: 0.95 }), 12), s * 0.15, 0.32, 0), at(rbox(0.16, 0.08, 0.24, M(0xfbfaf7), 0.04), s * 0.15, 0.04, 0.04));
+    const body = sh(new THREE.Mesh(new THREE.CapsuleGeometry(0.33, 0.25, 6, 14), sweater)); at(body, 0, 0.88, 0); body.scale.set(1.05, 1, 0.85); g.add(body);
+    const armL = new THREE.Group(); armL.position.set(-0.36, 1.08, 0); armL.rotation.z = 0.15;
+    armL.add(at(sh(new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.3, 4, 10), sweater)), 0, -0.22, 0), at(ball(0.07, skin, 10), 0, -0.45, 0)); g.add(armL);
+    const armR = new THREE.Group(); armR.position.set(0.36, 1.08, 0); g.add(armR);
+    armR.add(at(sh(new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.3, 4, 10), sweater)), 0, -0.22, 0), at(ball(0.07, skin, 10), 0, -0.45, 0.02));
+    const cup = new THREE.Group(); cup.position.set(-0.05, -0.47, 0.14);
+    cup.add(at(cyl(0.085, 0.075, 0.17, M(0xf2d68f, { roughness: 0.5 }), 14), 0, 0, 0), at(new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.015, 6, 12), M(0xf2d68f)), 0.09, 0, 0));
+    armR.add(cup);
+    const steam = [0, 1, 2].map((i) => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })); s.userData.k = i / 3; cup.add(s); return s; });
+    const head = new THREE.Group(); head.position.y = 1.55; g.add(head);
+    const face = ball(0.4, skin, 22); face.scale.set(1, 0.95, 0.92); head.add(face);
+    for (const s of [-1, 1]) head.add(at(ball(0.08, skin, 8), s * 0.4, -0.02, 0));
+    const cap = ball(0.42, hair, 20); cap.scale.set(1.02, 0.7, 1); at(cap, 0, 0.17, -0.04); head.add(cap);
+    for (const [hx, hz, rz] of [[-0.25, 0.28, 0.5], [0, 0.32, 0], [0.25, 0.28, -0.5], [0.05, 0.18, 0.2]]) { const t = sh(new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 6), hair)); at(t, hx, 0.3 + hz * 0.3, hz - 0.15); t.rotation.z = rz; t.rotation.x = 0.5; head.add(t); }
+    { const fr = ball(0.22, hair, 12); fr.scale.set(1.5, 0.45, 0.6); at(fr, 0.03, 0.17, 0.28); fr.rotation.z = -0.15; head.add(fr); }
+    for (const s of [-1, 1]) {
+      const e = box(0.11, 0.018, 0.02, M(0x2a211c)); at(e, s * 0.13, -0.04, 0.37); e.rotation.z = s * -0.12; e.castShadow = false; head.add(e);
+      head.add(at(new THREE.Mesh(new THREE.CircleGeometry(0.055, 12), M(0xf2a7a0, { transparent: true, opacity: 0.6 })), s * 0.21, -0.12, 0.355));
     }
+    head.add(at(box(0.06, 0.012, 0.02, M(0x7a4a3a)), 0, -0.17, 0.37));
+    g.add(at(new THREE.Mesh(new THREE.OctahedronGeometry(0.12), M(0xffd36b, { emissive: 0xffb52e, emissiveIntensity: 0.8 })), 0, 2.25, 0));
+    g.scale.setScalar(0.92);
+    g.traverse((m) => { if (m.isMesh) { m.userData.houseKey = "Thư ký Tony"; housePick.push(m); } });
+    scene.add(g);
+    return { g, armR, head, steam };
+  }
+
+  // ---- Đường đi: ra cửa → phố → đại lộ → phố → vào sân → chỗ đứng ----
+  const rowOf = (z) => near(ROWS, z), colOf = (x) => near(COLS, x);
+  const beyond = (p) => p.z > STREETS.at(-1) + 1;
+  function route(from, to) {
+    const pts = [];
+    let sA;
+    if (beyond(from)) { pts.push(V(0, STREETS.at(-1))); sA = STREETS.at(-1); }
+    else {
+      const r = rowOf(from.z), cx = colOf(from.x);
+      if (from.z < r + FRONT + 0.3) pts.push(V(cx, r + FRONT + 0.5));
+      sA = r + 4.5; pts.push(V(cx, sA));
+    }
+    const sB = beyond(to) ? STREETS.at(-1) : rowOf(to.z) + 4.5, tx = beyond(to) ? 0 : colOf(to.x);
+    if (Math.abs(sA - sB) > 0.1) { const av = near(AVENUES, (pts.at(-1).x + tx) / 2); pts.push(V(av, sA), V(av, sB)); }
+    pts.push(V(tx, sB));
+    if (!beyond(to)) { const r = rowOf(to.z); if (to.z < r + FRONT + 0.3) pts.push(V(tx, r + FRONT + 0.5)); }
+    pts.push(to.clone());
+    return pts.filter((p, i) => (i === 0 ? p.distanceTo(from) > 0.05 : p.distanceTo(pts[i - 1]) > 0.05));
+  }
+  const yard = (h, i) => V(h.pos.x - 1.5 + (i % 4), h.pos.z + FRONT + 1.0 + Math.floor(i / 4) * 0.85); // xếp hàng ngoài sân, 4 người / hàng
+
+  // ---- Căng tin: nhân sự các phòng đang rảnh ----
+  const resting = [];
+  let restSig = "";
+  function setResting(keys) {
+    const h = houses.get("_canteen"); if (!h) return;
+    keys = keys.slice(0, h.seats.length);
+    const sig = keys.join("|"); if (sig === restSig) return; restSig = sig;
+    while (resting.length) scene.remove(resting.pop().g);
+    keys.forEach((k, i) => {
+      const s = h.seats[i], col = houses.get(k)?.color ?? (LAYOUT[k] || [])[3] ?? 0xb9b2a4;
+      const p = hoodie(col, 0xd8d2c8); p.g.position.copy(s.p); p.g.rotation.y = Math.atan2(s.face.x - s.p.x, s.face.z - s.p.z);
+      sit(p, true); p.phase = Math.random() * 6; scene.add(p.g); resting.push(p);
+    });
   }
 
   // ---- Theme ----
   function applyTheme() {
-    const T = darkQ.matches ? THEME.dark : THEME.light;
-    scene.background = new THREE.Color(T.bg);
-    mats.ground.color.set(T.ground); mats.street.color.set(T.street); mats.wall.color.set(T.wall); mats.door.color.set(T.door); mats.tree.color.set(T.tree);
-    hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2]; sun.intensity = T.sun;
-    for (const h of houses.values()) h.winMat.color.set(T.win);
-    needFrame = true;
+    const P = darkQ.matches ? PAL.dark : PAL.light;
+    scene.background = new THREE.Color(P.bg);
+    for (const k of Object.keys(themed)) if (P[k] !== undefined) themed[k].color.set(P[k]);
+    hemi.color.set(P.hemi[0]); hemi.groundColor.set(P.hemi[1]); hemi.intensity = P.hemi[2]; sun.intensity = P.sun;
+    lampMat.emissiveIntensity = darkQ.matches ? 1.4 : 0;
   }
-  mat("wall", 0); mat("door", 0); mat("pole", 0x8a6a45);
   darkQ.addEventListener?.("change", applyTheme);
 
   // ---- Cập nhật dữ liệu ----
   let first = true;
-  function update({ groups = [], tasks = [], resting: nRest = 0 } = {}) {
-    // Nhà: tạo theo nhóm phòng (một lần), kèm Thư viện và Căng tin.
-    const keys = new Set();
+  function update({ groups = [], tasks = [], resting: rest = [] } = {}) {
+    const restKeys = Array.isArray(rest) ? rest : [];
     let free = 0;
     const want = [...groups.map((gp) => ({ key: gp.key, ten: gp.ten, bat: gp.bat, codes: gp.codes })), { key: "_lib", ten: "Thư viện", bat: true, codes: [] }, { key: "_canteen", ten: "Căng tin", bat: true, codes: [] }];
     for (const gp of want) {
-      keys.add(gp.key);
       let h = houses.get(gp.key);
       if (!h) {
-        const L = LAYOUT[gp.key] || [...(FREE[free++] || [3, 3]), "make"];
-        h = buildHouse(gp.key, gp.bat === false ? "off" : L[2], L[0], L[1]);
+        const L = LAYOUT[gp.key] || [...(FREE[free++] || [3, 3]), "work", 0x9a958b];
+        h = buildHouse(gp.key, L[2], gp.bat === false ? 0x9a958b : L[3], L[0], L[1]);
       }
-      h.ten = gp.ten; h.codes = gp.codes; h.bat = gp.bat;
+      if (h.sign && h.ten !== gp.ten) { h.sign.material.map = signTexture(h.signFixed || gp.ten, h.color); h.sign.material.needsUpdate = true; }
+      Object.assign(h, { ten: gp.ten, codes: gp.codes, bat: gp.bat });
     }
-    const byRoom = (room) => { for (const h of houses.values()) if (h.codes && h.codes.includes(room)) return h; return houses.get("nha-sep"); };
+    if (first) {
+      const used = new Set([...houses.values()].map((h) => `${COLS.indexOf(h.pos.x)},${ROWS.indexOf(h.pos.z)}`));
+      FREE.forEach(([c, r]) => { if (!used.has(`${c},${r}`)) park(c, r); });
+    }
+    if (!tony && houses.get("Thư ký Tony")) { tony = buildTony(); tony.g.position.copy(houses.get("Thư ký Tony").tonySpot); tony.g.rotation.y = -0.45; }
+    const byRoom = (room) => { for (const h of houses.values()) if (h.codes?.includes(room)) return h; return houses.get("nha-sep"); };
 
-    // Robot: một con cho mỗi việc chưa xong.
-    const live = new Set(), counts = new Map();
-    const sorted = [...tasks].sort((a, b) => a.urgency - b.urgency || a.id - b.id);
-    for (const t of sorted.slice(0, 40)) {
+    const live = new Set(), used = new Map();
+    const sorted = [...tasks].sort((a, b) => a.urgency - b.urgency || a.id - b.id).slice(0, 40);
+    for (const t of sorted) {
       live.add(t.id);
-      const h = (t.status === "cho-sep" && houses.get("nha-sep")) || byRoom(t.room); if (!h) continue;
       const mode = t.status === "dang-lam" ? "dang-lam" : t.status === "cho-sep" || t.room === "nha-sep" ? "cho-sep" : t.status === "loi" ? "loi" : "cho";
-      const ck = h.key + (mode === "dang-lam" ? ":w" : ":q"), i = counts.get(ck) || 0; counts.set(ck, i + 1);
-      const target = spot(h, mode, i);
-      let r = robots.get(t.id);
-      if (!r) r = addRobot(t.id, BRAND[t.brand] ?? 0x8a8a8a, first ? target : GATE.clone());
-      r.leaving = false; r.mode = mode; r.title = t.title; r.tipMat.color.set(TIP[mode]); r.tipMat.emissive.set(TIP[mode]);
-      if (r.house !== h.key || r.spot.distanceTo(target) > 0.05) {
-        if (first || reduce.matches) { r.g.position.copy(target); r.path = []; }
-        else if (r.house !== h.key) r.path = route(r.g.position, target);
-        else r.path = [target.clone()];
-        r.house = h.key; r.spot = target;
+      const home = byRoom(t.room), h = (mode === "cho-sep" && houses.get("nha-sep")) || home; if (!h) continue;
+      let target = null, seat = null;
+      if (mode === "dang-lam" && h.desks.length) {
+        const i = used.get(h.key + ":d") || 0; used.set(h.key + ":d", i + 1);
+        if (i < h.desks.length) { seat = h.desks[i]; target = seat.seat.clone(); }
       }
-      r.faceHouse = h.kind === "boss" ? h.pos : new THREE.Vector3(h.pos.x, 0, h.pos.z);
+      if (!target) { const i = used.get(h.key + ":y") || 0; used.set(h.key + ":y", i + 1); target = yard(h, i); }
+      let p = people.get(t.id);
+      if (!p) p = addPerson(t.id, home?.color ?? 0x9a958b, BRAND[t.brand] ?? 0x8a8a8a, first ? target : GATE.clone());
+      p.leaving = false; p.mode = mode; p.title = t.title; p.desk = seat; p.pinMat.color.set(PIN[mode]); p.pinMat.emissive.set(PIN[mode]);
+      if (p.spot.distanceTo(target) > 0.05 || p.house !== h.key) {
+        if (first || reduce.matches) { p.g.position.copy(target); p.path = []; }
+        else { if (p.seated) sit(p, false); p.path = route(p.g.position, target); }
+        p.house = h.key; p.spot = target;
+      }
+      p.lookAt = seat ? V(target.x, target.z - 1) : V(h.pos.x, h.pos.z + HZ);
     }
-    for (const r of robots.values()) if (!live.has(r.id) && !r.leaving) {
-      r.leaving = true; r.mode = "done"; r.tipMat.color.set(TIP.done); r.tipMat.emissive.set(TIP.done);
-      if (reduce.matches) removeRobot(r); else r.path = route(r.g.position, GATE.clone());
+    for (const p of people.values()) if (!live.has(p.id) && !p.leaving) {
+      p.leaving = true; p.mode = "done"; p.desk = null; p.pinMat.color.set(PIN.done); p.pinMat.emissive.set(PIN.done);
+      if (reduce.matches) removePerson(p); else { if (p.seated) sit(p, false); p.path = route(p.g.position, GATE.clone()); }
     }
-    // Nhà bận: cửa sổ sáng, ống khói bốc khói. Nhãn: tên + số việc.
-    for (const h of houses.values()) {
-      const doing = sorted.filter((t) => h.codes?.includes(t.room) && t.status === "dang-lam").length;
-      const queued = sorted.filter((t) => h.codes?.includes(t.room) && t.status === "cho").length;
-      const wait = sorted.filter((t) => (h.key === "nha-sep" ? t.room === "nha-sep" || t.status === "cho-sep" : h.codes?.includes(t.room) && t.status === "cho-sep")).length;
-      const errs = sorted.filter((t) => h.codes?.includes(t.room) && t.status === "loi").length;
-      h.busy = doing > 0; h.winMat.emissiveIntensity = doing ? 1.1 : 0;
+    for (const h of houses.values()) { // nhãn nổi: số việc
+      const inH = (t) => h.codes?.includes(t.room);
+      const doing = sorted.filter((t) => inH(t) && t.status === "dang-lam").length;
+      const queued = sorted.filter((t) => inH(t) && t.status === "cho").length;
+      const wait = sorted.filter((t) => (h.key === "nha-sep" ? t.room === "nha-sep" || t.status === "cho-sep" : inH(t) && t.status === "cho-sep")).length;
+      const errs = sorted.filter((t) => inH(t) && t.status === "loi").length;
+      h.busy = doing > 0;
       const chips = h.key === "nha-sep" ? (wait ? [`<b class="w">${wait} chờ anh</b>`] : [])
-        : h.key === "_canteen" ? (nRest ? [`${Math.min(nRest, 8)} robot đang nghỉ`] : [])
+        : h.key === "_canteen" ? (restKeys.length ? [`${Math.min(restKeys.length, 8)} người nghỉ`] : [])
         : [doing ? `<b class="d">${doing} đang làm</b>` : "", queued ? `${queued} chờ` : "", wait ? `<b class="w">${wait} hỏi anh</b>` : "", errs ? `<b class="e">${errs} lỗi</b>` : ""].filter(Boolean);
-      h.lbl.innerHTML = `<span>${esc(h.ten)}</span>${chips.length ? `<small>${chips.join(" · ")}</small>` : ""}`;
+      h.lbl.innerHTML = chips.join(" · "); h.lbl.hidden = !chips.length; h.lbl.setAttribute("aria-label", `${h.ten}: ${h.lbl.textContent}`);
       h.lbl.classList.toggle("busy", !!doing); h.lbl.classList.toggle("wait", !!wait); h.lbl.classList.toggle("err", !!errs);
     }
-    setResting(nRest);
+    setResting(restKeys);
     if (first) applyTheme();
-    first = false; needFrame = true;
+    first = false;
   }
 
   // ---- Chạm / bấm ----
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(); let down = null;
+  const toPtr = (e) => { const b = renderer.domElement.getBoundingClientRect(); ptr.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1); ray.setFromCamera(ptr, camera); };
   renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener("pointerup", (e) => {
-    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return; down = null;
-    const b = renderer.domElement.getBoundingClientRect();
-    ptr.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1);
-    ray.setFromCamera(ptr, camera);
-    const hitR = ray.intersectObjects(robotPick, false)[0];
-    if (hitR && onTask) return onTask(hitR.object.userData.taskId);
-    const hitH = ray.intersectObjects(pickables, false)[0];
-    if (hitH && onHouse) onHouse(hitH.object.userData.houseKey);
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return; down = null; toPtr(e);
+    const hp = ray.intersectObjects(peoplePick, false)[0];
+    if (hp && onTask) return onTask(hp.object.userData.taskId);
+    const hh = ray.intersectObjects(housePick, false)[0];
+    if (hh && onHouse) onHouse(hh.object.userData.houseKey);
   });
   renderer.domElement.addEventListener("pointermove", (e) => {
-    if (e.pointerType !== "mouse") return;
-    const b = renderer.domElement.getBoundingClientRect();
-    ptr.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1);
-    ray.setFromCamera(ptr, camera);
-    const hit = ray.intersectObjects(robotPick, false)[0];
-    renderer.domElement.style.cursor = hit ? "pointer" : "grab";
-    renderer.domElement.title = hit ? (robots.get(hit.object.userData.taskId)?.title || "") : "";
+    if (e.pointerType !== "mouse" || e.buttons) return; toPtr(e);
+    const hp = ray.intersectObjects(peoplePick, false)[0];
+    renderer.domElement.style.cursor = hp ? "pointer" : "grab";
+    renderer.domElement.title = hp ? people.get(hp.object.userData.taskId)?.title || "" : "";
   });
-  controls.addEventListener("change", () => { needFrame = true; });
 
   // ---- Kích thước, vòng lặp ----
-  let W = 0, H = 0;
-  function resize() {
-    const r = el.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height);
-    renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix();
-    needFrame = true;
-  }
+  let W = 1, H = 1, framed = false;
+  function resize() { const r = el.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); }
   function frameCamera() {
-    const aspect = W / H, dist = aspect < 0.8 ? 66 : aspect < 1.2 ? 54 : 47;
-    camera.position.set(dist * 0.12, dist * 0.84, dist * 0.52 + 2); controls.target.set(0, 0, 2); controls.update();
+    const a = W / H, dist = a < 0.8 ? 64 : a < 1.2 ? 54 : 46;
+    camera.position.set(dist * 0.08, dist * 0.86, dist * 0.5 + 3); controls.target.set(0, 0, 3); controls.update();
   }
-  const ro = new ResizeObserver(() => { resize(); }); ro.observe(el);
+  new ResizeObserver(resize).observe(el);
+  if (/[?&]demo/.test(location.search)) window.__o3d = { camera, controls }; // chỉ để xem thử ở chế độ demo
 
-  let running = false, needFrame = true, last = performance.now(), raf = 0;
+  let running = false, last = performance.now(), raf = 0;
   const tmp = new THREE.Vector3();
   function tick(now) {
     raf = 0; if (!running) return;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const still = reduce.matches;
-    let moving = false;
-    for (const r of [...robots.values()]) {
-      if (r.path.length) {
-        moving = true;
-        const goal = r.path[0]; tmp.subVectors(goal, r.g.position); tmp.y = 0;
-        const dist = tmp.length(), step = 4.2 * dt;
-        if (dist <= step) { r.g.position.copy(goal); r.path.shift(); if (!r.path.length && r.leaving) { removeRobot(r); continue; } }
-        else { tmp.normalize(); r.g.position.addScaledVector(tmp, step); r.face = Math.atan2(tmp.x, tmp.z); }
-        r.phase += dt * 12;
-        r.g.position.y = Math.abs(Math.sin(r.phase)) * 0.08;
-        r.arms[0].rotation.x = Math.sin(r.phase) * 0.6; r.arms[1].rotation.x = -Math.sin(r.phase) * 0.6;
+    for (const p of [...people.values()]) {
+      if (p.path.length) {
+        const goal = p.path[0]; tmp.subVectors(goal, p.g.position); tmp.y = 0;
+        const dist = tmp.length(), step = 3.6 * dt;
+        if (dist <= step) { p.g.position.copy(goal); p.path.shift(); if (!p.path.length && p.leaving) { removePerson(p); continue; } }
+        else { tmp.normalize(); p.g.position.addScaledVector(tmp, step); p.face = Math.atan2(tmp.x, tmp.z); }
+        p.phase += dt * 11;
+        p.g.position.y = Math.abs(Math.sin(p.phase)) * 0.06;
+        p.legs[0].rotation.x = Math.sin(p.phase) * 0.6; p.legs[1].rotation.x = -Math.sin(p.phase) * 0.6;
+        p.arms[0].rotation.x = -Math.sin(p.phase) * 0.55; p.arms[1].rotation.x = Math.sin(p.phase) * 0.55;
       } else {
-        if (r.faceHouse) r.face = Math.atan2(r.faceHouse.x - r.g.position.x, r.faceHouse.z - r.g.position.z);
-        r.phase += dt * (r.mode === "dang-lam" ? 7 : 2);
-        r.g.position.y = still ? 0 : r.mode === "dang-lam" ? Math.abs(Math.sin(r.phase)) * 0.05 : 0;
-        const work = r.mode === "dang-lam" && !still;
-        r.arms[0].rotation.x = work ? -1.2 + Math.sin(r.phase * 1.3) * 0.35 : 0; r.arms[1].rotation.x = work ? -1.2 + Math.cos(r.phase * 1.3) * 0.35 : 0;
-        r.g.rotation.z = r.mode === "loi" && !still ? Math.sin(now / 250) * 0.12 : 0;
-        r.tipMat.emissiveIntensity = r.mode === "cho-sep" || r.mode === "loi" ? 0.6 + 0.6 * Math.abs(Math.sin(now / 300)) : 1.1;
-        if (work || r.mode === "cho-sep" || r.mode === "loi") moving = true;
+        if (p.desk && !p.seated) sit(p, true);
+        if (!p.desk && p.seated) sit(p, false);
+        if (p.lookAt) p.face = Math.atan2(p.lookAt.x - p.g.position.x, p.lookAt.z - p.g.position.z);
+        p.g.position.y = 0; p.phase += dt * 9;
+        const typing = p.seated && p.mode === "dang-lam" && !still;
+        p.arms[0].rotation.x = p.seated ? -1.25 + (typing ? Math.sin(p.phase) * 0.12 : 0) : 0;
+        p.arms[1].rotation.x = p.seated ? -1.25 + (typing ? Math.cos(p.phase * 1.1) * 0.12 : 0) : 0;
+        if (!p.seated) p.legs.forEach((l) => { l.rotation.x = 0; });
+        p.head.rotation.z = p.mode === "loi" && !still ? Math.sin(now / 220) * 0.18 : 0;
+        p.head.rotation.x = p.mode === "cho-sep" && !still ? Math.sin(now / 600) * 0.06 : 0;
+        p.pinMat.emissiveIntensity = (p.mode === "cho-sep" || p.mode === "loi") && !still ? 0.5 + 0.7 * Math.abs(Math.sin(now / 320)) : 0.9;
       }
-      let d = r.face - r.g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); r.g.rotation.y += d * Math.min(1, dt * 10);
+      p.pin.position.y = 2.02 + (still ? 0 : Math.sin(now / 400 + p.id) * 0.05);
+      let d = p.face - p.g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); p.g.rotation.y += d * Math.min(1, dt * 10);
     }
-    for (const r of resting) { r.phase += dt * 1.5; r.head.rotation.y = still ? 0 : Math.sin(r.phase) * 0.35; }
-    for (const h of houses.values()) for (const p of h.puffs) {
-      if (!h.busy || still) { p.material.opacity = 0; continue; }
-      const k = ((now / 2200) + p.userData.phase) % 1;
-      p.position.y = h.h + 1.5 + k * 1.6; p.scale.setScalar(0.6 + k * 0.9); p.material.opacity = 0.55 * (1 - k);
+    for (const h of houses.values()) h.desks.forEach((dk) => { // màn hình sáng khi có người ngồi làm
+      let on = false; for (const p of people.values()) if (p.desk === dk && p.seated && p.mode === "dang-lam") { on = true; break; }
+      dk.scr.emissiveIntensity = on ? 0.9 + (still ? 0 : Math.sin(now / 180) * 0.1) : 0;
+    });
+    for (const p of resting) { p.phase += dt; p.head.rotation.y = still ? 0 : Math.sin(p.phase) * 0.3; p.arms[1].rotation.x = -1.0 - (still ? 0 : Math.max(0, Math.sin(p.phase * 0.7)) * 0.8); p.arms[0].rotation.x = -0.9; }
+    if (tony) {
+      const k = (now / 5200) % 1, sip = !still && k > 0.78 ? Math.sin(((k - 0.78) / 0.22) * Math.PI) : 0;
+      tony.armR.rotation.x = -0.75 - sip * 1.1; tony.armR.rotation.z = -0.25 - sip * 0.35;
+      tony.head.rotation.x = -sip * 0.15; tony.head.rotation.z = still ? 0 : Math.sin(now / 1400) * 0.05;
+      for (const s of tony.steam) { const q = (now / 1800 + s.userData.k) % 1; s.position.set(Math.sin(q * 6 + s.userData.k * 4) * 0.03, 0.12 + q * 0.4, 0); s.scale.setScalar(0.6 + q); s.material.opacity = still ? 0 : 0.6 * (1 - q); }
     }
     controls.update();
-    renderer.render(scene, camera); needFrame = false;
+    renderer.render(scene, camera);
     placeLabels();
-    const busyAny = [...houses.values()].some((h) => h.busy) || resting.length;
-    if (moving || busyAny || needFrame) raf = requestAnimationFrame(tick);
-    else setTimeout(() => { if (running && !raf) raf = requestAnimationFrame(tick); }, 400);
+    raf = requestAnimationFrame(tick);
   }
   const v = new THREE.Vector3();
   function placeLabels() {
     for (const h of houses.values()) {
-      v.set(h.pos.x, (h.kind === "rest" ? 3.5 : h.h + (h.kind === "boss" ? 2.6 : 2)), h.pos.z).project(camera);
-      const vis = v.z < 1 && v.x > -1.1 && v.x < 1.1 && v.y > -1.1 && v.y < 1.1;
+      if (h.lbl.hidden) continue;
+      v.set(h.pos.x, h.labelY, h.pos.z + h.labelZ).project(camera);
+      const vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
       h.lbl.style.display = vis ? "" : "none";
       if (vis) h.lbl.style.transform = `translate(${((v.x + 1) / 2) * W}px, ${((1 - v.y) / 2) * H}px) translate(-50%, -100%)`;
     }
@@ -344,10 +492,6 @@ export function mount(el, { onTask, onHouse } = {}) {
     if (on) { resize(); if (!framed) { frameCamera(); framed = true; } last = performance.now(); if (!raf) raf = requestAnimationFrame(tick); }
     else if (raf) { cancelAnimationFrame(raf); raf = 0; }
   }
-  let framed = false;
   document.addEventListener("visibilitychange", () => { if (document.hidden) { if (raf) cancelAnimationFrame(raf); raf = 0; } else if (running && !raf) { last = performance.now(); raf = requestAnimationFrame(tick); } });
-  function resetView() { frameCamera(); needFrame = true; }
-  return { update, setVisible, resetView };
+  return { update, setVisible, resetView: frameCamera };
 }
-
-function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }

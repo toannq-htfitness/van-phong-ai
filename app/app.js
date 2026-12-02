@@ -240,7 +240,7 @@ function renderPhong() {
   const lib = `<button class="room lib" data-go="thuvien" data-house="_lib"><h3>Thư viện</h3><div class="room-state">${nDocs} tư liệu · hồ sơ, USP, quy chuẩn, logo — các phòng đọc trước khi làm</div></button>`;
   $("#phongSum").textContent = `${live.filter((t) => t.status === "dang-lam").length} phòng đang làm`;
   $("#phongList").innerHTML = `<div class="house">${tiles.map((x) => x.html).join("")}${lib}${canteen}</div>`;
-  render3d(groups, visible().filter((t) => !["xong", "huy"].includes(t.status)), idle.length);
+  render3d(groups, visible().filter((t) => !["xong", "huy"].includes(t.status)), tiles.filter((x) => x.idle).map((x) => x.r.key));
 }
 
 // Văn phòng 3D: tải three.js khi mở tab lần đầu; không có WebGL / mất mạng thì chỉ hiện danh sách.
