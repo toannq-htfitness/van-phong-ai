@@ -20,25 +20,34 @@ function taskDir(root, t) {
   return path.join(root, `${day}_${t.brand}_${slug(t.title)}_${t.id}`);
 }
 
-// Thành phẩm video vào "Video xuất ra/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/" (chuẩn của Sếp): video, preview, .srt, ảnh bìa, phiếu duyệt.
-// Dựng lại thì ghi đè trong cùng thư mục; Sếp duyệt xong thì xóa bản preview.
-const EXPORT_ROOMS = new Set(["edit-video"]);
-const EXPORT_FILE = /\.(mp4|mov|srt|jpe?g|png)$/i;
-function exportVideo(root, t, dir, prev) {
+// Thành phẩm vào thư mục chuẩn của Sếp, mỗi bộ một thư mục con; làm lại thì ghi đè trong cùng thư mục;
+// Sếp duyệt xong thì xóa bản preview.
+//   Video → "Video xuất ra/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/": video, preview, .srt, ảnh bìa, phiếu duyệt.
+//   Ảnh   → "CLAUDE DESIGN/Ảnh final/<YYMMDD>-<BRAND>-<chủ-đề>/": ảnh, PDF/TIFF in, preview_*.
+const EXPORTS = {
+  "edit-video": { rootKey: "videoExportRoot", file: /\.(mp4|mov|srt|jpe?g|png)$/i, preview: /_preview\.(mp4|mov)$/i,
+    folder: (day, t) => `${day}_${t.brand}_${slug(t.title)}` },
+  "design-anh": { rootKey: "imageExportRoot", file: /\.(png|jpe?g|webp|gif|pdf|tiff?)$/i, preview: /^preview_/i,
+    folder: (day, t) => `${day.slice(2).replace(/-/g, "")}-${t.brand}-${slug(t.title)}` },
+};
+const EXPORT_ROOMS = new Set(Object.keys(EXPORTS));
+function exportOutput(room, root, t, dir, prev) {
+  const spec = EXPORTS[room];
   const day = new Date(t.created_at || Date.now()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
-  const out = path.join(root, `${day}_${t.brand}_${slug(t.title)}`);
+  const out = path.join(root, spec.folder(day, t));
   fs.mkdirSync(out, { recursive: true });
   for (const f of (prev && prev.files) || []) { try { fs.unlinkSync(path.join(out, f)); } catch { /* đã xóa */ } }
   const files = [];
   for (const name of fs.readdirSync(dir)) {
     const p = path.join(dir, name);
-    if (!EXPORT_FILE.test(name) || name.startsWith("_") || !fs.statSync(p).isFile()) continue;
+    if (!spec.file.test(name) || name.startsWith("_") || !fs.statSync(p).isFile()) continue;
     fs.copyFileSync(p, path.join(out, name)); files.push(name);
   }
   const res = path.join(dir, "ket-qua.md");
   if (fs.existsSync(res)) { fs.copyFileSync(res, path.join(out, "PHIEU-DUYET.md")); files.push("PHIEU-DUYET.md"); }
   return { dir: out, files, cleaned: false };
 }
+const exportVideo = (root, t, dir, prev) => exportOutput("edit-video", root, t, dir, prev);
 
 function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = () => Date.now() }) {
   const { rooms, brands, urgency } = meta;
@@ -145,9 +154,10 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
         files.push(f);
       }
       let exported = null;
-      if (EXPORT_ROOMS.has(room) && cfg.videoExportRoot) {
-        try { exported = exportVideo(cfg.videoExportRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export); log(`  thành phẩm → ${exported.dir}`); }
-        catch (e) { log(`  không chép được thành phẩm vào Video xuất ra: ${e.message}`); }
+      const exRoot = EXPORTS[room] && cfg[EXPORTS[room].rootKey];
+      if (exRoot) {
+        try { exported = exportOutput(room, exRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export); log(`  thành phẩm → ${exported.dir}`); }
+        catch (e) { log(`  không chép được thành phẩm vào ${exRoot}: ${e.message}`); }
       }
       const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(exported ? { export: exported } : {}) } };
       const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
@@ -217,7 +227,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     return a > b ? h >= a || h < b : h >= a && h < b;
   }
 
-  // Sếp đã duyệt video (qua app hoặc Telegram) → xóa bản preview trong thư mục thành phẩm, giữ bản đầy đủ.
+  // Sếp đã duyệt video / ảnh (qua app hoặc Telegram) → xóa bản preview trong thư mục thành phẩm, giữ bản đầy đủ.
   async function cleanPreviews() {
     const since = new Date(now() - 3 * 864e5).toISOString();
     const list = await store.list({ status: "in.(cho,dang-lam,cho-sep,xong)", updated_at: `gt.${since}` });
@@ -229,7 +239,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
         if (!approved) continue;
         const keep = [];
         for (const f of ex.files) {
-          if (/_preview\.(mp4|mov)$/i.test(f)) { try { fs.unlinkSync(path.join(ex.dir, f)); } catch { /* đã xóa */ } }
+          if (EXPORTS[room].preview.test(f)) { try { fs.unlinkSync(path.join(ex.dir, f)); } catch { /* đã xóa */ } }
           else keep.push(f);
         }
         const outputs = { ...t.outputs, [room]: { ...o, export: { ...ex, files: keep, cleaned: true } } };
@@ -312,4 +322,4 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, pausedUntil: () => pausedUntil };
 }
 
-module.exports = { createEngine, taskDir, slug, exportVideo };
+module.exports = { createEngine, taskDir, slug, exportVideo, exportOutput };

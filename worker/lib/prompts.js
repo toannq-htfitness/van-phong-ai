@@ -31,7 +31,8 @@ const ROOM_TASK = {
     task: `Thiết kế ảnh bằng skill image-design.
 - Bám nội dung bài viết đã được Sếp duyệt ở phần "Kết quả các phòng trước" (nếu có), nhất là mục "Gợi ý hình ảnh".
 - Sếp không nói kích thước thì làm 1 ảnh vuông 1080×1080 cho Facebook.
-- Xuất ảnh PNG/JPG thẳng vào thư mục làm việc (không để trong thư mục con), tên file không dấu.
+- Xuất ảnh PNG/JPG thẳng vào thư mục làm việc (không để trong thư mục con), tên file không dấu theo chuẩn skill: <brand>_<hạng-mục>_<chủ-đề>_<khổ>.<ext>; ảnh xem trước (nếu có) đặt tên bắt đầu bằng preview_.
+- KHÔNG tự chép sang "Ảnh final": worker sẽ chép thành phẩm vào Ảnh final/<YYMMDD>-<BRAND>-<chủ-đề>/ khi phòng làm xong.
 - ket-qua.md liệt kê từng file ảnh: tên file, kích thước, chữ trên ảnh, ghi chú; cuối cùng là "## Giả định".`,
   },
   "edit-video": {

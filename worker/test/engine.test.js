@@ -47,7 +47,7 @@ function fakeRunner(script) {
     if (act === "loi") return { ok: false, error: "Claude báo lỗi: thử", secs: 1 };
     if (act === "rong") return { ok: true, summary: "quên ghi file", secs: 1 };
     fs.writeFileSync(path.join(cwd, "ket-qua.md"), `# Kết quả ${room}\nNội dung ${room}`);
-    if (room === "design-anh") fs.writeFileSync(path.join(cwd, "anh-1.png"), Buffer.from([137, 80, 78, 71]));
+    if (room === "design-anh") { fs.writeFileSync(path.join(cwd, "anh-1.png"), Buffer.from([137, 80, 78, 71])); fs.writeFileSync(path.join(cwd, "preview_anh-1.jpg"), "x"); }
     if (room === "edit-video") { fs.writeFileSync(path.join(cwd, "clip.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_preview.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_cover.jpg"), "x"); }
     return { ok: true, summary: `${room} xong`, secs: 2, costUsd: 0.1 };
   };
@@ -55,7 +55,7 @@ function fakeRunner(script) {
 
 async function run() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-test-"));
-  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0] };
+  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"), appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0] };
   const meta = loadRooms();
   const store = fakeStore(), tg = fakeTg();
   const script = ["ok", "hoi", "ok", "ok"];
@@ -238,7 +238,17 @@ async function run() {
   await store.patch(lm.id, { status: "huy" });
 
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log("✓ Tất cả 15 kịch bản chạy đúng");
+  // 16. Ảnh: thành phẩm vào Ảnh final/<YYMMDD>-<BRAND>-<chủ-đề>/, duyệt xong xóa preview_
+  const engI = createEngine({ store, tg, runner: fakeRunner(["ok"]), cfg, meta, log: () => {} });
+  const im = store.insert({ title: "Ảnh ưu đãi tháng 12", brand: "HFA", urgency: 1, pipeline: ["design-anh", "nha-sep"] });
+  await engI.tick(); await engI.idle();
+  const exi = store.rows.get(im.id).outputs["design-anh"].export;
+  assert.ok(exi && exi.dir.startsWith(cfg.imageExportRoot) && /\d{6}-HFA-anh-uu-dai-thang-12$/.test(path.basename(exi.dir)), "thư mục <YYMMDD>-<BRAND>-<chủ-đề>");
+  assert.deepEqual(fs.readdirSync(exi.dir).sort(), ["PHIEU-DUYET.md", "anh-1.png", "preview_anh-1.jpg"]);
+  await engI.boss.approve(im.id); await engI.cleanPreviews();
+  assert.deepEqual(fs.readdirSync(exi.dir).sort(), ["PHIEU-DUYET.md", "anh-1.png"], "duyệt ảnh xong: xóa preview_");
+
+  console.log("✓ Tất cả 16 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });
