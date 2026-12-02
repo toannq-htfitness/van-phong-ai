@@ -183,7 +183,7 @@ function card(t, what) {
 const TK_OPT = () => ({ pipelines: META.quy_trinh, brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP" });
 const TK_LABEL = { "hop-tuan": "Họp T6", "xu-huong": "Xu hướng", "ke-hoach-thang": "KH tháng", "hoc-kien-thuc": "Học KT" };
 
-// Thư ký: việc chờ anh xếp theo mức cần làm trước (giờ đăng, hạn, kế hoạch chặn việc khác), cảnh báo các phòng, nhịp làm việc.
+// Tony (thư ký): việc chờ anh xếp theo mức cần làm trước (giờ đăng, hạn, kế hoạch chặn việc khác), cảnh báo các phòng, nhịp làm việc.
 function renderThuKy(vis, now) {
   const a = ThuKy.alerts(vis, now), cad = ThuKy.cadence(tasks, now, TK_OPT());
   const items = [];
@@ -192,7 +192,7 @@ function renderThuKy(vis, now) {
   if (a.stuck.length) items.push(`<li>🐢 ${a.stuck.length} việc xếp hàng quá 24 giờ — các phòng đang bận hoặc worker chưa bật</li>`);
   cad.forEach((c) => items.push(`<li>${c.info ? "📅" : "📌"} ${esc(c.text)}${c.info ? "" : `<span class="tk-btns">${c.brands.map((b) => `<button class="ghost small" data-tao="${c.flow}:${b}">Tạo ${esc(TK_LABEL[c.flow] || c.flow)}${c.flow === "hop-tuan" || c.flow === "ke-hoach-thang" ? " " + esc(b) : ""}</button>`).join("")}</span>`}</li>`));
   if (!items.length) return "";
-  return `<div class="tk panel"><h3>🗂 Thư ký nhắc</h3><ul>${items.join("")}</ul></div>`;
+  return `<div class="tk panel"><h3>🤖 Tony nhắc</h3><ul>${items.join("")}</ul></div>`;
 }
 
 function renderSep() {
@@ -498,6 +498,7 @@ function wire() {
       : f.buoc[0] === "hoc-kien-thuc" ? " — Đọc các kênh học content (Thư viện, loại Nguồn quét), rút bài học, đề xuất sửa skill. Anh duyệt → lưu Thư viện → tự sửa skill trên máy và đẩy lên GitHub; skill plugin claude.ai thì gửi anh đoạn cần dán."
       : f.buoc[0] === "viet-web" ? " — Ghi từ khóa chính, chủ đề, dịch vụ / cơ sở cần dẫn về. Bài theo quy chuẩn web HFP (ảnh 4:3, video HT Fitness…)."
       : f.buoc[0] === "quet-doi-thu" ? " — Ghi tên / link đối thủ; để trống thì dùng danh sách loại Đối thủ trong Thư viện. Chỉ đọc, không tương tác."
+      : f.buoc[0] === "danh-gia" ? " — Tony đọc số liệu bài 14 ngày qua (Business Suite, sheet ads), báo WIN / FLOP và đề xuất dừng / test tiếp / đẩy thêm. Ghi \"tất cả\" để xem mọi brand. Tony tự chạy mỗi sáng khi có bài mới đăng."
       : f.buoc[0] === "bao-cao" ? " — Để trống: báo cáo 7 ngày qua của brand này, gửi qua Telegram. Ghi \"tất cả\" để gộp mọi brand." : "";
     $("#flowHint").textContent = f.buoc.map(roomName).join(" › ") + need;
     $("#fLich").hidden = !f.buoc.includes("dang-bai");

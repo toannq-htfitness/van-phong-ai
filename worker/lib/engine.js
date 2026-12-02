@@ -9,6 +9,8 @@ const { syncLibrary } = require("./library");
 const { parsePlan } = require("./plan");
 const LapLich = require("../../app/lap-lich.js");
 const ThuKy = require("../../app/thu-ky.js");
+const Tony = require("./tony");
+const { planFlows } = require("./plan");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const VID = /\.(mp4|mov)$/i;
@@ -53,7 +55,7 @@ function exportOutput(room, root, t, dir, prev) {
 const exportVideo = (root, t, dir, prev) => exportOutput("edit-video", root, t, dir, prev);
 
 // Phòng nhận dữ liệu văn phòng (du-lieu-van-phong.json) trước khi làm.
-const DATA_ROOMS = new Set(["bao-cao", "lap-ke-hoach", "ke-hoach-thang", "xu-huong", "nghien-cuu-thang", "hoc-kien-thuc"]);
+const DATA_ROOMS = new Set(["bao-cao", "lap-ke-hoach", "ke-hoach-thang", "xu-huong", "nghien-cuu-thang", "hoc-kien-thuc", "danh-gia"]);
 // Phòng nhận thêm sổ tay SEO website (ngoài sổ tay của brand). Phòng Săn xu hướng nhận sổ tay mọi brand.
 const WEB_DOC_ROOMS = new Set(["viet-web", "lap-ke-hoach", "ke-hoach-thang", "nghien-cuu-thang", "bao-cao"]);
 // Kết quả được lưu vào Thư viện sau khi Sếp duyệt: phòng nguồn → loại tư liệu + tiền tố tên.
@@ -124,6 +126,13 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   const running = new Map(); // id -> { room, job }
   let lastLoginWarn = 0;
   let pausedUntil = 0; // hết hạn mức Claude: cả văn phòng nghỉ tới lúc reset
+  const ledger = Tony.ledger(cfg.outputRoot); // sổ hạn mức của Tony
+  const jobs = new Set(); // việc Tony đang xử lý tin nhắn (chạy nền, không chặn Telegram)
+  const bg = (p) => { const j = p.catch((e) => log(`[tony] ${e.message}`)).finally(() => jobs.delete(j)); jobs.add(j); return j; };
+  const record = (r, task, room) => {
+    try { ledger.add({ at: now(), task, room, ok: !!r.ok, limited: !!r.limited, cancelled: !!r.cancelled, secs: r.secs || 0, costUsd: r.costUsd || 0, tokens: r.tokens || null, model: r.model || "" }); }
+    catch (e) { log(`[tony] không ghi được sổ hạn mức: ${e.message}`); }
+  };
 
   const workerRooms = () => Object.keys(rooms).filter((k) => rooms[k].enabled && !rooms[k].human && (ROOM_TASK[k] || INTERNAL[k]));
   const isChrome = (r) => !!(ROOM_TASK[r] && ROOM_TASK[r].chrome);
@@ -195,8 +204,9 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       } catch { /* mất mạng: cứ làm tiếp */ }
     }, cfg.watchSeconds * 1000);
     let r;
-    try { r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: cfg.model, extraDirs, chrome: !!def.chrome, tools: def.tools || [], signal: ctl.signal }); }
+    try { r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: (cfg.roomModels || {})[room] || cfg.model, extraDirs, chrome: !!def.chrome, tools: def.tools || [], signal: ctl.signal }); }
     finally { clearInterval(watch); }
+    record(r, t.id, room);
     if (r.cancelled) {
       if (changed) {
         await store.patch(t.id, { status: "cho" }, { status: "dang-lam" });
@@ -238,11 +248,12 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
         try { exported = exportOutput(room, exRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export); log(`  thành phẩm → ${exported.dir}`); }
         catch (e) { log(`  không chép được thành phẩm vào ${exRoot}: ${e.message}`); }
       }
-      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(exported ? { export: exported } : {}) } };
+      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}) } };
       const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
       log(`✓ ${roomName(room)} xong việc #${t.id} (${r.secs}s) → ${roomName(done.room)}`);
       await store.event(t.id, "xong", room, r.summary);
+      if (done.status === "xong" && room === "danh-gia") { await evalAlert(done, dir).catch((e) => log(`[tony] đánh giá: ${e.message}`)); return; }
       if (done.status === "xong") {
         const body = room === "bao-cao" ? `\n\n${esc(text.slice(0, 3300))}${text.length > 3300 ? "\n…(xem đủ trên app)" : ""}` : "";
         await tg.send(`Hoàn thành ${label(done)}\n${esc(r.summary)}${body}`, appBtn()).catch(() => {});
@@ -267,7 +278,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     if (r.needLogin) {
       if (now() - lastLoginWarn > 3600000) { lastLoginWarn = now(); await tg.send(`Worker không chạy được: Claude Code chưa đăng nhập trên PC.`).catch(() => {}); }
     } else if (fail) {
-      await tg.send(`Lỗi ${label(t)} ở ${esc(roomName(room))}:\n${esc(error)}\nMở app để giao lại.`, appBtn()).catch(() => {});
+      await tg.send(`Lỗi ${label(t)} ở ${esc(roomName(room))}:\n${esc(error)}\n💡 Tony: ${esc(Tony.explainError(error))}`, [[{ text: `Giao lại #${t.id}`, callback_data: `lai:${t.id}` }], ...appBtn()]).catch(() => {});
     }
   }
 
@@ -290,7 +301,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       await store.patch(t.id, { status: "loi", attempts: (t.attempts || 0) + 1, last_error: error }, { status: "dang-lam" });
       await store.event(t.id, "loi", room, error);
       log(`✗ Việc #${t.id} ở ${roomName(room)}: ${error}`);
-      await tg.send(`Lỗi ${label(t)} ở ${esc(roomName(room))}:\n${esc(error)}\nMở app để xem.`, appBtn()).catch(() => {});
+      await tg.send(`Lỗi ${label(t)} ở ${esc(roomName(room))}:\n${esc(error)}\n💡 Tony: ${esc(Tony.explainError(error))}`, [[{ text: `Giao lại #${t.id}`, callback_data: `lai:${t.id}` }], ...appBtn()]).catch(() => {});
       return;
     }
     fs.writeFileSync(path.join(dir, "ket-qua.md"), out.text, "utf8");
@@ -314,7 +325,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       phong: Object.fromEntries(Object.entries(x.outputs || {}).map(([k, o]) => [roomName(k), {
         xong_luc: o.at, phut: o.secs ? Math.round(o.secs / 60) : null, chi_phi_usd: o.costUsd ?? null, tom_tat: o.summary || null,
         ...(["dang-bai", "dang-bai-lich", "phieu-base-xong", "lap-ke-hoach"].includes(k) ? { ket_qua: clipT(o.text, 2500) } : {}),
-        ...(["bao-cao", "xu-huong", "ke-hoach-thang", "nghien-cuu-thang", "hoc-kien-thuc", "cap-nhat-skill"].includes(k) ? { ket_qua: clipT(o.text, 6000) } : {}),
+        ...(["bao-cao", "xu-huong", "ke-hoach-thang", "nghien-cuu-thang", "hoc-kien-thuc", "cap-nhat-skill", "danh-gia"].includes(k) ? { ket_qua: clipT(o.text, 6000) } : {}),
       }])),
     }));
     const dinhKy = store.listRecurring ? await store.listRecurring().catch(() => []) : [];
@@ -435,13 +446,13 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       const lines = ranked.slice(0, 8).map((x, i) => `${i + 1}. #${x.t.id} ${esc(x.t.title)} · ${esc(x.t.brand)} — ${{ duyet: "chờ duyệt", hoi: "chờ trả lời", nhap: "chờ dữ liệu" }[kindOf(x.t)]}${x.reasons.length ? ` <i>(${esc(x.reasons.join(", "))})</i>` : ""}`);
       const btn = ranked.slice(0, 6).map((x) => ({ text: `Xem #${x.t.id}`, callback_data: `xem:${x.t.id}` }));
       const rows = []; for (let i = 0; i < btn.length; i += 3) rows.push(btn.slice(i, i + 3));
-      await tg.send(`🗂 <b>Thư ký nhắc</b>: ${again.length} việc vẫn chờ anh, xếp theo mức cần làm trước:\n${lines.join("\n")}${again.length > 8 ? `\n… và ${again.length - 8} việc nữa` : ""}`, [...rows, ...appBtn()]);
+      await tg.send(`🗂 <b>Tony nhắc</b>: ${again.length} việc vẫn chờ anh, xếp theo mức cần làm trước:\n${lines.join("\n")}${again.length > 8 ? `\n… và ${again.length - 8} việc nữa` : ""}`, [...rows, ...appBtn()]);
       for (const t of again) await store.patch(t.id, { last_reminded_at: iso(now()) }, { status: "cho-sep" });
     }
   }
 
   // ---- Thư ký: bản tin sáng / chiều, đốc thúc việc sắp tới hạn, nhắc nhịp làm việc ----
-  const tk = () => ({ gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", ...(cfg.thuKy || {}) });
+  const tk = () => ({ gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", danhGia: "10:00", danhGiaTuDong: true, model: "sonnet", ...(cfg.thuKy || {}) });
   const tkMeta = () => ({ rooms, thuKy: { brands: tk().brands, trendBrand: tk().trendBrand, pipelines: meta.pipelines } });
   const tkFile = () => path.join(cfg.outputRoot, ".thu-ky.json");
   async function officeTasks() {
@@ -451,8 +462,149 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   }
   async function digestNow(slot = "") {
     const d = ThuKy.digest({ tasks: await officeTasks(), now: now(), meta: tkMeta(), slot });
-    await tg.send(d.text, [...d.buttons, ...appBtn()]);
+    const rep = Tony.usageReport(ledger.read(now() - 7 * 864e5), now(), roomName, cfg);
+    const tok = `\n\n💠 Hạn mức hôm nay: ${rep.today.runs} lượt · ${Tony.fmtK(rep.today.tok)} token${rep.limits ? ` · tuần này chạm giới hạn ${rep.limits} lần` : ""}${rep.tips.length ? " · /token xem đề xuất" : ""}`;
+    await tg.send(d.text + tok, [...d.buttons, ...appBtn()]);
     return d;
+  }
+  async function usageNow() {
+    const rep = Tony.usageReport(ledger.read(now() - 7 * 864e5), now(), roomName, cfg);
+    await tg.send(Tony.usageText(rep, roomName), appBtn());
+    return rep;
+  }
+  async function listWaiting() {
+    const waiting = await store.list({ status: "eq.cho-sep" });
+    const ranked = ThuKy.rank(waiting, now());
+    const lines = ranked.map((x) => `• ${label(x.t)} — ${{ duyet: "chờ duyệt", hoi: "chờ trả lời", nhap: "chờ dữ liệu" }[kindOf(x.t)]}${x.reasons.length ? ` <i>(${esc(x.reasons.join(", "))})</i>` : ""}`);
+    const btn = ranked.slice(0, 9).map((x) => ({ text: `Xem #${x.t.id}`, callback_data: `xem:${x.t.id}` }));
+    const rows = []; for (let i = 0; i < btn.length; i += 3) rows.push(btn.slice(i, i + 3));
+    return tg.send(`Chờ anh: ${waiting.length}\n${lines.join("\n")}`, [...rows, ...appBtn()]);
+  }
+
+  // ---- Tony: đánh giá nội dung (win / flop) ----
+  async function createEvaluation(brand) {
+    const today = ThuKy.dayKey(now());
+    const all = await store.list({ status: "in.(cho,dang-lam,cho-sep,xong)", updated_at: `gt.${iso(now() - 2 * 864e5)}` });
+    if (all.some((t) => (t.pipeline || [])[0] === "danh-gia" && ThuKy.dayKey(Date.parse(t.created_at || 0)) === today)) return null;
+    const t = await store.insert({ title: `Tony đánh giá nội dung · ${today.slice(8)}/${today.slice(5, 7)}`, brand: brand || tk().trendBrand, urgency: 3, pipeline: ["danh-gia"],
+      brief: "tất cả — mọi brand có bài đăng 14 ngày qua. Báo WIN / FLOP và đề xuất dừng / tiếp tục test / đẩy thêm." });
+    await store.event(t.id, "tony", t.room, "Tony tạo việc đánh giá nội dung");
+    return t;
+  }
+  async function evalAlert(t, dir) {
+    let data = null;
+    try { data = JSON.parse(fs.readFileSync(path.join(dir, "danh-gia.json"), "utf8").replace(/^\uFEFF/, "")); } catch { /* không có file */ }
+    const bai = (data && Array.isArray(data.bai) ? data.bai : []);
+    const win = bai.filter((b) => b.ket_luan === "WIN"), flop = bai.filter((b) => b.ket_luan === "FLOP"), wait = bai.filter((b) => b.ket_luan !== "WIN" && b.ket_luan !== "FLOP");
+    const DX = { "day-them": "đẩy thêm (ad thủ đưa vào ads / tăng ngân sách) + làm biến thể", "tiep-tuc-test": "tiếp tục test", sua: "sửa hook / thumbnail rồi đăng lại", dung: "dừng (không chạy / tắt ads), ghi bài học" };
+    const item = (b) => `• ${b.link ? `<a href="${esc(b.link)}">${esc(b.ten)}</a>` : esc(b.ten)} · ${esc(b.brand || "")} ${b.so_voi_trung_vi ? `· ${esc(b.so_voi_trung_vi)}` : ""}\n  → ${esc(DX[b.de_xuat] || b.de_xuat || "")}${b.ly_do ? ` — ${esc(b.ly_do)}` : ""}`;
+    const L = [`📊 <b>Tony đánh giá nội dung</b>${data && data.ky ? ` · ${esc(data.ky)}` : ""}`];
+    if (!bai.length) L.push("Chưa đọc được số liệu bài nào. Xem chi tiết trên app.", "", esc(((t.outputs || {})["danh-gia"] || {}).text || "").slice(0, 1500));
+    if (win.length) L.push("", `🏆 <b>WIN (${win.length})</b>`, ...win.map(item));
+    if (flop.length) L.push("", `⚠️ <b>FLOP (${flop.length})</b>`, ...flop.map(item));
+    if (wait.length) L.push("", `👀 Theo dõi: ${wait.length} bài (mới đăng hoặc chưa đủ dữ liệu)`);
+    if (win.length || flop.length) L.push("", "<i>Tony chỉ đề xuất. Tăng ngân sách, bật hoặc tắt ads do ad thủ làm.</i>");
+    const btn = win.slice(0, 6).map((b) => ({ text: `Làm biến thể: ${String(b.ten).slice(0, 22)}`, callback_data: `bt:${t.id}:${bai.indexOf(b)}` }));
+    await tg.send(L.join("\n"), [...btn.map((b) => [b]), ...appBtn()]);
+  }
+  async function variant(taskId, i) {
+    const t = await store.get(taskId);
+    const dir = path.join(taskDir(cfg.outputRoot, t), "danh-gia");
+    const b = JSON.parse(fs.readFileSync(path.join(dir, "danh-gia.json"), "utf8").replace(/^\uFEFF/, "")).bai[i];
+    if (!b) throw new Error("Không thấy bài này trong bản đánh giá");
+    const video = /video|reel/i.test(b.dinh_dang || "");
+    const flow = (meta.pipelines.find((f) => f.ma === (video ? "quay-dung-dang" : "bai-viet-anh-dang")) || {}).buoc;
+    const trang = (meta.pages || []).some((p) => p.ten === b.trang) ? [b.trang] : [];
+    const brand = brands[b.brand] ? b.brand : t.brand;
+    const row = await store.insert({ title: `Biến thể WIN: ${b.ten}`.slice(0, 200), brand, urgency: 2, pipeline: flow,
+      brief: `Làm biến thể của nội dung đang WIN.\n- Bài gốc: ${b.ten}${b.link ? ` (${b.link})` : ""}\n- Vì sao win: ${b.ly_do || b.so_voi_trung_vi || ""}\n- Giữ yếu tố thắng (chủ đề, góc, định dạng); đổi hook, mở đầu và hình để không trùng bài gốc. Cùng nhánh: ${b.nhanh || "như bài gốc"}.\n\n— Tony tạo từ đánh giá #${t.id}.`,
+      lich_dang: trang.length ? { trang, gio: null } : null });
+    await store.event(row.id, "tony", row.room, `Biến thể từ đánh giá #${t.id}`);
+    return row;
+  }
+
+  // ---- Tony: nghe Sếp nhắn tự do, giao việc, chuyển lời cho phòng ----
+  const history = [];
+  async function tonyLLM(prompt) {
+    if (now() < pausedUntil) throw new Error("Claude đang hết hạn mức, Tony chưa đọc được tin. Anh dùng nút / lệnh /ds, /tony trong lúc chờ.");
+    const dir = path.join(ledger.dir, "chat");
+    fs.mkdirSync(dir, { recursive: true });
+    const r = await runner({ prompt, cwd: dir, timeoutMin: 4, model: tk().model || cfg.model, extraDirs: [], chrome: false, tools: [] });
+    record(r, null, "tony");
+    if (!r.ok) throw new Error(r.limited ? "Claude đang hết hạn mức, Tony chưa đọc được tin." : r.error || "Tony không trả lời được");
+    return r.text || r.summary || "";
+  }
+  const orderFile = (key) => path.join(ledger.dir, `order-${key}.json`);
+  async function tonyChat(text) {
+    const live = await store.list({ status: "in.(cho,dang-lam,cho-sep,loi)" });
+    const open = live.slice(0, 60).map((t) => ({ id: t.id, title: t.title, brand: t.brand, status: t.status, room: roomName(t.room), kind: t.status === "cho-sep" ? kindOf(t) : "" }));
+    let out;
+    try { out = Tony.parseJson(await tonyLLM(Tony.orderPrompt({ text, now: now(), meta: { ...meta, brands }, open, flows: planFlows(meta, true), history }))); }
+    catch (e) { return tg.send(`🤖 Tony: ${esc(e.message)}`); }
+    history.push(`Sếp: ${text.slice(0, 300)}`); while (history.length > 6) history.shift();
+    if (!out) return tg.send("🤖 Tony chưa hiểu ý anh. Anh nói rõ hơn giúp em (việc gì, brand nào, đăng ở đâu, khi nào).");
+    if (out.tra_loi) history.push(`Tony: ${String(out.tra_loi).slice(0, 300)}`);
+    // Việc mới → kiểm tra như kế hoạch (brand, quy trình, trang, giờ đăng)
+    let items = [], notes = [];
+    if (Array.isArray(out.viec_moi) && out.viec_moi.length) {
+      try { ({ items, notes } = parsePlan(JSON.stringify({ viec: out.viec_moi }), { meta, task: { id: 0, title: "" }, now: now(), allFlows: true, suffix: "— Sếp order qua Tony (Telegram)." })); }
+      catch (e) { notes = [e.message]; }
+      for (const it of items) if (!out.viec_moi.find((x) => (x.title || x.tieu_de) === it.title && x.urgency)) it.urgency = 3;
+    }
+    // Lời nhắn cho phòng: chỉ việc đang chờ Sếp, đúng loại
+    const acts = [];
+    for (const a of Array.isArray(out.gui_phong) ? out.gui_phong : []) {
+      const t = live.find((x) => x.id === +a.id);
+      if (!t || t.status !== "cho-sep" || !a.noi_dung) { notes.push(`Việc #${a.id} không đang chờ anh, bỏ lời nhắn`); continue; }
+      const k = kindOf(t), loai = k === "duyet" ? "sua" : "tra_loi";
+      acts.push({ id: t.id, title: t.title, room: roomName(k === "duyet" ? t.pipeline[t.step - 1] : t.room), loai, noi_dung: String(a.noi_dung) });
+    }
+    if (out.lenh === "ban_tin") await digestNow();
+    else if (out.lenh === "token") await usageNow();
+    else if (out.lenh === "ds") await listWaiting();
+    else if (out.lenh === "danh_gia") {
+      const ev = await createEvaluation();
+      if (!out.tra_loi) out.tra_loi = ev ? `Em giao phòng đánh giá nội dung (việc #${ev.id}), xong em báo win / flop.` : "Hôm nay đã có việc đánh giá nội dung, xong em báo anh.";
+    }
+    if (!items.length && !acts.length) return out.tra_loi || notes.length ? tg.send(`🤖 ${esc(out.tra_loi || "")}${notes.length ? `\n<i>${esc(notes.join("; "))}</i>` : ""}`) : null;
+    const key = `${now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    fs.mkdirSync(ledger.dir, { recursive: true });
+    fs.writeFileSync(orderFile(key), JSON.stringify({ text, items, acts }));
+    const L = [`🤖 ${esc(out.tra_loi || "Em hiểu như sau, anh xác nhận giúp em:")}`];
+    if (items.length) L.push("", `<b>Giao ${items.length} việc</b>`, ...items.map((it, i) => `${i + 1}. ${esc(it.title)} · ${esc(it.brand)} · ${esc(flowName(it.pipeline))}${it.lich_dang ? ` · ${esc((it.lich_dang.trang || []).join(", "))}${it.lich_dang.gio ? " " + ThuKy.when(Date.parse(it.lich_dang.gio), now()) : ""}` : ""} · ${esc(urgency[it.urgency] || "")}`));
+    if (acts.length) L.push("", "<b>Gửi phòng</b>", ...acts.map((a) => `• #${a.id} ${esc(a.title)} → ${esc(a.room)} (${a.loai === "sua" ? "yêu cầu sửa" : "trả lời"}):\n${esc(a.noi_dung)}`));
+    if (notes.length) L.push("", `<i>${esc(notes.join("; "))}</i>`);
+    return tg.send(L.join("\n"), [[{ text: items.length ? "✅ Giao việc" : "✅ Gửi", callback_data: `tg:${key}` }, { text: "Bỏ", callback_data: `tb:${key}` }]]);
+  }
+  const flowName = (buoc) => { const f = meta.pipelines.find((x) => JSON.stringify(x.buoc) === JSON.stringify(buoc)); return f ? f.ten : buoc.map(roomName).join(" › "); };
+  async function confirmOrder(key) {
+    const f = orderFile(key);
+    if (!fs.existsSync(f)) return tg.send("Đề xuất này đã xử lý hoặc hết hạn.");
+    const o = JSON.parse(fs.readFileSync(f, "utf8"));
+    fs.unlinkSync(f); // xóa trước để bấm hai lần không giao trùng
+    const made = [], sent = [];
+    for (const it of o.items) {
+      const row = await store.insert(it);
+      await store.event(row.id, "tony", row.room, "Sếp order qua Tony");
+      made.push(`#${row.id} ${esc(row.title)} → ${esc(roomName(row.room))}`);
+    }
+    for (const a of o.acts) {
+      const msg = `${a.noi_dung}\n\n(Nguyên văn Sếp: ${o.text})`;
+      try { if (a.loai === "sua") await boss.revise(a.id, msg); else await boss.answer(a.id, msg); sent.push(`#${a.id} → ${esc(a.room)}`); }
+      catch (e) { sent.push(`#${a.id}: ${esc(e.message)}`); }
+    }
+    return tg.send(`✅ Tony đã làm:${made.length ? `\nGiao ${made.length} việc:\n${made.join("\n")}` : ""}${sent.length ? `\nGửi phòng:\n${sent.join("\n")}` : ""}`, appBtn());
+  }
+  // Yêu cầu sửa qua Telegram: Tony viết lại cho rõ rồi mới chuyển phòng (kèm nguyên văn Sếp).
+  async function tonyRevise(id, note) {
+    const t = await mustWait(id);
+    const prev = t.pipeline[t.step - 1];
+    let clear = "";
+    try { clear = String(await tonyLLM(Tony.rewritePrompt({ task: t, roomName: roomName(prev), output: ((t.outputs || {})[prev] || {}).text, note }))).trim(); }
+    catch (e) { log(`[tony] không viết lại được, gửi nguyên văn: ${e.message}`); }
+    const msg = clear ? `${clear}\n\n(Nguyên văn Sếp: ${note})` : note;
+    await boss.revise(id, msg);
+    return tg.send(`Đã gửi yêu cầu sửa việc #${id} cho ${esc(roomName(prev))}${clear ? `. Tony viết lại cho rõ:\n\n${esc(clear)}` : "."}`);
   }
   async function secretary() {
     const n = now(), tasks = await officeTasks();
@@ -463,9 +615,15 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       const why = due - n < 24 * 3600e3 ? "sắp tới hạn" : post - n < 48 * 3600e3 && !(t.outputs && t.outputs["dang-bai-lich"]) ? "sắp tới giờ đăng" : "";
       if (!why) continue;
       if (await store.patch(t.id, { urgency: 2 }, { status: "cho" })) {
-        await store.event(t.id, "thu-ky", t.room, `Thư ký đẩy lên mức Cao: ${why}`);
-        log(`🗂 Thư ký đẩy việc #${t.id} lên mức Cao (${why})`);
+        await store.event(t.id, "thu-ky", t.room, `Tony đẩy lên mức Cao: ${why}`);
+        log(`🗂 Tony đẩy việc #${t.id} lên mức Cao (${why})`);
       }
+    }
+    // Đánh giá nội dung hằng ngày (khi có bài đã đăng 14 ngày qua).
+    const dg = tk().danhGia, p0 = ThuKy.vn(n);
+    if (tk().danhGiaTuDong && dg && p0.h * 60 + p0.mi >= dg.split(":").reduce((h, m) => +h * 60 + +m)) {
+      const posted = tasks.some((t) => t.outputs && t.outputs["dang-bai-lich"] && n - Date.parse(t.outputs["dang-bai-lich"].at || 0) < 14 * 864e5);
+      if (posted && meta.rooms["danh-gia"] && meta.rooms["danh-gia"].enabled) await createEvaluation();
     }
     if (!tg.enabled) return;
     let st = { sent: [] };
@@ -485,7 +643,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     if (!c) return null; // đã có người tạo
     const row = ThuKy.newTask(flow, brand, now(), meta.pipelines);
     const t = await store.insert(row);
-    await store.event(t.id, "thu-ky", t.room, "Thư ký tạo theo nhịp làm việc");
+    await store.event(t.id, "thu-ky", t.room, "Tony tạo theo nhịp làm việc");
     return t;
   }
 
@@ -535,9 +693,12 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       if (act === "lai") {
         const t = await store.get(id);
         const u = t && t.status === "loi" ? await store.patch(id, { status: "cho", attempts: 0, last_error: null }, { status: "loi" }) : null;
-        if (u) await store.event(id, "giao-lai", u.room, "Sếp giao lại (qua Thư ký)");
+        if (u) await store.event(id, "giao-lai", u.room, "Sếp giao lại (qua Tony)");
         return tg.send(u ? `Đã giao lại việc #${id} cho ${esc(roomName(u.room))}.` : `Việc #${id} không còn ở trạng thái lỗi.`);
       }
+      if (act === "tg") return confirmOrder(ev.data.split(":")[1]);
+      if (act === "tb") { try { fs.unlinkSync(orderFile(ev.data.split(":")[1])); } catch { /* đã xử lý */ } return tg.send("Đã bỏ đề xuất của Tony."); }
+      if (act === "bt") { const [, tid, i] = ev.data.split(":"); const row = await variant(+tid, +i); return tg.send(`Đã giao làm biến thể: #${row.id} ${esc(row.title)} (mức Cao).`, appBtn()); }
       if (act === "tao") {
         const [, flow, brand] = ev.data.split(":");
         const t = await createFromCadence(flow, brand);
@@ -548,22 +709,20 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     const m = /(Ghi chú sửa|Trả lời) cho việc #(\d+)/.exec(ev.replyTo || "");
     if (m) {
       const id = +m[2];
-      if (m[1] === "Ghi chú sửa") { await boss.revise(id, ev.text); return tg.send(`Đã gửi yêu cầu sửa việc #${id}.`); }
+      if (m[1] === "Ghi chú sửa") { await mustWait(id); bg(tonyRevise(id, ev.text)); return; }
       await boss.answer(id, ev.text); return tg.send(`Đã nhận trả lời việc #${id}, phòng làm tiếp.`);
     }
-    if (/^\/(thuky|tk)/.test(ev.text)) { await digestNow(); return; }
-    if (/^\/(ds|start)/.test(ev.text)) {
-      const waiting = await store.list({ status: "eq.cho-sep" });
-      const doing = await store.list({ status: "in.(cho,dang-lam)" });
-      const lines = waiting.map((t) => `• ${label(t)} — ${kindOf(t) === "duyet" ? "chờ duyệt" : kindOf(t) === "hoi" ? "chờ trả lời" : "chờ dữ liệu"}`);
-      return tg.send(`Chờ anh: ${waiting.length} · Đang chạy/xếp hàng: ${doing.length}\n${lines.join("\n")}`, appBtn());
-    }
-    return tg.send("Bấm nút dưới tin nhắc việc, hoặc trả lời (reply) đúng tin \"Ghi chú sửa / Trả lời cho việc #…\". Gõ /ds để xem việc đang chờ anh, /thuky để Thư ký tổng hợp ngay.");
+    if (/^\/(tony|thuky|tk)\b/.test(ev.text)) { await digestNow(); return; }
+    if (/^\/token/.test(ev.text)) { await usageNow(); return; }
+    if (/^\/danhgia/.test(ev.text)) { const t = await createEvaluation(); return tg.send(t ? `Đã giao đánh giá nội dung (việc #${t.id}), xong Tony báo win / flop.` : "Hôm nay đã có việc đánh giá nội dung."); }
+    if (/^\/ds/.test(ev.text)) return listWaiting();
+    if (/^\/(start|help|giup)/.test(ev.text)) return tg.send("🤖 Em là Tony, thư ký của anh. Anh cứ nhắn tự nhiên: giao việc, sửa bài, hỏi tình hình, token, nội dung nào win / flop. Lệnh nhanh: /tony bản tin, /ds việc chờ anh, /token hạn mức, /danhgia đánh giá nội dung.");
+    bg(tonyChat(ev.text));
   }
 
-  async function idle() { await Promise.all([...running.values()].map((r) => r.job)); }
+  async function idle() { await Promise.all([...running.values()].map((r) => r.job)); await Promise.all([...jobs]); }
 
-  return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, pausedUntil: () => pausedUntil };
+  return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, ledger, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };

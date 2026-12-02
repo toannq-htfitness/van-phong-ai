@@ -17,7 +17,8 @@ const DEFAULTS = {
   imageExportRoot: path.join(require("os").homedir(), "Pictures", "CLAUDE DESIGN", "Ảnh final"), // thành phẩm ảnh: <YYMMDD>-<BRAND>-<chủ-đề>/
   agentDocsRoot: path.join(require("os").homedir(), "Documents", "AI Agent"), // sổ tay agent từng brand (rooms.json → so_tay)
   planDriveFolderId: "",      // ID thư mục PLAN trên Google Drive (PLAN/<năm>/T<tháng>/PLAN <BRAND> MM.YY)
-  thuKy: { gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP" }, // Thư ký: giờ gửi bản tin, brand nhắc nhịp họp / kế hoạch
+  thuKy: { gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", danhGia: "10:00", danhGiaTuDong: true, model: "sonnet" }, // Tony: giờ bản tin, brand nhắc nhịp, giờ đánh giá nội dung, model khi đọc tin Sếp
+  roomModels: {},             // model riêng từng phòng để tiết kiệm hạn mức, vd. { "viet-content": "sonnet" }
   pollSeconds: 20,
   watchSeconds: 30,           // việc đang làm: bao lâu kiểm tra Sếp có hủy / sửa yêu cầu
   maxParallel: 1,             // số việc chạy cùng lúc (giữ 1–2 để không chạm giới hạn gói Claude)

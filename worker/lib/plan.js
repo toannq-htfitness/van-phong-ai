@@ -4,11 +4,11 @@
 
 const MAX_ITEMS = 40;
 
-function planFlows(meta) {
-  return (meta.pipelines || []).filter((p) => p.ke_hoach !== false && p.buoc.every((r) => meta.rooms[r] && meta.rooms[r].enabled));
+function planFlows(meta, all = false) {
+  return (meta.pipelines || []).filter((p) => (all || p.ke_hoach !== false) && p.buoc.every((r) => meta.rooms[r] && meta.rooms[r].enabled));
 }
 
-function parsePlan(raw, { meta, task, now = Date.now() }) {
+function parsePlan(raw, { meta, task, now = Date.now(), allFlows = false, suffix = null }) {
   let data;
   try { data = JSON.parse(String(raw).replace(/^﻿/, "")); }
   catch (e) { throw new Error(`ke-hoach.json không đọc được (JSON sai): ${e.message}`); }
@@ -16,7 +16,7 @@ function parsePlan(raw, { meta, task, now = Date.now() }) {
   if (!list) throw new Error('ke-hoach.json phải là danh sách việc, hoặc { "viec": [...] }');
   if (!list.length) throw new Error("Kế hoạch không có việc nào");
 
-  const flows = planFlows(meta);
+  const flows = planFlows(meta, allFlows);
   const items = [], notes = [];
   list.slice(0, MAX_ITEMS).forEach((x, i) => {
     const n = `Việc ${i + 1}`;
@@ -42,7 +42,7 @@ function parsePlan(raw, { meta, task, now = Date.now() }) {
     }
     const due = x.han || x.due_at;
     const due_at = due && !isNaN(Date.parse(due)) ? new Date(due).toISOString() : null;
-    const brief = `${String(x.brief || x.yeu_cau || "").trim()}\n\n— Thuộc kế hoạch #${task.id} "${task.title}" (Sếp đã duyệt).`.trim();
+    const brief = `${String(x.brief || x.yeu_cau || "").trim()}\n\n${suffix || `— Thuộc kế hoạch #${task.id} "${task.title}" (Sếp đã duyệt).`}`.trim();
     items.push({ title, brand, urgency, pipeline: flow.buoc, brief, due_at, lich_dang });
   });
   if (list.length > MAX_ITEMS) notes.push(`Kế hoạch có ${list.length} việc, chỉ tạo ${MAX_ITEMS} việc đầu`);

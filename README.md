@@ -100,7 +100,14 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 **Sổ tay agent:** các phòng đọc sổ tay Sếp viết cho từng brand (`rooms.json` → `so_tay`; file .md trong `Documents/AI Agent` của máy, đổi bằng `agentDocsRoot` trong `worker/config.json`). Sổ tay không nằm trong repo. Phòng kế hoạch / báo cáo / nghiên cứu đọc Google Drive / Sheets qua kết nối claude.ai của Claude Code; chỉ phòng Kế hoạch tháng được tạo / sửa file kế hoạch của nó (ID thư mục PLAN: `planDriveFolderId` trong `worker/config.json`). Nhịp mới (12/2026) ở `NHIP` trong `worker/lib/prompts.js`.
 
 **Quy trình kế hoạch:** "Nghiên cứu + kế hoạch tháng (ngày 25)" · "Họp thứ 6: báo cáo + kế hoạch tuần" · "Săn xu hướng tuần" · "Kịch bản → quay → dựng → đăng" · "Bài web SEO + đăng".
-**Thư ký** (worker + tab Nhà Sếp, không tốn hạn mức Claude): xếp việc chờ Sếp theo mức cần làm trước (bài sắp tới giờ đăng, quá hạn, kế hoạch đang chặn việc khác, phòng đang đứng chờ) kèm lý do; bản tin Telegram 08:00 và 17:30 (đổi giờ: `thuKy.gio` trong `worker/config.json`); gom các lần nhắc lại thành một tin (việc Gấp vẫn nhắc riêng); việc còn xếp hàng mà sắp tới hạn (24 giờ) / giờ đăng (48 giờ) tự lên mức Cao; nhắc nhịp làm việc (buổi quay T3 / T5, họp thứ 6, xu hướng Chủ nhật, kế hoạch tháng ngày 25, học kiến thức hằng tuần) với nút tạo việc nhanh. Telegram: `/thuky` để tổng hợp ngay; nút Xem, Giao lại, Tạo.
+**Tony — thư ký** (anh chỉ cần nhắn Tony trên Telegram):
+- Nhắn tự nhiên để giao việc ("giao 2 bài HFA Thái Hà về giờ cao điểm, đăng tối thứ 6"), sửa bài ("bài #12 bỏ giá, hook ngắn lại"), hỏi tình hình. Tony đọc bằng Claude (model `thuKy.model`, mặc định sonnet), trình lại đề xuất; anh bấm ✅ thì mới giao. Duyệt vẫn bằng nút trên tin duyệt.
+- Yêu cầu sửa (reply "Ghi chú sửa cho việc #…"): Tony viết lại thành "Cần sửa / Giữ nguyên / Đạt khi" cho phòng, kèm nguyên văn của anh.
+- Bản tin 08:00 và 17:30: việc của anh xếp theo mức cần làm trước, lỗi / quá hạn / bài sắp giờ đăng, nhịp làm việc (quay T3 / T5, họp T6, xu hướng CN, kế hoạch ngày 25, học kiến thức), hạn mức hôm nay. Nhắc lại gom thành một tin; việc sắp hạn / sắp giờ đăng tự lên mức Cao.
+- Hạn mức: sổ `ket-qua/.tony/su-dung.jsonl` ghi mọi lượt Claude (token, phút, lỗi, chạm giới hạn); `/token` báo hôm nay / 7 ngày / phòng tốn nhất và đề xuất (giảm làm lại, chia nhỏ việc, `roomModels` để phòng nhẹ chạy model nhẹ hơn).
+- Lỗi của phòng: Tony giải thích bằng lời dễ hiểu + cách xử lý, nút Giao lại.
+- Đánh giá nội dung (phòng "Tony · đánh giá nội dung", tự chạy 10:00 mỗi ngày khi có bài đăng 14 ngày qua; `/danhgia` chạy ngay): so với trung vị của Page, báo 🏆 WIN / ⚠️ FLOP, đề xuất đẩy thêm / tiếp tục test / sửa / dừng; nút "Làm biến thể" cho bài WIN. Chỉ đề xuất, việc ads do ad thủ làm.
+- Lệnh: /tony, /ds, /token, /danhgia.
 
 **Việc định kỳ** (tab Giao việc, mục "Lặp lại"): chọn hằng ngày / hằng tuần (thứ) / hằng tháng (ngày) và giờ; tới giờ worker tự giao một việc mới (tên kèm ngày). Danh sách ở cuối tab Giao việc: tạm dừng, giao ngay 1 lần, xóa. Worker tắt lúc tới giờ thì bật lên sẽ giao bù một lần.
 

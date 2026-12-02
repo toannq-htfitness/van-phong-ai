@@ -116,6 +116,12 @@
       "bat": true
     },
     {
+      "ma": "danh-gia",
+      "ten": "Tony · đánh giá nội dung",
+      "bat": true,
+      "nha": "Thư ký Tony"
+    },
+    {
       "ma": "nha-sep",
       "ten": "Nhà Sếp",
       "bat": true,
@@ -295,6 +301,14 @@
       "ten": "Báo cáo",
       "buoc": [
         "bao-cao"
+      ],
+      "ke_hoach": false
+    },
+    {
+      "ma": "danh-gia",
+      "ten": "Đánh giá nội dung (win / flop)",
+      "buoc": [
+        "danh-gia"
       ],
       "ke_hoach": false
     },

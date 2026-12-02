@@ -1,4 +1,4 @@
-// Thư ký văn phòng: xếp việc chờ Sếp theo độ gấp thật, gom cảnh báo của các phòng, nhắc nhịp làm việc
+// Tony — thư ký văn phòng: xếp việc chờ Sếp theo độ gấp thật, gom cảnh báo của các phòng, nhắc nhịp làm việc
 // (buổi quay T3 / T5, họp thứ 6, săn xu hướng Chủ nhật, kế hoạch tháng ngày 25, học kiến thức hằng tuần).
 // Chỉ tính toán, không gọi Claude. App và worker dùng chung file này. Giờ Việt Nam (UTC+7).
 (function (root) {
@@ -134,7 +134,7 @@
       "ke-hoach-thang": `Kế hoạch tháng ${nm} · ${brand}`,
       "hoc-kien-thuc": `Học kiến thức mới · ${dd(now)}`,
     }[flow] || `${f.ten} · ${dd(now)}`;
-    return { title, brand, urgency: 2, pipeline: f.buoc, brief: `Thư ký tạo theo nhịp làm việc (${f.ten}). Làm theo mặc định của phòng.` };
+    return { title, brand, urgency: 2, pipeline: f.buoc, brief: `Tony tạo theo nhịp làm việc (${f.ten}). Làm theo mặc định của phòng.` };
   }
 
   // Bản tin cho Telegram (HTML) + nút bấm.
@@ -144,7 +144,7 @@
     const doing = tasks.filter((t) => t.status === "dang-lam"), queued = tasks.filter((t) => t.status === "cho" && t.room !== "nha-sep");
     const doneDay = tasks.filter((t) => t.status === "xong" && now - ts(t.updated_at) < 24 * H);
     const line = (t) => `#${t.id} ${esc(t.title)} · ${esc(t.brand)}`;
-    const L = [`🗂 <b>Thư ký${slot ? " · " + esc(slot) : ""}</b> — ${dd(now)}`];
+    const L = [`🗂 <b>Tony${slot ? " · " + esc(slot) : ""}</b> — ${dd(now)}`];
     L.push("", `<b>Việc của anh: ${ranked.length}</b>`);
     if (!ranked.length) L.push("Không có việc nào chờ anh.");
     ranked.slice(0, 6).forEach((x, i) => L.push(`${i + 1}. ${line(x.t)} — ${KIND[kindOf(x.t)]}${x.reasons.length ? ` <i>(${esc(x.reasons.join(", "))})</i>` : ""}`));

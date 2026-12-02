@@ -166,6 +166,23 @@ const ROOM_TASK = {
 - Đề xuất cho lời dặn phòng / sổ tay agent: không sửa, chép vào mục "## Chờ Sếp" của ket-qua.md.
 - ket-qua.md: "## Đã áp dụng" (skill · file · thay đổi · commit), "## Sếp cập nhật trên claude.ai", "## Chờ Sếp", "## Giả định".`,
   },
+  "danh-gia": {
+    timeoutMin: 60,
+    chrome: true,
+    rule4: RULE4_READONLY,
+    tools: G_READ,
+    task: `Bạn làm cho Tony (thư ký của Sếp): đánh giá hiệu quả nội dung đã đăng, phát hiện bài FLOP, bài WIN, đề xuất dừng / tiếp tục test / đẩy thêm.
+- Phạm vi: bài đăng 14 ngày gần nhất của thương hiệu việc này; yêu cầu ghi "tất cả" → mọi brand trong Danh bạ Page. Bài văn phòng đã đăng: du-lieu-van-phong.json (kết quả phòng "Đăng bài · lên lịch", link bài, số việc). Thêm các bài khác trên Page trong Meta Business Suite (Nội dung / Thông tin chi tiết) và TikTok Studio nếu có.
+- Số liệu (chỉ đọc): Business Suite / TikTok Studio qua Chrome — tiếp cận, lượt xem (video: lượt xem 3 giây, thời gian xem trung bình nếu có), tương tác, chia sẻ, lưu, bình luận, tin nhắn bắt đầu. Ads: sheet Performance / lead trong sổ tay (công cụ Google Sheets) — CPM = tổng chi tiêu / tổng hiển thị × 1.000, CPL theo lead không trùng; giữ nguyên nhận xét Win / Tắt của ad thủ.
+- Ngưỡng: so với TRUNG VỊ của cùng Page, cùng định dạng, khoảng 30 bài gần nhất (không dùng ngưỡng tuyệt đối). Chỉ số chính theo nhánh: Mở phễu → tiếp cận / lượt xem, giữ xem, chia sẻ / lưu; Định hướng → tương tác có chất lượng, bình luận hỏi; Retargeting → tin nhắn / lead, CPL.
+  · WIN: đăng ≥ 48 giờ và chỉ số chính ≥ 1,5 × trung vị (hoặc CPL ≤ 0,7 × trung vị kỳ trước).
+  · FLOP: đăng ≥ 48 giờ và chỉ số chính ≤ 0,5 × trung vị (hoặc ads đã tiêu mà chưa có lead quá ngưỡng ad thủ đặt).
+  · THEO_DOI: còn lại, mới đăng < 48 giờ, hoặc thiếu dữ liệu.
+- Đề xuất mỗi bài một trong: "day-them" (WIN: đề xuất ad thủ đưa vào ads / tăng ngân sách, làm biến thể), "tiep-tuc-test" (thêm thời gian, đổi giờ đăng, test hook khác), "sua" (nội dung tốt nhưng hook / thumbnail / caption yếu: nói rõ sửa gì), "dung" (FLOP: không chạy hoặc tắt ads, ghi bài học). CHỈ đề xuất: không bấm quảng bá, không sửa ads, không đổi ngân sách.
+- Không bịa số: không đọc được ghi null và kết luận THEO_DOI.
+- Tạo danh-gia.json (UTF-8): { "ky": "dd/mm–dd/mm", "bai": [ { "ten": "tên / dòng đầu bài", "brand": "mã brand", "trang": "tên trang đúng Danh bạ", "link": "…", "dang_luc": "ISO 8601", "dinh_dang": "anh|album|video|reel|web", "nhanh": "mo-pheu|dinh-huong|retargeting|chua-ro", "chi_so": { … }, "so_voi_trung_vi": "vd. 2,1× tiếp cận", "ket_luan": "WIN|FLOP|THEO_DOI", "de_xuat": "day-them|tiep-tuc-test|sua|dung", "ly_do": "1–2 câu", "viec_id": số việc văn phòng hoặc null } ] }.
+- ket-qua.md (ngắn, đọc trên điện thoại): "## Tóm tắt" (số bài WIN / FLOP / theo dõi, 3 việc nên làm), "## WIN", "## FLOP", "## Theo dõi", "## Bài học" (yếu tố chung của bài win / flop — cho phòng Lập kế hoạch), "## Giả định".`,
+  },
   "xu-huong": {
     timeoutMin: 60,
     chrome: true,

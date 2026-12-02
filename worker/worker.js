@@ -91,7 +91,16 @@ async function main() {
   const rem = safe("nhắc việc", engine.remind);
   await rem();
   setInterval(rem, 60000);
-  if (tg.enabled && cfg.telegramChatId) tg.poll(engine.onTelegram, () => stopped);
+  if (tg.enabled && cfg.telegramChatId) {
+    // Menu lệnh của Tony trong Telegram
+    tg.api("setMyCommands", { commands: [
+      { command: "tony", description: "Bản tin của Tony: việc chờ anh, các phòng, nhịp làm việc" },
+      { command: "ds", description: "Việc đang chờ anh, gấp nhất ở trên" },
+      { command: "token", description: "Hạn mức Claude và đề xuất tiết kiệm" },
+      { command: "danhgia", description: "Đánh giá nội dung: win / flop" },
+    ] }).catch(() => {});
+    tg.poll(engine.onTelegram, () => stopped);
+  }
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

@@ -98,7 +98,9 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
         const login = /not logged in|\/login|invalid api key|authentication/i.test(text);
         return resolve({ ok: false, error: login ? "Claude Code chưa đăng nhập trên máy này (mở terminal, gõ: claude  rồi /login)" : `Claude báo lỗi: ${text.slice(0, 400)}`, needLogin: login, secs });
       }
-      resolve({ ok: true, summary: text.trim().slice(0, 1500), costUsd: j.total_cost_usd || 0, turns: j.num_turns || 0, secs });
+      const u = j.usage || {};
+      const tokens = { in: u.input_tokens || 0, out: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 };
+      resolve({ ok: true, summary: text.trim().slice(0, 1500), text, costUsd: j.total_cost_usd || 0, turns: j.num_turns || 0, secs, tokens, model: Object.keys(j.modelUsage || {})[0] || model || "" });
     });
     child.stdin.end(prompt, "utf8");
   });

@@ -5,6 +5,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { createEngine } = require("../lib/engine");
+const Tony = require("../lib/tony");
 const { loadRooms, DEFAULTS } = require("../lib/config");
 
 // Giả lập bảng tasks + trigger tasks_normalize của schema.sql
@@ -48,12 +49,14 @@ function fakeTg() { const sent = []; return { enabled: true, sent, async send(te
 function fakeRunner(script) {
   return async ({ prompt, cwd }) => {
     const room = path.basename(cwd);
+    if (room === "chat") { const tx = typeof global.__tony === "function" ? global.__tony(prompt) : global.__tony || ""; return { ok: true, text: tx, summary: "", secs: 1, costUsd: 0.01, tokens: { in: 1000, out: 200 } }; } // Tony
     const act = script.shift() || "ok";
     fs.writeFileSync(path.join(cwd, "_prompt.txt"), prompt);
     if (act === "hoi") { fs.writeFileSync(path.join(cwd, "can-sep.md"), "Ảnh dọc hay vuông? a) 1080x1080 b) 1080x1350"); return { ok: true, summary: "Hỏi Sếp", secs: 1 }; }
     if (act === "loi") return { ok: false, error: "Claude báo lỗi: thử", secs: 1 };
     if (act === "rong") return { ok: true, summary: "quên ghi file", secs: 1 };
     fs.writeFileSync(path.join(cwd, "ket-qua.md"), `# Kết quả ${room}\nNội dung ${room}`);
+    if (room === "danh-gia" && global.__dg) fs.writeFileSync(path.join(cwd, "danh-gia.json"), JSON.stringify(global.__dg));
     if (["lap-ke-hoach", "xu-huong"].includes(room) && global.__plan) fs.writeFileSync(path.join(cwd, "ke-hoach.json"), JSON.stringify(global.__plan));
     if (room === "design-anh") { fs.writeFileSync(path.join(cwd, "anh-1.png"), Buffer.from([137, 80, 78, 71])); fs.writeFileSync(path.join(cwd, "preview_anh-1.jpg"), "x"); }
     if (room === "edit-video") { fs.writeFileSync(path.join(cwd, "clip.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_preview.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_cover.jpg"), "x"); }
@@ -88,6 +91,7 @@ async function run() {
   // 3. Sếp yêu cầu sửa qua Telegram (reply) → quay lại phòng viết, có ghi chú
   await eng.onTelegram({ kind: "callback", data: `sua:${b.id}` });
   await eng.onTelegram({ kind: "message", text: "Hook mạnh hơn, thêm giá", replyTo: `Ghi chú sửa cho việc #${b.id}` });
+  await eng.idle();
   assert.equal(store.rows.get(b.id).room, "viet-content");
   assert.equal(store.rows.get(b.id).boss_note, "Hook mạnh hơn, thêm giá");
 
@@ -426,7 +430,7 @@ async function run() {
   assert.ok(sT.events.some((e) => e.kind === "thu-ky" && e.id === tre.id));
   clockT = Date.parse("2026-12-10T10:31:00Z"); // 17:31
   await engT.secretary(); await engT.secretary();
-  const dg = tgT.sent.filter((m) => m.text && m.text.includes("Thư ký"));
+  const dg = tgT.sent.filter((m) => m.text && m.text.includes("Tony"));
   assert.equal(dg.length, 1, "bản tin cuối ngày gửi đúng một lần");
   assert.ok(dg[0].text.includes("cuối ngày") && dg[0].text.includes("Phiếu đăng tối nay") && dg[0].text.includes("Họp thứ 6") && dg[0].text.includes("Lỗi"), "bản tin có việc của Sếp, lỗi, nhắc họp thứ 6");
   const btns = JSON.stringify(dg[0].buttons);
@@ -450,14 +454,79 @@ async function run() {
   await engT.remind();
   const again = tgT.sent.slice(n2);
   assert.equal(again.length, 1, "hai việc nhắc lại gom thành một tin");
-  assert.ok(again[0].text.includes("Thư ký nhắc") && again[0].text.indexOf("Phiếu đăng") < again[0].text.indexOf("Bài thường"));
+  assert.ok(again[0].text.includes("Tony nhắc") && again[0].text.indexOf("Phiếu đăng") < again[0].text.indexOf("Bài thường"));
   // Buổi quay: thứ 2 → mai T3
   const cadMon = ThuKy.cadence([], Date.parse("2026-12-07T02:00:00Z"), { pipelines: meta.pipelines });
   assert.ok(cadMon.some((c) => c.info && c.text.startsWith("Mai (T3")) && cadMon.some((c) => c.flow === "hoc-kien-thuc"));
   assert.ok(ThuKy.cadence([], Date.parse("2026-12-25T02:00:00Z"), { pipelines: meta.pipelines }).some((c) => c.flow === "ke-hoach-thang" && c.brands.length === 3));
   assert.match(ThuKy.newTask("ke-hoach-thang", "HFA", Date.parse("2026-12-25T02:00:00Z"), meta.pipelines).title, /Kế hoạch tháng 01\/2027 · HFA/);
 
-  console.log("✓ Tất cả 25 kịch bản chạy đúng");
+  // 26. Tony: sổ hạn mức + /token, order qua tin nhắn (xác nhận mới giao), viết lại yêu cầu sửa, giải thích lỗi, đánh giá win / flop → biến thể
+  let clockX = Date.parse("2026-12-08T03:05:00Z"); // T3 08/12 10:05 giờ VN
+  const sX = fakeStore(), tgX = fakeTg();
+  const insX = sX.insert.bind(sX); sX.insert = (t) => insX({ created_at: new Date(clockX).toISOString(), ...t });
+  const cfgX = { ...cfg, outputRoot: fs.mkdtempSync(path.join(os.tmpdir(), "vp-tony-")), maxAttempts: 1 };
+  const engX2 = createEngine({ store: sX, tg: tgX, runner: fakeRunner(["ok", "loi"]), cfg: cfgX, meta, log: () => {}, now: () => clockX });
+  const lastX = () => tgX.sent[tgX.sent.length - 1];
+  const v1 = sX.insert({ title: "Bài HFA giờ cao điểm", brand: "HFA", urgency: 3, pipeline: ["viet-content", "nha-sep"] });
+  await engX2.tick(); await engX2.idle();
+  assert.equal(sX.rows.get(v1.id).status, "cho-sep");
+  // Lỗi → Tony giải thích + nút Giao lại
+  const v2 = sX.insert({ title: "Bài lỗi", brand: "HFP", urgency: 3, pipeline: ["viet-content", "nha-sep"] });
+  await engX2.tick(); await engX2.idle();
+  assert.ok(lastX().text.includes("💡 Tony") && JSON.stringify(lastX().buttons).includes(`lai:${v2.id}`), "lỗi kèm giải thích của Tony");
+  // Sổ hạn mức
+  await engX2.onTelegram({ kind: "message", text: "/token" });
+  assert.ok(lastX().text.includes("Hạn mức Claude") && lastX().text.includes("Hôm nay: 2 lượt"), "báo hạn mức");
+  // Order qua tin nhắn tự do
+  global.__tony = JSON.stringify({ tra_loi: "Em giao 1 việc và chuyển lời sửa.", lenh: null,
+    viec_moi: [{ title: "3 bài HFA giờ cao điểm", brand: "HFA", quy_trinh: "bai-viet-anh-dang", brief: "Giờ cao điểm 18–20h", trang: ["FB · HT Fitness Active"], gio_dang: new Date(clockX + 3 * 864e5).toISOString() },
+      { title: "Việc quy trình lạ", brand: "HFA", quy_trinh: "khong-co" }],
+    gui_phong: [{ id: v1.id, loai: "sua", noi_dung: "Cần sửa:\n- Hook nói rõ khung 18–20h" }, { id: 999, loai: "sua", noi_dung: "x" }] });
+  const nT = sX.rows.size;
+  await engX2.onTelegram({ kind: "message", text: "Tony ơi giao 3 bài giờ cao điểm cho HFA đăng thứ 6, bài #" + v1.id + " sửa hook rõ giờ" }); await engX2.idle();
+  assert.equal(sX.rows.size, nT, "chưa giao khi Sếp chưa xác nhận");
+  const prop = lastX(); const key = JSON.stringify(prop.buttons).match(/tg:([a-z0-9]+)/)[1];
+  assert.ok(prop.text.includes("Giao 1 việc") && prop.text.includes("Gửi phòng") && prop.text.includes("không có hoặc chưa mở") && prop.text.includes("#999"), "đề xuất có việc hợp lệ, bỏ việc sai");
+  await engX2.onTelegram({ kind: "callback", data: `tg:${key}` });
+  assert.equal(sX.rows.size, nT + 1);
+  const ord = [...sX.rows.values()].pop();
+  assert.ok(ord.brief.includes("Sếp order qua Tony") && ord.urgency === 3 && ord.lich_dang.trang[0] === "FB · HT Fitness Active");
+  assert.equal(sX.rows.get(v1.id).room, "viet-content"); assert.match(sX.rows.get(v1.id).boss_note, /Hook nói rõ[\s\S]*Nguyên văn Sếp/);
+  await engX2.onTelegram({ kind: "callback", data: `tg:${key}` });
+  assert.equal(sX.rows.size, nT + 1, "bấm hai lần không giao trùng"); assert.match(lastX().text, /đã xử lý/);
+  // Câu hỏi / lệnh
+  global.__tony = JSON.stringify({ tra_loi: "", lenh: "token", viec_moi: [], gui_phong: [] });
+  await engX2.onTelegram({ kind: "message", text: "tuần này tốn token chưa" }); await engX2.idle();
+  assert.ok(lastX().text.includes("Hạn mức Claude"));
+  // Yêu cầu sửa qua reply: Tony viết lại cho rõ + nguyên văn
+  await engX2.tick(); await engX2.idle(); // phòng viết làm lại v1
+  global.__tony = "Cần sửa:\n- Thêm số liệu giờ đông\nĐạt khi:\n- Có khung giờ cụ thể";
+  await engX2.onTelegram({ kind: "message", text: "thêm số giờ đông vào", replyTo: `Ghi chú sửa cho việc #${v1.id}` }); await engX2.idle();
+  assert.match(sX.rows.get(v1.id).boss_note, /^Cần sửa:[\s\S]*Nguyên văn Sếp: thêm số giờ đông vào/);
+  assert.ok(lastX().text.includes("Tony viết lại"));
+  delete global.__tony;
+  // Đánh giá nội dung: tự tạo mỗi sáng khi có bài đã đăng, báo WIN / FLOP, nút làm biến thể
+  sX.insert({ title: "Bài đã đăng", brand: "HFA", urgency: 3, pipeline: ["dang-bai-lich"], step: 1, outputs: { "dang-bai-lich": { text: "đã đăng", at: new Date(clockX - 3 * 864e5).toISOString() } } });
+  await engX2.secretary(); await engX2.secretary();
+  const dgT = [...sX.rows.values()].filter((t) => t.pipeline[0] === "danh-gia");
+  assert.equal(dgT.length, 1, "đánh giá tự tạo đúng một lần mỗi ngày");
+  global.__dg = { ky: "24/11–08/12", bai: [
+    { ten: "Reel giờ cao điểm", brand: "HFA", trang: "FB · HT Fitness Active", link: "https://fb.com/x", dinh_dang: "reel", so_voi_trung_vi: "2,3× lượt xem", ket_luan: "WIN", de_xuat: "day-them", ly_do: "Hook giờ đông" },
+    { ten: "Ảnh ưu đãi", brand: "HFA", ket_luan: "FLOP", de_xuat: "dung", ly_do: "0,3× tiếp cận" },
+    { ten: "Bài mới", brand: "HFA", ket_luan: "THEO_DOI", de_xuat: "tiep-tuc-test" }] };
+  for (let i = 0; i < 6 && sX.rows.get(dgT[0].id).status !== "xong"; i++) { await engX2.tick(); await engX2.idle(); }
+  delete global.__dg;
+  const al = lastX();
+  assert.ok(al.text.includes("Tony đánh giá") && al.text.includes("WIN (1)") && al.text.includes("FLOP (1)") && al.text.includes("đẩy thêm") && al.text.includes("Theo dõi: 1"), "báo win / flop");
+  const bt = JSON.stringify(al.buttons).match(/"(bt:[^"]+)"/)[1];
+  await engX2.onTelegram({ kind: "callback", data: bt });
+  const vt = [...sX.rows.values()].pop();
+  assert.ok(vt.title.startsWith("Biến thể WIN") && vt.pipeline[0] === "kich-ban" && vt.urgency === 2 && vt.lich_dang.trang[0] === "FB · HT Fitness Active");
+  const rpt = Tony.usageReport(engX2.ledger.read(0), clockX, (k) => k, cfgX);
+  assert.ok(rpt.week.runs >= 5 && rpt.rooms.some((r) => r.room === "tony"), "sổ hạn mức ghi cả lượt của Tony");
+
+  console.log("✓ Tất cả 26 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });
