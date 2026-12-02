@@ -18,7 +18,7 @@ Các phòng tự động và việc của từng phòng: xem mục "Các phòng 
 ### Bước 1. Supabase (nơi lưu việc)
 1. Vào https://supabase.com → **Start your project** → đăng nhập bằng GitHub.
 2. **New project**: tên `van-phong-ai`, Region **Southeast Asia (Singapore)**, tự đặt mật khẩu database (ghi lại, ít dùng).
-3. Menu trái **SQL Editor** → **New query** → dán toàn bộ file `supabase/schema.sql` → **Run**. Làm tiếp như vậy với `supabase/thu-vien.sql` (nhà Thư viện) và `supabase/viec-dinh-ky.sql` (việc định kỳ).
+3. Menu trái **SQL Editor** → **New query** → dán toàn bộ file `supabase/schema.sql` → **Run**. Làm tiếp như vậy với `supabase/thu-vien.sql` (nhà Thư viện) và `supabase/viec-dinh-ky.sql` (việc định kỳ), rồi `supabase/dinh-ky-nhip.sql` (8 việc định kỳ theo nhịp: họp T6, xu hướng CN, kế hoạch ngày 25, học kiến thức T2).
 4. Cũng trong SQL Editor, chạy dòng sau (thay bằng email của anh):
    ```sql
    insert into public.owners (email) values ('email-cua-anh@gmail.com');
