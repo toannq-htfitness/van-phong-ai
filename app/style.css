@@ -200,7 +200,7 @@ button:disabled { opacity: .5; cursor: default; }
 
 /* Văn phòng 3D (Bản 2) */
 .o3d-tools { margin-left: auto; display: flex; gap: 6px; }
-.o3d { position: relative; height: min(64vh, 540px); min-height: 320px; margin: 8px 0 6px; border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: var(--card-2); touch-action: none; }
+.o3d { position: relative; height: min(64vh, 540px); min-height: 320px; margin: 8px 0 6px; border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: #f3ede3; touch-action: none; }
 .o3d.loading::after { content: "Đang dựng văn phòng 3D…"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; }
 .o3d-stage, .o3d-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
 .o3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }

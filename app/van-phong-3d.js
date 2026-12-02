@@ -236,7 +236,7 @@ export function mount(el, { onTask, onHouse } = {}) {
     hips.add(at(rbox(0.36, 0.42, 0.17, M(pack), 0.08), 0, 0.33, -0.27));
     const pinMat = new THREE.MeshStandardMaterial({ color: PIN.cho, emissive: PIN.cho, emissiveIntensity: 0.9 });
     const pin = at(new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), pinMat), 0, 2.02, 0); g.add(pin);
-    g.scale.setScalar(0.92);
+    g.scale.setScalar(1.25);
     return { g, hips, legs, arms, head, pinMat, pin };
   }
   function addPerson(id, color, pack, pos) {
@@ -282,7 +282,7 @@ export function mount(el, { onTask, onHouse } = {}) {
     }
     head.add(at(box(0.06, 0.012, 0.02, M(0x7a4a3a)), 0, -0.17, 0.37));
     g.add(at(new THREE.Mesh(new THREE.OctahedronGeometry(0.12), M(0xffd36b, { emissive: 0xffb52e, emissiveIntensity: 0.8 })), 0, 2.25, 0));
-    g.scale.setScalar(0.92);
+    g.scale.setScalar(1.3);
     g.traverse((m) => { if (m.isMesh) { m.userData.houseKey = "Thư ký Tony"; housePick.push(m); } });
     scene.add(g);
     return { g, armR, head, steam };
@@ -307,7 +307,7 @@ export function mount(el, { onTask, onHouse } = {}) {
     pts.push(to.clone());
     return pts.filter((p, i) => (i === 0 ? p.distanceTo(from) > 0.05 : p.distanceTo(pts[i - 1]) > 0.05));
   }
-  const yard = (h, i) => V(h.pos.x - 1.5 + (i % 4), h.pos.z + FRONT + 1.0 + Math.floor(i / 4) * 0.85); // xếp hàng ngoài sân, 4 người / hàng
+  const yard = (h, i) => V(h.pos.x - 1.65 + (i % 4) * 1.1, h.pos.z + FRONT + 1.05 + Math.floor(i / 4) * 1.05); // xếp hàng ngoài sân, 4 người / hàng
 
   // ---- Căng tin: nhân sự các phòng đang rảnh ----
   const resting = [];
@@ -326,11 +326,11 @@ export function mount(el, { onTask, onHouse } = {}) {
 
   // ---- Theme ----
   function applyTheme() {
-    const P = darkQ.matches ? PAL.dark : PAL.light;
+    const P = PAL.light; // luôn ban ngày, tông sáng
     scene.background = new THREE.Color(P.bg);
     for (const k of Object.keys(themed)) if (P[k] !== undefined) themed[k].color.set(P[k]);
     hemi.color.set(P.hemi[0]); hemi.groundColor.set(P.hemi[1]); hemi.intensity = P.hemi[2]; sun.intensity = P.sun;
-    lampMat.emissiveIntensity = darkQ.matches ? 1.4 : 0;
+    lampMat.emissiveIntensity = 0;
   }
   darkQ.addEventListener?.("change", applyTheme);
 
@@ -422,8 +422,8 @@ export function mount(el, { onTask, onHouse } = {}) {
   let W = 1, H = 1, framed = false;
   function resize() { const r = el.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); }
   function frameCamera() {
-    const a = W / H, dist = a < 0.8 ? 64 : a < 1.2 ? 54 : 46;
-    camera.position.set(dist * 0.08, dist * 0.86, dist * 0.5 + 3); controls.target.set(0, 0, 3); controls.update();
+    const a = W / H, dist = a < 0.8 ? 40 : a < 1.2 ? 34 : 28;
+    camera.position.set(dist * 0.12, dist * 0.8, dist * 0.6 - 1); controls.target.set(0, 0, -1); controls.update();
   }
   new ResizeObserver(resize).observe(el);
   if (/[?&]demo/.test(location.search)) window.__o3d = { camera, controls }; // chỉ để xem thử ở chế độ demo
