@@ -88,16 +88,35 @@ function explainError(err) {
 }
 
 // ---- Lời dặn cho Tony (gọi Claude nhẹ, không công cụ) ----
-const TONY = `Bạn là Tony, thư ký của Sếp (anh Toàn) trong Toon's Office — văn phòng AI làm marketing cho HT Fitness (HFP, HFA, HFI, TLG) và Step Up. Xưng "em", gọi Sếp là "anh". Trả lời ngắn, rõ, tiếng Việt.`;
+const TONY = `Bạn là Tony, thư ký của Sếp (anh Toàn) trong Toon's Office — văn phòng AI làm marketing cho HT Fitness (HFP, HFA, HFI, TLG) và Step Up. Xưng "em", gọi Sếp là "anh".`;
 
-function orderPrompt({ text, now, meta, open, flows, history = [] }) {
+// Văn phong Tony khi nhắn Sếp.
+const STYLE = `Văn phong khi nhắn Sếp (tra_loi):
+- Tự nhiên như nhắn tin với sếp quen, NGẮN, xúc tích, đi thẳng vào việc. Không chào hỏi, không "Dạ vâng ạ", không cảm ơn, không giải thích dài, không lặp lại điều Sếp vừa nói.
+- Bắt chước cách Sếp nhắn (độ dài câu, từ hay dùng, mức trang trọng) theo các tin mẫu của Sếp ở trên, nhưng vẫn rõ nghĩa.
+- Từ 2 ý trở lên → liệt kê gạch đầu dòng "- ", mỗi dòng một ý, dòng ngắn. Câu hỏi cho Sếp đánh số "1. 2. 3." để Sếp trả lời theo số; có sẵn lựa chọn thì ghi "(a) … / (b) …".
+- Chữ thường, không Markdown in đậm / tiêu đề.`;
+
+// Dữ kiện các phòng cần: thiếu thì Tony hỏi lại Sếp thay vì đoán.
+const REQUIRED = `Dữ kiện bắt buộc trước khi giao (thiếu thì HỎI LẠI, không tự đoán, không tạo việc đó):
+- Mọi việc: thương hiệu và chủ đề / mục tiêu đủ rõ để phòng làm được.
+- HFA: cơ sở nào (Thái Hà / Lê Văn Lương / Nguyễn Trọng Tuyển), trừ khi bài chung cả hệ thống. Bài HFA cơ sở Nguyễn Trọng Tuyển (Phú Nhuận) đăng trang khác các cơ sở Hà Nội.
+- Bài có giá, ưu đãi, quà, thời hạn, số liệu: Sếp phải đưa con số / điều kiện cụ thể (hoặc nói "lấy theo Thư viện").
+- Dựng video (quy trình có Edit video, trừ quay-dung-dang): link Drive footage, hoặc ngày + cơ sở của buổi quay.
+- Kịch bản / quay-dung-dang: cơ sở; ngày quay (không nói thì mặc định T3 / T5 gần nhất — ghi rõ trong tra_loi).
+- Phiếu base: link ticket. Tạo phiếu base cho bài đã đăng: link bài. Đăng nội dung có sẵn: nội dung / file cần đăng.
+- Bài web SEO: từ khóa chính hoặc chủ đề cụ thể.
+Không cần hỏi (phòng tự đề xuất): giờ đăng, trang đăng khi brand / cơ sở đã rõ, hạn, độ dài, hashtag, góc viết.
+Việc đủ dữ kiện → đưa vào viec_moi; việc thiếu → KHÔNG đưa vào, hỏi trong tra_loi (đánh số, gọn). Sếp trả lời bổ sung → ghép với hội thoại gần đây để hoàn chỉnh việc rồi mới đưa vào viec_moi.`;
+
+function orderPrompt({ text, now, meta, open, flows, history = [], samples = [] }) {
   const vn = new Date(now + VN).toISOString().slice(0, 16).replace("T", " ");
   return `${TONY}
 Bây giờ: ${vn} (giờ Việt Nam, thứ ${["CN", "2", "3", "4", "5", "6", "7"][new Date(now + VN).getUTCDay()]}).
 
 # Sếp vừa nhắn
 ${text}
-${history.length ? `\n# Vài tin trước (để hiểu ngữ cảnh)\n${history.map((h) => `- ${h}`).join("\n")}\n` : ""}
+${samples.length ? `\n# Tin mẫu của Sếp (học cách Sếp nhắn)\n${samples.map((h) => `- ${h}`).join("\n")}\n` : ""}${history.length ? `\n# Hội thoại gần đây (hiểu ngữ cảnh, ghép câu Sếp trả lời bổ sung)\n${history.map((h) => `- ${h}`).join("\n")}\n` : ""}
 # Văn phòng
 Thương hiệu: ${Object.entries(meta.brands).map(([k, v]) => `${k} (${v})`).join(", ")}
 Quy trình (mã — tên: các bước):
@@ -110,17 +129,21 @@ ${open.length ? open.map((t) => `- #${t.id} · ${t.title} · ${t.brand} · ${t.s
 # Việc của bạn
 Hiểu ý Sếp và trả về DUY NHẤT một khối JSON (không chữ nào ngoài JSON):
 {
-  "tra_loi": "câu trả lời / xác nhận ngắn cho Sếp (≤ 600 ký tự)",
+  "tra_loi": "lời nhắn cho Sếp theo văn phong dưới (≤ 600 ký tự)",
   "viec_moi": [ { "title": "≤ 120 ký tự", "brand": "mã brand", "quy_trinh": "mã quy trình", "brief": "yêu cầu đầy đủ, rõ ràng cho phòng: mục tiêu, nội dung chính, góc, CTA, định dạng, nguồn / link Sếp đưa (giữ nguyên link)", "urgency": 1-4, "trang": ["tên trang đúng danh sách"], "gio_dang": "ISO 8601 +07:00 hoặc null", "han": "ISO 8601 +07:00 hoặc null" } ],
   "gui_phong": [ { "id": số việc đang chờ Sếp, "loai": "sua" | "tra_loi", "noi_dung": "lời nhắn cho phòng, viết lại rõ ràng (xem dưới)" } ],
   "lenh": null | "ban_tin" | "token" | "danh_gia" | "ds"
 }
 Quy tắc:
-- Sếp muốn giao việc mới → viec_moi (chọn quy trình hợp nhất; brand không rõ thì suy từ nội dung, vẫn không rõ thì hỏi lại trong tra_loi và để viec_moi rỗng). Mức khẩn: 1 Gấp, 2 Cao, 3 Thường (mặc định), 4 Thấp. Không bịa giá, ưu đãi, số liệu.
+- Sếp muốn giao việc mới → viec_moi (chọn quy trình hợp nhất; brand suy từ nội dung được thì dùng). Mức khẩn: 1 Gấp, 2 Cao, 3 Thường (mặc định), 4 Thấp. Không bịa giá, ưu đãi, số liệu.
 - Sếp muốn sửa / trả lời một việc đang chờ (nhắc tên hoặc số #) → gui_phong. "sua" chỉ dùng cho việc đang chờ duyệt; "tra_loi" cho việc phòng đang hỏi hoặc chờ dữ liệu. noi_dung viết theo dạng: "Cần sửa: …", "Giữ nguyên: …" (nếu có), "Đạt khi: …" — đúng ý Sếp, không thêm ý mới, giữ nguyên link / số.
 - Sếp hỏi tình hình chung → lenh "ban_tin"; hỏi về token / hạn mức → "token"; muốn xem nội dung nào win / flop → "danh_gia"; muốn danh sách việc chờ → "ds". Câu hỏi khác về văn phòng: trả lời trong tra_loi dựa trên dữ liệu trên.
 - Sếp chỉ duyệt được bằng nút trên tin nhắn: nếu Sếp nói "duyệt #…", trả lời rằng em gửi lại tin duyệt (đặt gui_phong rỗng, lenh "ds").
-- Không chắc ý Sếp → hỏi lại ngắn trong tra_loi, không tạo việc.`;
+- Không chắc ý Sếp → hỏi lại ngắn trong tra_loi, không tạo việc.
+
+${REQUIRED}
+
+${STYLE}`;
 }
 
 function rewritePrompt({ task, roomName, output, note }) {

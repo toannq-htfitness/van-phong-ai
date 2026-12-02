@@ -504,7 +504,19 @@ async function run() {
   global.__tony = "Cần sửa:\n- Thêm số liệu giờ đông\nĐạt khi:\n- Có khung giờ cụ thể";
   await engX2.onTelegram({ kind: "message", text: "thêm số giờ đông vào", replyTo: `Ghi chú sửa cho việc #${v1.id}` }); await engX2.idle();
   assert.match(sX.rows.get(v1.id).boss_note, /^Cần sửa:[\s\S]*Nguyên văn Sếp: thêm số giờ đông vào/);
-  assert.ok(lastX().text.includes("Tony viết lại"));
+  assert.ok(lastX().text.includes("em viết lại cho phòng"));
+  // Thiếu dữ kiện → Tony hỏi lại (không nút giao); câu trả lời sau được ghép với hội thoại; Tony học tin mẫu của Sếp
+  let seen = "";
+  global.__tony = (p) => { seen = p; return JSON.stringify({ tra_loi: "Cần thêm:\n1. Cơ sở nào: (a) Thái Hà / (b) Lê Văn Lương\n2. Có giá không?", viec_moi: [], gui_phong: [], lenh: null }); };
+  const nQ = sX.rows.size;
+  await engX2.onTelegram({ kind: "message", text: "làm cái video tour phòng HFA" }); await engX2.idle();
+  assert.ok(lastX().text.includes("1. Cơ sở nào") && !lastX().buttons, "hỏi lại, không có nút giao");
+  assert.equal(sX.rows.size, nQ);
+  await engX2.onTelegram({ kind: "message", text: "thái hà, ko giá" }); await engX2.idle();
+  assert.ok(seen.includes("Sếp: làm cái video tour phòng HFA") && seen.includes("Tony: Cần thêm:") && seen.includes("Tin mẫu của Sếp") && seen.includes("- thêm số giờ đông vào"), "nhớ hội thoại + học tin mẫu");
+  assert.ok(seen.includes("cơ sở nào (Thái Hà") && seen.includes("NGẮN"), "lời dặn có dữ kiện bắt buộc + văn phong");
+  const memF = path.join(cfgX.outputRoot, ".tony", "hoi-thoai.json");
+  assert.ok(JSON.parse(fs.readFileSync(memF, "utf8")).samples.includes("thái hà, ko giá"), "trí nhớ lưu file");
   delete global.__tony;
   // Đánh giá nội dung: tự tạo mỗi sáng khi có bài đã đăng, báo WIN / FLOP, nút làm biến thể
   sX.insert({ title: "Bài đã đăng", brand: "HFA", urgency: 3, pipeline: ["dang-bai-lich"], step: 1, outputs: { "dang-bai-lich": { text: "đã đăng", at: new Date(clockX - 3 * 864e5).toISOString() } } });

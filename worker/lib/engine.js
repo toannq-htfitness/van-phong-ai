@@ -524,7 +524,20 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   }
 
   // ---- Tony: nghe Sếp nhắn tự do, giao việc, chuyển lời cho phòng ----
-  const history = [];
+  // Trí nhớ của Tony (lưu file, bật lại worker vẫn còn): hội thoại gần đây (6 giờ) + tin mẫu của Sếp để học cách Sếp nhắn.
+  const memFile = () => path.join(ledger.dir, "hoi-thoai.json");
+  function mem() {
+    try { const m = JSON.parse(fs.readFileSync(memFile(), "utf8")); return { history: m.history || [], samples: m.samples || [] }; }
+    catch { return { history: [], samples: [] }; }
+  }
+  function remember(who, text) {
+    const m = mem(), t = String(text || "").trim();
+    if (!t) return;
+    m.history = [...m.history.filter((h) => now() - h.at < 6 * 3600e3), { at: now(), who, text: t.slice(0, 400) }].slice(-10);
+    if (who === "Sếp" && !t.startsWith("/") && t.length > 3) m.samples = [...m.samples.filter((x) => x !== t.slice(0, 200)), t.slice(0, 200)].slice(-30);
+    fs.mkdirSync(ledger.dir, { recursive: true });
+    fs.writeFileSync(memFile(), JSON.stringify(m));
+  }
   async function tonyLLM(prompt) {
     if (now() < pausedUntil) throw new Error("Claude đang hết hạn mức, Tony chưa đọc được tin. Anh dùng nút / lệnh /ds, /tony trong lúc chờ.");
     const dir = path.join(ledger.dir, "chat");
@@ -538,12 +551,15 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   async function tonyChat(text) {
     const live = await store.list({ status: "in.(cho,dang-lam,cho-sep,loi)" });
     const open = live.slice(0, 60).map((t) => ({ id: t.id, title: t.title, brand: t.brand, status: t.status, room: roomName(t.room), kind: t.status === "cho-sep" ? kindOf(t) : "" }));
+    const m = mem();
+    const history = m.history.filter((h) => now() - h.at < 6 * 3600e3).map((h) => `${h.who}: ${h.text}`);
+    const samples = m.samples.slice(-12);
     let out;
-    try { out = Tony.parseJson(await tonyLLM(Tony.orderPrompt({ text, now: now(), meta: { ...meta, brands }, open, flows: planFlows(meta, true), history }))); }
-    catch (e) { return tg.send(`🤖 Tony: ${esc(e.message)}`); }
-    history.push(`Sếp: ${text.slice(0, 300)}`); while (history.length > 6) history.shift();
-    if (!out) return tg.send("🤖 Tony chưa hiểu ý anh. Anh nói rõ hơn giúp em (việc gì, brand nào, đăng ở đâu, khi nào).");
-    if (out.tra_loi) history.push(`Tony: ${String(out.tra_loi).slice(0, 300)}`);
+    try { out = Tony.parseJson(await tonyLLM(Tony.orderPrompt({ text, now: now(), meta: { ...meta, brands }, open, flows: planFlows(meta, true), history, samples }))); }
+    catch (e) { return tg.send(`🤖 ${esc(e.message)}`); }
+    remember("Sếp", text);
+    if (!out) { remember("Tony", "Em chưa rõ ý anh."); return tg.send("🤖 Em chưa rõ ý anh. Nói lại giúp em:\n- việc gì\n- brand / cơ sở nào\n- đăng đâu, khi nào"); }
+    if (out.tra_loi) remember("Tony", out.tra_loi);
     // Việc mới → kiểm tra như kế hoạch (brand, quy trình, trang, giờ đăng)
     let items = [], notes = [];
     if (Array.isArray(out.viec_moi) && out.viec_moi.length) {
@@ -570,9 +586,12 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     const key = `${now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     fs.mkdirSync(ledger.dir, { recursive: true });
     fs.writeFileSync(orderFile(key), JSON.stringify({ text, items, acts }));
-    const L = [`🤖 ${esc(out.tra_loi || "Em hiểu như sau, anh xác nhận giúp em:")}`];
-    if (items.length) L.push("", `<b>Giao ${items.length} việc</b>`, ...items.map((it, i) => `${i + 1}. ${esc(it.title)} · ${esc(it.brand)} · ${esc(flowName(it.pipeline))}${it.lich_dang ? ` · ${esc((it.lich_dang.trang || []).join(", "))}${it.lich_dang.gio ? " " + ThuKy.when(Date.parse(it.lich_dang.gio), now()) : ""}` : ""} · ${esc(urgency[it.urgency] || "")}`));
-    if (acts.length) L.push("", "<b>Gửi phòng</b>", ...acts.map((a) => `• #${a.id} ${esc(a.title)} → ${esc(a.room)} (${a.loai === "sua" ? "yêu cầu sửa" : "trả lời"}):\n${esc(a.noi_dung)}`));
+    const L = [`🤖 ${esc(out.tra_loi || "Anh xác nhận nhé:")}`];
+    if (items.length) L.push("", `<b>Giao ${items.length} việc</b>`, ...items.map((it, i) => {
+      const where = it.lich_dang ? [(it.lich_dang.trang || []).join(", "), it.lich_dang.gio ? ThuKy.when(Date.parse(it.lich_dang.gio), now()) : ""].filter(Boolean).join(" · ") : "";
+      return `${i + 1}. ${esc(it.title)}\n    ${[it.brand, flowName(it.pipeline), where, urgency[it.urgency]].filter(Boolean).map(esc).join(" · ")}`;
+    }));
+    if (acts.length) L.push("", "<b>Gửi phòng</b>", ...acts.map((a) => `- #${a.id} ${esc(a.title)} → ${esc(a.room)} (${a.loai === "sua" ? "sửa" : "trả lời"})\n${esc(a.noi_dung)}`));
     if (notes.length) L.push("", `<i>${esc(notes.join("; "))}</i>`);
     return tg.send(L.join("\n"), [[{ text: items.length ? "✅ Giao việc" : "✅ Gửi", callback_data: `tg:${key}` }, { text: "Bỏ", callback_data: `tb:${key}` }]]);
   }
@@ -593,10 +612,11 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       try { if (a.loai === "sua") await boss.revise(a.id, msg); else await boss.answer(a.id, msg); sent.push(`#${a.id} → ${esc(a.room)}`); }
       catch (e) { sent.push(`#${a.id}: ${esc(e.message)}`); }
     }
-    return tg.send(`✅ Tony đã làm:${made.length ? `\nGiao ${made.length} việc:\n${made.join("\n")}` : ""}${sent.length ? `\nGửi phòng:\n${sent.join("\n")}` : ""}`, appBtn());
+    return tg.send(`✅ Xong.${made.length ? `\nĐã giao:\n${made.map((x) => `- ${x}`).join("\n")}` : ""}${sent.length ? `\nĐã gửi phòng:\n${sent.map((x) => `- ${x}`).join("\n")}` : ""}`, appBtn());
   }
   // Yêu cầu sửa qua Telegram: Tony viết lại cho rõ rồi mới chuyển phòng (kèm nguyên văn Sếp).
   async function tonyRevise(id, note) {
+    remember("Sếp", note);
     const t = await mustWait(id);
     const prev = t.pipeline[t.step - 1];
     let clear = "";
@@ -604,7 +624,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     catch (e) { log(`[tony] không viết lại được, gửi nguyên văn: ${e.message}`); }
     const msg = clear ? `${clear}\n\n(Nguyên văn Sếp: ${note})` : note;
     await boss.revise(id, msg);
-    return tg.send(`Đã gửi yêu cầu sửa việc #${id} cho ${esc(roomName(prev))}${clear ? `. Tony viết lại cho rõ:\n\n${esc(clear)}` : "."}`);
+    return tg.send(`🤖 Đã chuyển #${id} cho ${esc(roomName(prev))}${clear ? `, em viết lại cho phòng dễ làm:\n\n${esc(clear)}` : "."}`);
   }
   async function secretary() {
     const n = now(), tasks = await officeTasks();

@@ -102,6 +102,7 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 **Quy trình kế hoạch:** "Nghiên cứu + kế hoạch tháng (ngày 25)" · "Họp thứ 6: báo cáo + kế hoạch tuần" · "Săn xu hướng tuần" · "Kịch bản → quay → dựng → đăng" · "Bài web SEO + đăng".
 **Tony — thư ký** (anh chỉ cần nhắn Tony trên Telegram):
 - Nhắn tự nhiên để giao việc ("giao 2 bài HFA Thái Hà về giờ cao điểm, đăng tối thứ 6"), sửa bài ("bài #12 bỏ giá, hook ngắn lại"), hỏi tình hình. Tony đọc bằng Claude (model `thuKy.model`, mặc định sonnet), trình lại đề xuất; anh bấm ✅ thì mới giao. Duyệt vẫn bằng nút trên tin duyệt.
+- Văn phong: ngắn, tự nhiên, học theo tin anh nhắn (lưu 30 tin mẫu + hội thoại 6 giờ gần nhất ở `ket-qua/.tony/hoi-thoai.json`); việc liệt kê từng dòng. Thiếu dữ kiện phòng cần (cơ sở HFA, giá / ưu đãi, footage hoặc ngày quay, link ticket, từ khóa web…) thì Tony hỏi lại theo số, anh trả lời bổ sung là Tony ghép lại.
 - Yêu cầu sửa (reply "Ghi chú sửa cho việc #…"): Tony viết lại thành "Cần sửa / Giữ nguyên / Đạt khi" cho phòng, kèm nguyên văn của anh.
 - Bản tin 08:00 và 17:30: việc của anh xếp theo mức cần làm trước, lỗi / quá hạn / bài sắp giờ đăng, nhịp làm việc (quay T3 / T5, họp T6, xu hướng CN, kế hoạch ngày 25, học kiến thức), hạn mức hôm nay. Nhắc lại gom thành một tin; việc sắp hạn / sắp giờ đăng tự lên mức Cao.
 - Hạn mức: sổ `ket-qua/.tony/su-dung.jsonl` ghi mọi lượt Claude (token, phút, lỗi, chạm giới hạn); `/token` báo hôm nay / 7 ngày / phòng tốn nhất và đề xuất (giảm làm lại, chia nhỏ việc, `roomModels` để phòng nhẹ chạy model nhẹ hơn).
