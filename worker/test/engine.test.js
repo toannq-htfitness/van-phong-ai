@@ -381,7 +381,26 @@ async function run() {
   assert.ok(sx[3].prompt.includes("Nội dung bao-cao") && sx[3].prompt.includes("họp thứ 6"), "kế hoạch tuần nhận báo cáo cùng việc");
   assert.equal(store.rows.get(ht.id).room, "nha-sep");
 
-  console.log("✓ Tất cả 23 kịch bản chạy đúng");
+  // 24. Học kiến thức → duyệt → lưu Thư viện (Bài học) → cập nhật skill; kế hoạch tháng được ghi Google Sheet, phòng khác chỉ đọc
+  const hx = [];
+  const engH = createEngine({ store, tg, runner: (o) => { hx.push(o); return fakeRunner(["ok", "ok"])(o); }, cfg: { ...cfg, planDriveFolderId: "FOLDER123" }, meta, log: () => {} });
+  const hk = store.insert({ title: "Học tuần 1", brand: "HFP", urgency: 1, pipeline: meta.pipelines.find((f) => f.ma === "hoc-kien-thuc").buoc });
+  const d1 = store.docs.length;
+  await engH.tick(); await engH.idle();
+  assert.ok(hx[0].chrome && hx[0].prompt.includes("Kênh học") && hx[0].prompt.includes("KHÔNG tự sửa skill"), "học kiến thức: chỉ đề xuất");
+  await engH.boss.approve(hk.id); await engH.tick(); await engH.idle(); await engH.tick(); await engH.idle();
+  assert.equal(store.rows.get(hk.id).status, "xong");
+  assert.equal(store.docs[d1].loai, "kien-thuc");
+  assert.ok(hx[1].prompt.includes("Nội dung hoc-kien-thuc") && hx[1].prompt.includes("git push") && !hx[1].chrome, "cập nhật skill dùng đề xuất đã duyệt");
+  store.insert({ title: "KH tháng HFP", brand: "HFP", urgency: 1, pipeline: ["ke-hoach-thang", "nha-sep", "luu-thu-vien"] });
+  await engH.tick(); await engH.idle();
+  assert.ok(hx[2].tools.includes("mcp__claude_ai_Google_Drive__copy_file") && hx[2].prompt.includes("FOLDER123") && hx[2].prompt.includes("Link kế hoạch"), "kế hoạch tháng ghi Google Sheet vào PLAN");
+  assert.ok(!hx[2].tools.some((x) => /trash|share/.test(x)), "không có quyền xóa / chia sẻ");
+  store.insert({ title: "Báo cáo", brand: "HFP", urgency: 1, pipeline: ["bao-cao"] });
+  await engH.tick(); await engH.idle();
+  assert.ok(hx[3].tools.includes("mcp__claude_ai_Google_Sheets__get_values") && !hx[3].tools.some((x) => /update|copy|create|append/.test(x)), "báo cáo chỉ đọc Google");
+
+  console.log("✓ Tất cả 24 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

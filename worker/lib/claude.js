@@ -54,10 +54,10 @@ function parseLimit(text, now = Date.now()) {
 
 const ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "WebSearch", "WebFetch", "TodoWrite"];
 
-function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], chrome = false, signal }) {
+function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], chrome = false, tools = [], signal }) {
   return new Promise((resolve) => {
     const args = ["-p", "--output-format", "json", "--no-session-persistence",
-      "--permission-mode", "acceptEdits", "--allowedTools", [...ALLOWED, ...(chrome ? ["mcp__claude-in-chrome"] : [])].join(","), "--add-dir", cwd];
+      "--permission-mode", "acceptEdits", "--allowedTools", [...ALLOWED, ...(chrome ? ["mcp__claude-in-chrome"] : []), ...tools].join(","), "--add-dir", cwd];
     if (chrome) args.push("--chrome");
     for (const d of extraDirs) args.push("--add-dir", d);
     if (model) args.push("--model", model);

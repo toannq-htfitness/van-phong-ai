@@ -91,12 +91,13 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 | Kịch bản quay | Kịch bản + shot list cho buổi quay tại cơ sở (mặc định T3 / T5); HFA thêm bảng brief 10 hàng | Không |
 | Săn xu hướng | Chủ nhật: quét Threads / nhóm Facebook (Thư viện loại Nguồn quét), chọn 2 topic nóng, lên 2–3 bài / video mỗi topic cho tuần sau. Sếp duyệt → tự tạo việc | Có (chỉ đọc) |
 | Quét đối thủ | Đọc page / web / TikTok đối thủ (chỉ đọc), so với mình, gợi ý cơ hội nội dung. Sếp duyệt → lưu Thư viện loại Đối thủ | Có (chỉ đọc) |
-| Nghiên cứu tháng | Ngày 25: đọc hội thoại khách trên Page (không mở tin chưa đọc, không ghi thông tin cá nhân), kênh đối thủ / KOL / KOC, kênh học content → chân dung, insight, đề xuất kế hoạch và cập nhật skill. Sếp duyệt → lưu Thư viện | Có (chỉ đọc) |
-| Lập kế hoạch · tháng | Khung tháng sau theo sổ tay brand: 5 mục, Content Calendar, lịch quay, lịch bài web rải đều. Sếp duyệt → lưu Thư viện loại Kế hoạch tháng | Có (chỉ đọc) |
+| Học kiến thức mới | Định kỳ đọc kênh học content (Thư viện, loại Nguồn quét), rút bài học, đề xuất sửa skill. Sếp duyệt → lưu Thư viện loại Bài học → phòng Cập nhật skill sửa skill trong `~/.claude/skills` và push; skill plugin claude.ai thì gửi Sếp đoạn cần dán | Có (chỉ đọc) |
+| Nghiên cứu tháng | Ngày 25: đọc hội thoại khách trên Page (cả tin chưa đọc; không trả lời, không ghi thông tin cá nhân), kênh đối thủ / KOL / KOC → chân dung, insight, đề xuất kế hoạch. Sếp duyệt → lưu Thư viện | Có (chỉ đọc) |
+| Lập kế hoạch · tháng | Khung tháng sau theo sổ tay brand: 5 mục, Content Calendar, lịch quay, lịch bài web rải đều. Ghi Google Sheet "PLAN <BRAND> MM.YY" vào PLAN / <năm> / T<tháng> trên Drive (sao chép bản tháng trước, tự tạo thư mục), gửi link. Sếp duyệt → lưu Thư viện | Có (chỉ đọc web) |
 | Lập kế hoạch · tuần | Cho họp thứ 6: chọn việc tuần sau từ khung tháng + báo cáo tuần, 1–3 thử nghiệm, 2 buổi quay, chừa chỗ bài xu hướng; kèm `ke-hoach.json`. Sếp duyệt → tự tạo việc (mức khẩn thấp, tối đa 40) | Có (chỉ đọc) |
 | Báo cáo | Báo cáo tuần cho họp thứ 6: việc đã làm, bài đã đăng, chi phí; số Meta Business Suite / sheet lead theo quy ước sổ tay (chỉ đọc). Xong gửi qua Telegram | Có (chỉ đọc) |
 
-**Sổ tay agent:** các phòng đọc sổ tay Sếp viết cho từng brand (`rooms.json` → `so_tay`; file .md trong `Documents/AI Agent` của máy, đổi bằng `agentDocsRoot` trong `worker/config.json`). Sổ tay không nằm trong repo. Nhịp mới (12/2026) ở `NHIP` trong `worker/lib/prompts.js`.
+**Sổ tay agent:** các phòng đọc sổ tay Sếp viết cho từng brand (`rooms.json` → `so_tay`; file .md trong `Documents/AI Agent` của máy, đổi bằng `agentDocsRoot` trong `worker/config.json`). Sổ tay không nằm trong repo. Phòng kế hoạch / báo cáo / nghiên cứu đọc Google Drive / Sheets qua kết nối claude.ai của Claude Code; chỉ phòng Kế hoạch tháng được tạo / sửa file kế hoạch của nó (ID thư mục PLAN: `planDriveFolderId` trong `worker/config.json`). Nhịp mới (12/2026) ở `NHIP` trong `worker/lib/prompts.js`.
 
 **Quy trình kế hoạch:** "Nghiên cứu + kế hoạch tháng (ngày 25)" · "Họp thứ 6: báo cáo + kế hoạch tuần" · "Săn xu hướng tuần" · "Kịch bản → quay → dựng → đăng" · "Bài web SEO + đăng".
 

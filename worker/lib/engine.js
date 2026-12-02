@@ -52,7 +52,7 @@ function exportOutput(room, root, t, dir, prev) {
 const exportVideo = (root, t, dir, prev) => exportOutput("edit-video", root, t, dir, prev);
 
 // Phòng nhận dữ liệu văn phòng (du-lieu-van-phong.json) trước khi làm.
-const DATA_ROOMS = new Set(["bao-cao", "lap-ke-hoach", "ke-hoach-thang", "xu-huong", "nghien-cuu-thang"]);
+const DATA_ROOMS = new Set(["bao-cao", "lap-ke-hoach", "ke-hoach-thang", "xu-huong", "nghien-cuu-thang", "hoc-kien-thuc"]);
 // Phòng nhận thêm sổ tay SEO website (ngoài sổ tay của brand). Phòng Săn xu hướng nhận sổ tay mọi brand.
 const WEB_DOC_ROOMS = new Set(["viet-web", "lap-ke-hoach", "ke-hoach-thang", "nghien-cuu-thang", "bao-cao"]);
 // Kết quả được lưu vào Thư viện sau khi Sếp duyệt: phòng nguồn → loại tư liệu + tiền tố tên.
@@ -61,6 +61,7 @@ const SAVE_DOC = {
   "nghien-cuu-thang": { loai: "nghien-cuu", ten: "Nghiên cứu tháng" },
   "ke-hoach-thang": { loai: "ke-hoach", ten: "Kế hoạch tháng" },
   "xu-huong": { loai: "nghien-cuu", ten: "Xu hướng tuần" },
+  "hoc-kien-thuc": { loai: "kien-thuc", ten: "Bài học nghề content" },
 };
 // Phòng tạo ke-hoach.json (tach-viec đọc file của phòng gần nhất trước nó trong quy trình).
 const PLAN_ROOMS = new Set(["lap-ke-hoach", "xu-huong", "ke-hoach-thang"]);
@@ -178,7 +179,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       catch (e) { log(`  [thư viện] lỗi đồng bộ: ${e.message}`); }
     }
     const agentDocs = soTayFor(t, room);
-    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta, agentDocs });
+    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "" }, agentDocs });
     const def = ROOM_TASK[room];
     // Phòng đọc được: thư mục cả việc (kết quả các phòng trước), Thư viện, sổ tay agent, và thư mục riêng của phòng (vd. kho kết quả, ổ Drive).
     const extraDirs = [path.dirname(dir), ...library.map((l) => l.dir), ...(agentDocs.length ? [cfg.agentDocsRoot] : []), ...(def.dirs || []).filter((d) => fs.existsSync(d))];
@@ -193,7 +194,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       } catch { /* mất mạng: cứ làm tiếp */ }
     }, cfg.watchSeconds * 1000);
     let r;
-    try { r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: cfg.model, extraDirs, chrome: !!def.chrome, signal: ctl.signal }); }
+    try { r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: cfg.model, extraDirs, chrome: !!def.chrome, tools: def.tools || [], signal: ctl.signal }); }
     finally { clearInterval(watch); }
     if (r.cancelled) {
       if (changed) {
@@ -312,7 +313,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       phong: Object.fromEntries(Object.entries(x.outputs || {}).map(([k, o]) => [roomName(k), {
         xong_luc: o.at, phut: o.secs ? Math.round(o.secs / 60) : null, chi_phi_usd: o.costUsd ?? null, tom_tat: o.summary || null,
         ...(["dang-bai", "dang-bai-lich", "phieu-base-xong", "lap-ke-hoach"].includes(k) ? { ket_qua: clipT(o.text, 2500) } : {}),
-        ...(["bao-cao", "xu-huong", "ke-hoach-thang", "nghien-cuu-thang"].includes(k) ? { ket_qua: clipT(o.text, 6000) } : {}),
+        ...(["bao-cao", "xu-huong", "ke-hoach-thang", "nghien-cuu-thang", "hoc-kien-thuc", "cap-nhat-skill"].includes(k) ? { ket_qua: clipT(o.text, 6000) } : {}),
       }])),
     }));
     const dinhKy = store.listRecurring ? await store.listRecurring().catch(() => []) : [];

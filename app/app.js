@@ -328,7 +328,7 @@ function renderSheet() {
     if (k === "duyet" && publish) h += `<div class="block ask"><h3>Đây là phiếu đăng</h3>Bấm duyệt nghĩa là cho phòng Đăng bài tự đăng / hẹn giờ ĐÚNG như phiếu trên Chrome của anh. Sai chỗ nào thì Yêu cầu sửa.</div>`;
     if (k === "duyet" && plan) h += `<div class="block ask"><h3>Đây là kế hoạch</h3>Bấm duyệt nghĩa là văn phòng tự tạo các việc trong bảng Lịch (mức khẩn thấp) và giao cho các phòng. Bài nào cần bỏ / đổi thì Yêu cầu sửa trước.</div>`;
     if (k === "duyet" && nx === "luu-thu-vien") {
-      const src = t.pipeline[t.step - 1], loai = { "quet-doi-thu": "Đối thủ", "ke-hoach-thang": "Kế hoạch tháng & lịch quay" }[src] || "Nghiên cứu khách hàng & thị trường";
+      const src = t.pipeline[t.step - 1], loai = { "quet-doi-thu": "Đối thủ", "ke-hoach-thang": "Kế hoạch tháng & lịch quay", "hoc-kien-thuc": "Bài học nghề content" }[src] || "Nghiên cứu khách hàng & thị trường";
       const more = t.pipeline.slice(t.step + 2).filter((r) => r !== "nha-sep" && r !== "luu-thu-vien").map(roomName);
       h += `<div class="block"><h3>Sau khi duyệt</h3>Bản này được lưu vào Thư viện (loại ${esc(loai)}) để các phòng tham khảo.${more.length ? ` Sau đó chuyển tiếp: ${esc(more.join(" › "))}.` : ""}</div>`;
     }
@@ -471,7 +471,8 @@ function wire() {
       : f.buoc[0] === "lap-ke-hoach" ? " — Để trống: kế hoạch tuần sau (lấy từ kế hoạch tháng, 2 buổi quay T3 / T5, chừa chỗ bài xu hướng). Anh duyệt thì văn phòng tự tạo từng việc."
       : f.ma === "hop-tuan" ? " — Dùng trước buổi họp thứ 6: báo cáo tuần rồi kế hoạch tuần sau. Anh duyệt kế hoạch thì văn phòng tự tạo từng việc."
       : f.buoc[0] === "xu-huong" ? " — Quét Threads / nhóm Facebook trong Thư viện (loại Nguồn quét), chọn 2 topic nóng, lên 2–3 bài mỗi topic cho tuần sau. Chỉ đọc, không tương tác."
-      : f.buoc[0] === "nghien-cuu-thang" ? " — Ngày 25: đọc hội thoại khách trên Page (không mở tin chưa đọc), kênh đối thủ / KOL / KOC, kênh học content → anh duyệt → lập kế hoạch tháng sau → anh duyệt → lưu Thư viện."
+      : f.buoc[0] === "nghien-cuu-thang" ? " — Ngày 25: đọc hội thoại khách trên Page, kênh đối thủ / KOL / KOC → anh duyệt → kế hoạch tháng sau ghi vào Google Sheet (PLAN / năm / tháng) → anh duyệt → lưu Thư viện."
+      : f.buoc[0] === "hoc-kien-thuc" ? " — Đọc các kênh học content (Thư viện, loại Nguồn quét), rút bài học, đề xuất sửa skill. Anh duyệt → lưu Thư viện → tự sửa skill trên máy và đẩy lên GitHub; skill plugin claude.ai thì gửi anh đoạn cần dán."
       : f.buoc[0] === "viet-web" ? " — Ghi từ khóa chính, chủ đề, dịch vụ / cơ sở cần dẫn về. Bài theo quy chuẩn web HFP (ảnh 4:3, video HT Fitness…)."
       : f.buoc[0] === "quet-doi-thu" ? " — Ghi tên / link đối thủ; để trống thì dùng danh sách loại Đối thủ trong Thư viện. Chỉ đọc, không tương tác."
       : f.buoc[0] === "bao-cao" ? " — Để trống: báo cáo 7 ngày qua của brand này, gửi qua Telegram. Ghi \"tất cả\" để gộp mọi brand." : "";

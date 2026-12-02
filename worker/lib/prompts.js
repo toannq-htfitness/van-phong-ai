@@ -39,6 +39,17 @@ ${ctx.pages.map((p) => `    "${p.ten}" (brand: ${p.brand.join(", ")}${p.ghi_chu 
   Video cần footage chưa có → vẫn đưa vào kế hoạch, brief ghi buổi quay hoặc "Cần Sếp gửi link footage", phòng video sẽ tự hỏi Sếp.
 - Tối đa 40 việc một kế hoạch.`;
 
+// Công cụ Google (kết nối claude.ai của Sếp trong Claude Code). Đọc: phòng kế hoạch / báo cáo / nghiên cứu. Ghi: chỉ phòng Kế hoạch tháng.
+const G_READ = ["mcp__claude_ai_Google_Drive__search_files", "mcp__claude_ai_Google_Drive__get_file_metadata", "mcp__claude_ai_Google_Drive__read_file_content",
+  "mcp__claude_ai_Google_Drive__download_file_content", "mcp__claude_ai_Google_Drive__list_recent_files",
+  "mcp__claude_ai_Google_Sheets__get_spreadsheet", "mcp__claude_ai_Google_Sheets__get_values"];
+const G_WRITE = [...G_READ, "mcp__claude_ai_Google_Drive__copy_file", "mcp__claude_ai_Google_Drive__create_file",
+  "mcp__claude_ai_Google_Sheets__update_values", "mcp__claude_ai_Google_Sheets__append_values", "mcp__claude_ai_Google_Sheets__batch_clear_values",
+  "mcp__claude_ai_Google_Sheets__insert_dimension", "mcp__claude_ai_Google_Sheets__update_spreadsheet", "mcp__claude_ai_Google_Sheets__update_formulas",
+  "mcp__claude_ai_Google_Sheets__copy_sheet_to_another_spreadsheet"];
+const G_NOTE = `
+- Google Drive / Sheets: đọc bằng công cụ Google Drive / Google Sheets (nhanh hơn mở Chrome). Đọc metadata, tên tab thật trước, đọc vùng hữu hạn. Chỉ đọc, không sửa file nào.`;
+
 const ROOM_TASK = {
   "viet-content": {
     timeoutMin: 20,
@@ -132,10 +143,34 @@ const ROOM_TASK = {
 - Không bịa số liệu: chỉ ghi số thấy trên trang (lượt thích, bình luận, giá); không thấy thì ghi "không công khai".${CHROME_RULES}
 - ket-qua.md gồm: "## Tóm tắt nhanh" (5 dòng: điều đáng chú ý nhất), "## Từng đối thủ" (link, định vị / USP họ nói, nội dung 14 ngày, ưu đãi, điểm mạnh, điểm yếu), "## So với mình" (bảng: tiêu chí · mình · từng đối thủ), "## Cơ hội nội dung" (5–8 ý bài cụ thể cho thương hiệu mình: góc khai thác + USP nào trong Thư viện + định dạng), "## Giả định".`,
   },
+  "hoc-kien-thuc": {
+    timeoutMin: 60,
+    dirs: [SKILLS],
+    chrome: true,
+    rule4: RULE4_READONLY,
+    task: `Học kiến thức mới (định kỳ): đọc các kênh học nghề content / marketing, rút ra bài học, và đề xuất tối ưu cho các skill của văn phòng.
+- Nguồn: phần "Kênh học" của tư liệu "Nguồn quét" trong Thư viện, cộng nguồn Sếp ghi trong yêu cầu. Mỗi kênh đọc bài / video mới kể từ lần học trước (xem "Bài học nghề content" gần nhất trong Thư viện; chưa có thì 30 ngày gần nhất). Chỉ đọc.
+- Đối chiếu với thực tế văn phòng: du-lieu-van-phong.json (báo cáo tuần, việc Sếp yêu cầu sửa nhiều lần, lỗi lặp lại), để ưu tiên bài học giải quyết đúng chỗ đang yếu.
+- Chỉ giữ bài học có cơ sở (ví dụ cụ thể, link), áp dụng được cho fitness / HT Fitness, không trái sổ tay và sự thật thương hiệu (không thêm claim, giá, ưu đãi). Không lặp bài học đã có trong Thư viện.
+- Đề xuất cập nhật skill: mở thư mục skill để đọc bản hiện hành trước khi đề xuất (${SKILLS}/<tên skill>/SKILL.md và references/; skill plugin đồng bộ từ claude.ai nằm trong ${SKILLS}/synced/). Mỗi đề xuất ghi: skill · file · vị trí · đoạn thêm / thay NGUYÊN VĂN · lý do · bằng chứng. Ưu tiên ít mà chắc (tối đa ~8 đề xuất / lần). Có thể đề xuất cho lời dặn các phòng văn phòng và sổ tay agent, nhưng ghi riêng.
+- KHÔNG tự sửa skill ở phòng này: Sếp duyệt (bỏ / sửa đề xuất bằng "Yêu cầu sửa") thì phòng Cập nhật skill áp dụng.
+- ket-qua.md: "## Tóm tắt" (3–5 dòng), "## Bài học" (mỗi bài học: nội dung, nguồn link + ngày, áp dụng thế nào), "## Đề xuất cập nhật skill" (đánh số; bảng / khối như trên), "## Đề xuất khác" (lời dặn phòng, sổ tay — chỉ để Sếp xem), "## Giả định".`,
+  },
+  "cap-nhat-skill": {
+    timeoutMin: 40,
+    dirs: [SKILLS],
+    rule4: `4. Chỉ được sửa file trong thư mục skill ${SKILLS}/<tên skill>/ của các skill được nêu trong đề xuất Sếp đã duyệt (không sửa ${SKILLS}/synced/ hay .trash/), và chạy git trong ${SKILLS} để commit + push (kho riêng của Sếp). Không đăng bài, không gửi tin nhắn, không xóa skill, không cài phần mềm.`,
+    task: `Áp dụng các "Đề xuất cập nhật skill" Sếp vừa duyệt (kết quả phòng Học kiến thức mới ở "Kết quả các phòng trước"; Sếp bỏ / sửa đề xuất nào trong ghi chú thì theo Sếp).
+- Skill tự quản trong ${SKILLS}/<tên>/ (kho git): sửa đúng đoạn đã duyệt, giữ văn phong và cấu trúc file, không sửa gì ngoài đề xuất. Kiểm tra SKILL.md vẫn có frontmatter hợp lệ. Xong: trong ${SKILLS} chạy git add các file đã sửa, git commit -m "Học kiến thức: <tóm tắt>" rồi git push. Push lỗi → ghi lại, không thử cách khác.
+- Skill plugin (thư mục ${SKILLS}/synced/… — đồng bộ từ claude.ai, sửa tại máy sẽ bị ghi đè): KHÔNG sửa. Ghi trong ket-qua.md mục "## Sếp cập nhật trên claude.ai": tên skill, file, đoạn thay nguyên văn, để Sếp dán vào.
+- Đề xuất cho lời dặn phòng / sổ tay agent: không sửa, chép vào mục "## Chờ Sếp" của ket-qua.md.
+- ket-qua.md: "## Đã áp dụng" (skill · file · thay đổi · commit), "## Sếp cập nhật trên claude.ai", "## Chờ Sếp", "## Giả định".`,
+  },
   "xu-huong": {
     timeoutMin: 60,
     chrome: true,
     rule4: RULE4_READONLY,
+    tools: G_READ,
     task: (ctx) => `Săn xu hướng của TUẦN NÀY (7 ngày gần nhất) trong cộng đồng tập luyện / giảm cân / ăn uống, chọn đúng 2 từ khóa / topic đang được quan tâm nhất, rồi lên 2–3 bài hoặc video cho MỖI topic để làm trong TUẦN KẾ TIẾP (Thứ 2 → Chủ nhật).
 - Nguồn quét: tư liệu loại "Nguồn quét" trong Thư viện, phần "Nguồn xu hướng" (hashtag Threads, nhóm Facebook). Sếp ghi thêm nguồn trong yêu cầu thì quét cả nguồn đó. Không có tư liệu nguồn và Sếp không ghi → can-sep.md.
 - Mỗi nguồn: đọc bài 7 ngày gần nhất, ghi chủ đề, câu hỏi lặp lại, lượt tương tác / bình luận thấy trên trang. Gom thành cụm topic. Topic "nóng" khi xuất hiện ở nhiều nguồn, nhiều bình luận / câu hỏi thật, hoặc tăng rõ so với tuần trước (xem kết quả Săn xu hướng các tuần trước trong du-lieu-van-phong.json).
@@ -150,37 +185,52 @@ ${planSpec(ctx)}`,
     timeoutMin: 120,
     chrome: true,
     rule4: RULE4_READONLY,
-    task: `Nghiên cứu tháng cho thương hiệu của việc này — nền cho kế hoạch tháng sau (thường chạy ngày 25). Ba phần:
+    tools: G_READ,
+    task: `Nghiên cứu tháng cho thương hiệu của việc này — nền cho kế hoạch tháng sau (thường chạy ngày 25). Hai phần (kênh học content do phòng Học kiến thức mới làm định kỳ; đọc các "Bài học nghề content" gần nhất trong Thư viện để dùng):
 A. Khách hàng — hội thoại trên các Page của thương hiệu trong tháng này:
 - Meta Business Suite → Hộp thư (Messenger, bình luận) của từng Page thuộc brand (Danh bạ Page trong Thư viện, sổ tay). Đọc hội thoại từ ngày 1 tháng này tới hôm nay.
-- KHÔNG mở hội thoại đang CHƯA ĐỌC (in đậm / chấm xanh) để nhân viên không bỏ sót khách; chỉ đọc hội thoại đã đọc / đã trả lời. Không trả lời, không gắn nhãn, không chuyển, không đánh dấu gì.
+- Đọc cả hội thoại chưa đọc (nhân viên đọc tin riêng trên Pancake nên không sợ bỏ sót). Không trả lời, không gắn nhãn, không chuyển, không đánh dấu gì.
 - Ưu tiên hội thoại dài, có hỏi giá / lịch / so sánh, khách chốt hoặc bỏ đi; ghi số hội thoại đã đọc theo Page.
 - Rút ra: chân dung từng nhóm khách (hoàn cảnh, mục tiêu, nỗi lo, lý do chọn / không chọn, câu khách hay nói — viết lại ngắn), câu hỏi lặp lại, rào cản làm mất lead. KHÔNG ghi tên, SĐT, ảnh, thông tin sức khỏe gắn với một người cụ thể. Tách: quan sát (có số lượng) → giả thuyết insight → điểm cần Sếp xác nhận; không tự nâng giả thuyết thành insight đã duyệt.
-- Không vào được hộp thư → ghi rõ, vẫn làm B và C.
+- Không vào được hộp thư → ghi rõ, vẫn làm B.
 B. Đối thủ, KOL, KOC: các kênh ở phần "Đối thủ / KOL / KOC" của tư liệu "Nguồn quét" và danh sách loại "Đối thủ" trong Thư viện. Mỗi kênh xem 30 ngày gần nhất: concept, format, hook, chuỗi nội dung, bài / video nổi bật (số thấy trên trang), CTA. Rút ra ý tưởng có thể chuyển thể cho brand mình (không sao chép; nêu USP thật dùng được).
-C. Kênh học nghề content / marketing: phần "Kênh học" của "Nguồn quét". Xem 30 ngày gần nhất, rút ra nguyên tắc về định hướng kênh, hook, cấu trúc, cách đo — cái gì áp dụng được cho văn phòng.
 - Đọc nghiên cứu, kế hoạch tháng trước trong Thư viện và du-lieu-van-phong.json (báo cáo tuần, xu hướng tuần) để nêu cái gì MỚI / thay đổi.
 - Không bịa số: chỉ ghi số thấy trên trang; không suy chi tiêu quảng cáo hay doanh thu của đối thủ.
-- ket-qua.md: "## Tóm tắt cho Sếp" (5–7 dòng), "## Khách hàng tháng này" (số hội thoại đã đọc theo Page; từng nhóm khách; câu hỏi & rào cản hay gặp; insight kèm trạng thái quan sát / giả thuyết / cần xác nhận), "## Đối thủ · KOL · KOC" (bảng: kênh · concept nổi bật · ví dụ link · ý chuyển thể cho mình), "## Bài học từ kênh content", "## Đề xuất cho kế hoạch tháng sau" (tuyến, topic, format, thông điệp nên thử / bỏ — gắn bằng chứng), "## Đề xuất cập nhật skill & sổ tay" (skill / mục nào, đổi gì, vì sao — CHỈ đề xuất, không tự sửa skill hay sổ tay), "## Giả định".`,
+- ket-qua.md: "## Tóm tắt cho Sếp" (5–7 dòng), "## Khách hàng tháng này" (số hội thoại đã đọc theo Page; từng nhóm khách; câu hỏi & rào cản hay gặp; insight kèm trạng thái quan sát / giả thuyết / cần xác nhận), "## Đối thủ · KOL · KOC" (bảng: kênh · concept nổi bật · ví dụ link · ý chuyển thể cho mình), "## Đề xuất cho kế hoạch tháng sau" (tuyến, topic, format, thông điệp nên thử / bỏ — gắn bằng chứng và bài học nghề content đã duyệt nếu dùng), "## Giả định".`,
   },
   "ke-hoach-thang": {
-    timeoutMin: 90,
+    timeoutMin: 120,
     chrome: true,
-    rule4: RULE4_READONLY,
-    task: `Lập kế hoạch tháng KẾ TIẾP cho thương hiệu của việc này (chạy ngày 25 → tháng sau; tháng 12 sang tháng 1 năm sau), theo quy trình ngày 25 trong sổ tay của brand.
-- Căn cứ: kết quả phòng Nghiên cứu tháng Sếp vừa duyệt ("Kết quả các phòng trước"); Thư viện (sự thật sản phẩm, USP, kế hoạch & nghiên cứu tháng trước, đối thủ); du-lieu-van-phong.json (việc và bài 35 ngày qua, báo cáo tuần, xu hướng tuần); nguồn trong sổ tay (plan tháng hiện tại, lead, performance) — Google Sheet đọc qua Chrome, CHỈ ĐỌC, không sửa, không tạo file trên Drive.
+    rule4: `4. Trên web chỉ ĐỌC (không thích, bình luận, nhắn tin, đăng, điền form). Google Drive / Sheets: chỉ được TẠO thư mục tháng (khi chưa có) và TẠO / SỬA đúng một file kế hoạch tháng của việc này (file bạn tạo, ID ghi trong tien-do.md). Không sửa, đổi tên, di chuyển, xóa hay chia sẻ bất kỳ file nào khác, kể cả kế hoạch các tháng trước. Không xóa hoặc sửa file máy tính ngoài thư mục làm việc; không cài phần mềm.`,
+    tools: G_WRITE,
+    task: (ctx) => `Lập kế hoạch tháng KẾ TIẾP cho thương hiệu của việc này (chạy ngày 25 → tháng sau; tháng 12 sang tháng 1 năm sau), theo quy trình ngày 25 trong sổ tay của brand, và ghi thành Google Sheet trong thư mục PLAN trên Drive.
+- Căn cứ: kết quả phòng Nghiên cứu tháng Sếp vừa duyệt ("Kết quả các phòng trước"); Thư viện (sự thật sản phẩm, USP, kế hoạch & nghiên cứu tháng trước, đối thủ, bài học nghề content); du-lieu-van-phong.json (việc và bài 35 ngày qua, báo cáo tuần, xu hướng tuần); nguồn trong sổ tay (plan tháng hiện tại, lead, performance) — đọc bằng công cụ Google Sheets / Drive; Business Suite đọc qua Chrome.
 - Đánh giá nội dung đã làm trước khi đề xuất mới (Giữ / Sửa / Test / Không ưu tiên / Chờ dữ liệu); số tới ngày chốt là lũy kế, không gọi là cả tháng.
 - Kế hoạch tháng là KHUNG: mỗi thứ 6 phòng Lập kế hoạch · tuần chọn việc của tuần sau từ khung này. Mỗi tuần chừa "Slot xu hướng" cho 4–6 bài. Buổi quay: 2 buổi / tuần (mặc định Thứ 3, Thứ 5), xếp theo cơ sở và nguồn lực trong sổ tay (vd. HFA khoảng 4 video QLCL + 2 VJ nữ / tháng). Bài web SEO theo sổ tay SEO: số bài theo brief hoặc đề xuất, RẢI ĐỀU các tuần, mỗi bài có keyword chính, pillar / cluster, intent, CTA, không trùng bài đã có trên web.
-- ket-qua.md theo 5 mục kế hoạch tháng của sổ tay: "## Tổng quan" (kỳ, ngày chốt dữ liệu, mục tiêu — mục tiêu đề xuất ghi chờ Sếp duyệt, bài học, cơ hội, nguồn lực), "## Khách hàng", "## Tuyến nội dung" (Mở phễu / Định hướng / Retargeting), "## Chuyển đổi" (ưu đãi chỉ ghi khi có nguồn còn hiệu lực, không thì NEEDS CONFIRMATION), "## Content Calendar" (bảng đủ mọi ngày của tháng: ID · ngày · thứ · nhánh · tệp · cơ sở · trang · định dạng · hook / chủ đề · brief ngắn · CTA · nguồn / asset · trạng thái), rồi "## Lịch quay" (bảng: ngày · cơ sở · video · nhân vật / người dẫn · cảnh chính), "## Lịch bài web" (bảng: tuần · ngày đăng · keyword chính · tiêu đề đề xuất · pillar / cluster · CTA), "## Cần Sếp chốt", "## Giả định".
-- Thêm file Excel "PLAN <BRAND> MM.YY.xlsx" cùng nội dung (skill xlsx nếu có) để Sếp đưa lên Drive nếu muốn; không làm được thì bỏ qua và ghi lại.
+
+## Google Sheet kế hoạch (bắt buộc)
+- Thư mục gốc PLAN trên Drive: ${ctx.planFolder ? `ID ${ctx.planFolder} (https://drive.google.com/drive/folders/${ctx.planFolder})` : `chưa cấu hình — tìm thư mục tên "PLAN" chứa các thư mục năm (2026…) và tháng (T11, T12…); không chắc thì can-sep.md hỏi Sếp`}.
+- Quy ước của Sếp: PLAN / <năm, vd. 2027> / T<tháng, vd. T1> / "PLAN <BRAND> MM.YY" (vd. PLAN HFA 01.27). Tìm thư mục năm và tháng đích trong PLAN; chưa có thì tạo (thư mục, đúng tên theo quy ước, đặt trong đúng thư mục cha).
+- Trước khi tạo: tìm "PLAN <BRAND> MM.YY" trong thư mục tháng đích.
+  · Có tien-do.md của việc này ghi ID file → đó là bản nháp của bạn: sửa trên file đó (Sếp yêu cầu sửa).
+  · Đã có file cùng tên mà không phải do việc này tạo → KHÔNG ghi đè: can-sep.md hỏi Sếp (a) sửa vào file đó, (b) tạo bản "PLAN <BRAND> MM.YY - nháp văn phòng".
+  · Chưa có → sao chép (copy_file) bản PLAN <BRAND> mới nhất Sếp đã chốt (tháng gần nhất trong PLAN) vào thư mục tháng đích, đặt tên mới, để giữ nguyên cấu trúc tab / cột / trình bày Sếp đã chỉnh. Không có bản cũ của brand thì tạo Google Sheet mới (create_file) với 5 tab dưới.
+  Ghi ngay ID + link file vào tien-do.md.
+- Ghi nội dung tháng mới vào đúng tab / cột live (đọc tên tab, hàng tiêu đề trước): Tổng quan · Khách hàng · Tuyến nội dung · Chuyển đổi · Content Calendar (tên tab theo bản Sếp đã chốt; không khôi phục tab / cột Sếp đã xóa). Xóa nội dung tháng cũ trong bản sao trước khi ghi; lịch quay và lịch bài web đặt trong Content Calendar (hoặc vùng riêng trong Tổng quan) theo cột hiện có. Trạng thái: "Bản nháp chờ Sếp duyệt".
+- Đọc lại từng tab sau khi ghi: đủ ngày của tháng, ngày–thứ đúng, không trùng ID, công thức không lỗi. Công cụ Google lỗi / không có quyền → ghi rõ ở đầu ket-qua.md, vẫn hoàn thành ket-qua.md; không bịa link.
+
+## ket-qua.md
+- Dòng đầu: "Link kế hoạch: <link Google Sheet đã kiểm tra>" (và link thư mục tháng).
+- Rồi bản tóm tắt để Sếp duyệt trên điện thoại: "## Tổng quan" (kỳ, ngày chốt dữ liệu, mục tiêu — mục tiêu đề xuất ghi chờ Sếp duyệt, bài học, cơ hội, nguồn lực), "## Khách hàng", "## Tuyến nội dung" (Mở phễu / Định hướng / Retargeting), "## Chuyển đổi" (ưu đãi chỉ ghi khi có nguồn còn hiệu lực, không thì NEEDS CONFIRMATION), "## Content Calendar" (bảng rút gọn: ngày · nhánh · trang · định dạng · chủ đề — đủ mọi ngày), "## Lịch quay", "## Lịch bài web", "## Thay đổi chính so với tháng trước", "## Cần Sếp chốt", "## Giả định".
 - KHÔNG tạo ke-hoach.json: Sếp duyệt thì kế hoạch được lưu vào Thư viện; việc cụ thể do kế hoạch tuần tạo.`,
   },
   "lap-ke-hoach": {
     timeoutMin: 60,
     chrome: true,
     rule4: RULE4_READONLY,
+    tools: G_READ,
     task: (ctx) => `Lập kế hoạch TUẦN cho buổi họp Marketing thứ 6: mặc định tuần kế tiếp (Thứ 2 → Chủ nhật); Sếp ghi khoảng khác hoặc số bài thì theo Sếp.
-- Căn cứ: báo cáo tuần (phòng Báo cáo ở "Kết quả các phòng trước" nếu chạy cùng việc, không thì trong du-lieu-van-phong.json); kế hoạch tháng đã duyệt (Thư viện loại "Kế hoạch tháng & lịch quay" — lấy các dòng calendar, buổi quay, bài web rơi vào tuần này); nghiên cứu tháng, xu hướng tuần; việc đã giao 35 ngày trong du-lieu-van-phong.json — KHÔNG lặp chủ đề đã làm / đang làm. Chưa có kế hoạch tháng thì lập theo USP, nhịp đăng trong Thư viện (hoặc 3–5 bài / tuần / brand) và ghi ở Giả định. Cần số liệu thì đọc Google Sheet / Business Suite qua Chrome, chỉ đọc.
+- Căn cứ: báo cáo tuần (phòng Báo cáo ở "Kết quả các phòng trước" nếu chạy cùng việc, không thì trong du-lieu-van-phong.json); kế hoạch tháng đã duyệt (Thư viện loại "Kế hoạch tháng & lịch quay" — lấy các dòng calendar, buổi quay, bài web rơi vào tuần này); nghiên cứu tháng, xu hướng tuần; việc đã giao 35 ngày trong du-lieu-van-phong.json — KHÔNG lặp chủ đề đã làm / đang làm. Chưa có kế hoạch tháng thì lập theo USP, nhịp đăng trong Thư viện (hoặc 3–5 bài / tuần / brand) và ghi ở Giả định. Kế hoạch tháng trên Drive (PLAN / <năm> / T<tháng> / "PLAN <BRAND> MM.YY") đọc bằng công cụ Google Sheets; số liệu Business Suite đọc qua Chrome; chỉ đọc.
 - Test nhanh: nêu 1–3 thử nghiệm trong tuần (hook, format, góc, giờ đăng) — giả thuyết, cách đo, ngưỡng giữ / bỏ — dựa trên kết quả tuần trước. Nội dung tốt thì làm tiếp biến thể; yếu thì sửa / thay.
 - Buổi quay: 2 buổi (mặc định Thứ 3 và Thứ 5 của tuần) — chọn cơ sở, xếp video vào buổi; kịch bản là việc riêng hoặc bước đầu của quy trình quay-dung-dang, hạn trước ngày quay ≥ 1 ngày. Brief video ghi "Source: buổi quay <thứ, ngày> tại <cơ sở>"; giờ đăng sau buổi quay ít nhất 2 ngày.
 - Bài web SEO: các bài web của tuần theo kế hoạch tháng (quy trình bai-web), rải trong tuần, không 2 bài web cùng ngày.
@@ -192,11 +242,12 @@ ${planSpec(ctx)}`,
     timeoutMin: 45,
     chrome: true,
     rule4: RULE4_READONLY,
+    tools: G_READ,
     task: `Lập báo cáo hoạt động và hiệu quả cho Sếp — mặc định là báo cáo tuần cho buổi họp Marketing thứ 6 (thay cho báo cáo thứ Hai trong sổ tay).
 - Khoảng thời gian: theo yêu cầu của Sếp; không ghi thì 7 ngày gần nhất tính tới hôm nay. Brand: theo việc này; Sếp ghi "tất cả" thì gộp mọi brand.
 - Dữ liệu văn phòng: du-lieu-van-phong.json trong thư mục làm việc (việc đã giao, trạng thái, thời gian và chi phí từng phòng, bài đã lên lịch / đăng và link, việc lỗi, việc định kỳ).
 - Hiệu quả bài đăng: với các bài đã đăng trong khoảng (link ở kết quả phòng "Đăng bài · lên lịch" / "Phiếu base"), mở Meta Business Suite (Thông tin chi tiết / Nội dung) hoặc chính bài viết trên Chrome để đọc lượt tiếp cận, tương tác, lượt xem video, tin nhắn nếu hiển thị. Chỉ đọc. Không vào được thì ghi rõ và vẫn làm phần còn lại.${CHROME_RULES}
-- Có sổ tay của brand: đọc thêm nguồn lead / performance trong sổ tay (Google Sheet qua Chrome, chỉ đọc) và tính chỉ số đúng quy ước sổ tay (CPM = tổng chi tiêu / tổng hiển thị × 1.000; CPL theo lead không trùng; không cộng reach từng bài thành reach duy nhất; thiếu dữ liệu ghi "chưa có", mẫu số 0 ghi "không xác định"). Giữ nguyên nhận xét Win / Tắt của ad thủ, đánh giá của mình ghi riêng.
+- Có sổ tay của brand: đọc thêm nguồn lead / performance trong sổ tay (công cụ Google Sheets, chỉ đọc) và tính chỉ số đúng quy ước sổ tay (CPM = tổng chi tiêu / tổng hiển thị × 1.000; CPL theo lead không trùng; không cộng reach từng bài thành reach duy nhất; thiếu dữ liệu ghi "chưa có", mẫu số 0 ghi "không xác định"). Giữ nguyên nhận xét Win / Tắt của ad thủ, đánh giá của mình ghi riêng.
 - Không bịa số: số nào không đọc được ghi "chưa có".
 - ket-qua.md (ngắn, đọc trên điện thoại): "## Tóm tắt" (3–5 dòng), "## Việc đã làm" (số việc theo phòng / brand, xong, đang chờ Sếp, lỗi), "## Bài đã đăng & hiệu quả" (bảng: ngày · trang · bài · tiếp cận · tương tác · ghi chú), "## Chi phí & thời gian" (tổng phút chạy, chi phí USD nếu có), "## Nội dung tốt / yếu / chưa đủ dữ liệu" (kèm lý do có bằng chứng hoặc giả thuyết), "## Vướng & đề xuất" (việc tồn lâu, lỗi lặp lại, 3 ưu tiên tuần tới cho buổi họp thứ 6), "## Giả định".`,
   },
@@ -258,7 +309,7 @@ Sổ tay viết cho agent chạy riêng; trong văn phòng, đọc các mục li
 function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, library, meta = {}, agentDocs = [] }) {
   const def = ROOM_TASK[room];
   const flows = (meta.pipelines || []).filter((p) => p.ke_hoach !== false && p.buoc.every((r) => rooms[r] && rooms[r].enabled));
-  const taskText = typeof def.task === "function" ? def.task({ brands, rooms, flows, pages: meta.pages || [] }) : def.task;
+  const taskText = typeof def.task === "function" ? def.task({ brands, rooms, flows, pages: meta.pages || [], planFolder: meta.planFolder || "" }) : def.task;
   const prev = Object.entries(task.outputs || {})
     .filter(([r, o]) => r !== room && o && o.text)
     .map(([r, o]) => {

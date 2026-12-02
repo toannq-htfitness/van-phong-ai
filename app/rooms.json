@@ -4,7 +4,14 @@
     {
       "ma": "hoc-kien-thuc",
       "ten": "Học kiến thức mới",
-      "bat": false
+      "bat": true,
+      "nha": "Học kiến thức mới"
+    },
+    {
+      "ma": "cap-nhat-skill",
+      "ten": "Học kiến thức · cập nhật skill",
+      "bat": true,
+      "nha": "Học kiến thức mới"
     },
     {
       "ma": "xu-huong",
@@ -292,6 +299,17 @@
       "ke_hoach": false
     },
     {
+      "ma": "hoc-kien-thuc",
+      "ten": "Học kiến thức mới → tối ưu skill",
+      "buoc": [
+        "hoc-kien-thuc",
+        "nha-sep",
+        "luu-thu-vien",
+        "cap-nhat-skill"
+      ],
+      "ke_hoach": false
+    },
+    {
       "ma": "xu-huong",
       "ten": "Săn xu hướng tuần (2 topic → bài tuần sau)",
       "buoc": [
@@ -462,6 +480,10 @@
     {
       "ma": "ke-hoach",
       "ten": "Kế hoạch tháng & lịch quay"
+    },
+    {
+      "ma": "kien-thuc",
+      "ten": "Bài học nghề content"
     },
     {
       "ma": "ghi-chu",
