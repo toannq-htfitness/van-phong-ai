@@ -26,9 +26,9 @@ flowchart TD
   subgraph SX[Sản xuất]
     VC[Viết content] --> DA[Design ảnh]
     VW[Viết bài web SEO]
-    KB[Kịch bản] --> DQ{Sếp duyệt} --> FT[/Quay T3 · T5 → Sếp gửi link footage/] --> EV[Edit video]
+    KB[Kịch bản] --> DQ{Sếp duyệt} --> FT[/Quay T3 · T5 → Sếp gửi link footage/] --> EV[Edit video + caption theo skill content]
   end
-  SX --> DS{Sếp duyệt bản làm}
+  SX --> DS{Sếp duyệt bản làm · video duyệt kèm caption}
   DS --> PH[Đăng bài · lập phiếu] --> DP{Sếp duyệt phiếu} --> LL[Đăng bài · lên lịch] --> PB[Phiếu Base]
   PB --> DG[Tony đánh giá · 10:00 mỗi ngày]
   DG -->|WIN| BT[Nút Làm biến thể → việc mới]
@@ -48,7 +48,7 @@ flowchart TD
 | Sản xuất | `bai-viet`, `bai-viet-anh`, `anh` | Viết content / Design ảnh → Sếp |
 | | `bai-web-nhap` | Viết web → Sếp |
 | | `kich-ban` | Kịch bản → Sếp |
-| | `video` | Edit video → Sếp |
+| | `video` | Edit video (dựng + caption theo skill content của brand) → Sếp duyệt cả hai |
 | Sản xuất + đăng | `bai-viet-anh-dang`, `bai-web`, `video-dang`, `dang-co-san` | … → Đăng bài (phiếu) → Sếp → Lên lịch → Phiếu Base |
 | | `quay-dung-dang` | Kịch bản → Sếp duyệt → **Sếp gửi footage sau buổi quay** → Edit video → Sếp → Đăng bài → Sếp → Lên lịch → Phiếu Base |
 | Base | `phieu-base-anh`, `phieu-base-video`, `phieu-base-tao` | Đọc order → … → Phiếu Base |
@@ -70,4 +70,5 @@ flowchart TD
 - **Thư viện** là trí nhớ chung: nghiên cứu, kế hoạch tháng, bài học nghề content, đối thủ — mọi phòng đọc trước khi làm.
 - **Kế hoạch tháng** là khung; **kế hoạch tuần** chọn việc từ khung, chừa 4–6 slot cho **xu hướng** Chủ nhật.
 - **Tony đánh giá** → WIN có nút làm biến thể; bài học WIN / FLOP vào báo cáo + kế hoạch tuần, và nghiên cứu tháng sau.
+- **Video** luôn gửi duyệt kèm caption (skill content đúng brand / nhánh theo sổ tay); phòng Đăng bài dùng nguyên văn caption đã duyệt.
 - **Học kiến thức** → sửa skill → mọi phòng làm tốt hơn từ lượt sau.

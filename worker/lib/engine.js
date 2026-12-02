@@ -388,7 +388,8 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       const nx = t.pipeline[t.step + 1];
       const warn = nx === "dang-bai-lich" ? "\n⚠️ Đây là PHIẾU ĐĂNG: bấm Duyệt nghĩa là cho phòng Đăng bài tự đăng / hẹn giờ đúng như phiếu."
         : nx === "tach-viec" ? "\n⚠️ Đây là KẾ HOẠCH: bấm Duyệt nghĩa là văn phòng tự tạo các việc trong kế hoạch và giao cho các phòng."
-        : nx === "luu-thu-vien" ? `\nDuyệt xong, bản này được lưu vào Thư viện (loại ${saveLabel(prev)}) để các phòng tham khảo.` : "";
+        : nx === "luu-thu-vien" ? `\nDuyệt xong, bản này được lưu vào Thư viện (loại ${saveLabel(prev)}) để các phòng tham khảo.`
+        : prev === "edit-video" ? "\n🎬 Duyệt = duyệt cả video và caption bên dưới (phòng Đăng bài dùng nguyên văn caption này)." : "";
       await tg.send(`Cần duyệt ${label(t)}\nPhòng ${esc(roomName(prev))} đã làm xong:${warn}\n\n${esc(body)}${o.text && o.text.length > 2800 ? "\n…" : ""}`,
         [[{ text: nx === "dang-bai-lich" ? "Duyệt & cho đăng" : nx === "tach-viec" ? "Duyệt & tạo việc" : "Duyệt", callback_data: `ok:${t.id}` }, { text: "Yêu cầu sửa", callback_data: `sua:${t.id}` }], ...appBtn()], opts);
     } else if (k === "hoi") {

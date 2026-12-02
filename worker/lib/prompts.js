@@ -26,6 +26,13 @@ const NHIP = `Nhịp làm việc Sếp chốt từ 12/2026:
   · 2 buổi quay / tuần tại cơ sở, mặc định Thứ 3 và Thứ 5.
   · Bài web SEO rải đều trong tháng, không đăng dồn.`;
 
+// Bảng chọn skill viết content theo thương hiệu — dùng cho bài viết và caption video.
+const CONTENT_SKILLS = `- Dùng skill viết content đúng thương hiệu nếu có trong danh sách skill của bạn:
+  HFP: hpf-branding-content-skill (thương hiệu, tin tức), hpf-viral-knowledge-content (kiến thức), hpf-conversion-ads-5-usp (quảng cáo).
+  HFA: hfa-conversion-ads. TLG: tlg-branding-content, tlg-conversion-content. STEPUP: stepup-content.
+  Không có skill phù hợp thì tự viết theo hồ sơ thương hiệu.
+  Có sổ tay của brand: chọn skill theo bảng "chọn skill viết" trong sổ tay đúng nhánh (Mở phễu / Định hướng / Retargeting), footer chép nguyên văn theo sổ tay. Tên skill cũ haf-hef-* trong sổ tay = hfa-* hiện tại.`;
+
 // Phần ke-hoach.json: Sếp duyệt thì phòng "tạo việc" tạo đúng các việc trong file.
 const planSpec = (ctx) => `- BẮT BUỘC tạo thêm ke-hoach.json (UTF-8) — Sếp duyệt kế hoạch thì văn phòng tạo đúng các việc trong file này, nên file phải khớp bảng "## Lịch". Dạng: { "viec": [ { ... }, ... ] }, mỗi việc:
   "title": tên việc ngắn (≤ 120 ký tự), "brand": mã brand (${Object.keys(ctx.brands).join(", ")}),
@@ -54,11 +61,7 @@ const ROOM_TASK = {
   "viet-content": {
     timeoutMin: 20,
     task: `Viết bài đúng yêu cầu của Sếp, sẵn sàng để đăng.
-- Dùng skill viết content đúng thương hiệu nếu có trong danh sách skill của bạn:
-  HFP: hpf-branding-content-skill (thương hiệu, tin tức), hpf-viral-knowledge-content (kiến thức), hpf-conversion-ads-5-usp (quảng cáo).
-  HFA: hfa-conversion-ads. TLG: tlg-branding-content, tlg-conversion-content. STEPUP: stepup-content.
-  Không có skill phù hợp thì tự viết theo hồ sơ thương hiệu.
-  Có sổ tay của brand: chọn skill theo bảng "chọn skill viết" trong sổ tay đúng nhánh (Mở phễu / Định hướng / Retargeting), footer chép nguyên văn theo sổ tay. Tên skill cũ haf-hef-* trong sổ tay = hfa-* hiện tại.
+${CONTENT_SKILLS}
 - Hồ sơ thương hiệu: ${SKILLS}/brand-context/ht-brand-context.md (HT Fitness) và ${SKILLS}/brand-context/stepup-brand-context.md (Step Up).
 - ket-qua.md gồm các mục: "## Tiêu đề / hook", "## Bài viết" (bản hoàn chỉnh), "## Hashtag", "## Gợi ý hình ảnh" (chữ trên ảnh, bố cục — cho phòng Design ảnh), "## Giả định".`,
   },
@@ -103,7 +106,10 @@ const ROOM_TASK = {
 - Thành phẩm (.mp4, .srt, ảnh bìa _cover.jpg) render thẳng vào thư mục làm việc, đặt tên theo chuẩn của skill (<BRAND>_<ChuDe>_<YYYYMMDD>), không dấu; file tạm để trong thư mục con _tam/.
   Worker sẽ tự chép thành phẩm và ket-qua.md (thành PHIEU-DUYET.md) vào thư mục "Video xuất ra/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/" đúng chuẩn của Sếp, và tự xóa bản preview khi Sếp duyệt. Bạn không tự chép.
 - Mỗi video thêm một bản xem trước nhẹ <tên>_preview.mp4 (720p, dưới 45 MB) để Sếp duyệt trên điện thoại.
-- ket-qua.md: từng video (tên file, thời lượng, skill đã dùng, hook, cấu trúc cảnh), ghi chú, "## Giả định".`,
+- CAPTION đi kèm (bắt buộc, Sếp duyệt video và caption cùng lúc): viết sau khi dựng xong, bám đúng lời thoại / nội dung video thật (đọc .srt), hook caption khớp hook video.
+${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
+  Có kịch bản đã duyệt (phòng Kịch bản quay) thì dùng "Caption gợi ý" trong đó làm gốc, sửa cho khớp video thật. Mỗi video một caption; không bịa giá, ưu đãi, claim.
+- ket-qua.md theo thứ tự (Sếp đọc trên điện thoại, phần đầu được gửi Telegram): "## Tóm tắt" (mỗi video 1 dòng: tên file · thời lượng · skill dựng · skill caption), "## Caption" (từng video: dòng đầu / hook, caption đầy đủ, hashtag, CTA + footer theo Thư viện / sổ tay), "## Chi tiết dựng" (hook, cấu trúc cảnh, ghi chú), "## Giả định".`,
   },
   "dang-bai": {
     timeoutMin: 25,
@@ -111,6 +117,7 @@ const ROOM_TASK = {
     task: `Lập PHIẾU ĐĂNG theo skill post-scheduler, chỉ làm Bước 1–4 (xác định lô, chuẩn bị nội dung, soạn bản từng nền tảng, lập phiếu). KHÔNG mở trình duyệt để đăng ở bước này.
 - Nội dung đăng lấy từ "Kết quả các phòng trước" (bài đã duyệt, ảnh, video — đường dẫn file ở dòng "File:"), hoặc từ yêu cầu của Sếp.
 - Caption phải đúng giọng skill content của đúng thương hiệu / trang. Footer, hotline lấy từ Thư viện.
+  Video đã có "## Caption" Sếp duyệt cùng video (kết quả phòng Edit video) → dùng NGUYÊN VĂN caption đó, chỉ chỉnh định dạng / độ dài / hashtag theo từng nền tảng; không viết lại nội dung.
 - Trang đích và giờ đăng: làm ĐÚNG mục "Lịch đăng Sếp chọn" ở đầu việc.
   Sếp không chọn trang → chọn theo tư liệu Ghim "Danh bạ Page đăng bài" trong Thư viện (trùng skill post-scheduler, references/accounts.md). Không bao giờ chọn Page trong danh sách "KHÔNG dùng nữa".
   Sếp không chọn giờ → đề xuất mốc SAU ÍT NHẤT 24 GIỜ kể từ lúc giao việc, rơi vào khung giờ gợi ý của skill (references/timing.md), không quá 29 ngày (giới hạn hẹn giờ của Facebook). Ghi lý do ở "## Giả định".
