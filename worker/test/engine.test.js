@@ -51,7 +51,7 @@ function fakeRunner(script) {
     if (act === "loi") return { ok: false, error: "Claude báo lỗi: thử", secs: 1 };
     if (act === "rong") return { ok: true, summary: "quên ghi file", secs: 1 };
     fs.writeFileSync(path.join(cwd, "ket-qua.md"), `# Kết quả ${room}\nNội dung ${room}`);
-    if (room === "lap-ke-hoach" && global.__plan) fs.writeFileSync(path.join(cwd, "ke-hoach.json"), JSON.stringify(global.__plan));
+    if (["lap-ke-hoach", "xu-huong"].includes(room) && global.__plan) fs.writeFileSync(path.join(cwd, "ke-hoach.json"), JSON.stringify(global.__plan));
     if (room === "design-anh") { fs.writeFileSync(path.join(cwd, "anh-1.png"), Buffer.from([137, 80, 78, 71])); fs.writeFileSync(path.join(cwd, "preview_anh-1.jpg"), "x"); }
     if (room === "edit-video") { fs.writeFileSync(path.join(cwd, "clip.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_preview.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_cover.jpg"), "x"); }
     return { ok: true, summary: `${room} xong`, secs: 2, costUsd: 0.1 };
@@ -60,7 +60,7 @@ function fakeRunner(script) {
 
 async function run() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-test-"));
-  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"), appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0] };
+  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"), agentDocsRoot: path.join(tmp, "so-tay"), appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0] };
   const meta = loadRooms();
   const store = fakeStore(), tg = fakeTg();
   const script = ["ok", "hoi", "ok", "ok"];
@@ -324,7 +324,64 @@ async function run() {
   assert.equal(rv.title, "Bài kiến thức HFP · 07/12"); assert.match(rv.brief, /Việc định kỳ \(Hằng tuần T2 lúc 08:00\)/);
   assert.equal(store.recurringRows.get(1).lan_toi, new Date(mon + 7 * 864e5).toISOString());
 
-  console.log("✓ Tất cả 20 kịch bản chạy đúng");
+  // 21. Săn xu hướng: Chrome chỉ đọc, dùng Nguồn quét; Sếp duyệt → tạo việc tuần sau từ ke-hoach.json của phòng xu hướng
+  const in4d = new Date(Date.now() + 4 * 864e5).toISOString();
+  global.__plan = { viec: [
+    { title: "Topic 1 · bài HFA", brand: "HFA", quy_trinh: "bai-viet-anh-dang", trang: ["FB · HT Fitness Active"], gio_dang: in4d },
+    { title: "Topic 1 · video quay T3", brand: "HFA", quy_trinh: "quay-dung-dang", brief: "Source: buổi quay Thứ 3" },
+    { title: "Topic 2 · bài web", brand: "HFP", quy_trinh: "bai-web", trang: ["Web · private.htfitness.vn"], gio_dang: in4d },
+  ] };
+  const exR = [];
+  const engX = createEngine({ store, tg, runner: (o) => { exR.push(o); return fakeRunner(["ok"])(o); }, cfg, meta, log: () => {} });
+  const xh = store.insert({ title: "Xu hướng tuần", brand: "HFP", urgency: 1, pipeline: ["xu-huong", "nha-sep", "tach-viec"] });
+  await engX.tick(); await engX.idle();
+  assert.ok(exR[0].chrome, "xu hướng dùng Chrome");
+  assert.ok(exR[0].prompt.includes("Nguồn quét") && exR[0].prompt.includes("chỉ ĐỌC") && exR[0].prompt.includes("quay-dung-dang"), "lời dặn xu hướng");
+  await engX.boss.approve(xh.id); await engX.tick(); await engX.idle();
+  const xDone = store.rows.get(xh.id);
+  assert.equal(xDone.status, "xong");
+  const xk = xDone.outputs["tach-viec"].created.map((id) => store.rows.get(id));
+  assert.equal(xk.length, 3); assert.equal(xk[1].pipeline[0], "kich-ban"); assert.equal(xk[2].pipeline[0], "viet-web");
+  assert.deepEqual(xk[2].lich_dang, { trang: ["Web · private.htfitness.vn"], gio: in4d }, "bài web HFP đăng web có lịch");
+  delete global.__plan;
+
+  // 22. Kế hoạch tháng: nghiên cứu → duyệt → lưu Thư viện → kế hoạch tháng → duyệt → lưu Thư viện (2 tư liệu, đúng loại)
+  const engM = createEngine({ store, tg, runner: fakeRunner(["ok", "ok"]), cfg, meta, log: () => {} });
+  const flowM = meta.pipelines.find((f) => f.ma === "ke-hoach-thang").buoc;
+  const km = store.insert({ title: "Tháng 1/2027", brand: "HFA", urgency: 1, pipeline: flowM });
+  const d0 = store.docs.length;
+  await engM.tick(); await engM.idle();
+  await engM.remind();
+  assert.ok(tg.sent.some((m) => m.text && m.text.includes("Nghiên cứu khách hàng")), "Telegram báo sẽ lưu đúng loại");
+  await engM.boss.approve(km.id); await engM.tick(); await engM.idle(); // lưu nghiên cứu
+  await engM.tick(); await engM.idle(); // kế hoạch tháng
+  const kmDir = path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${km.id}`)));
+  const pkm = fs.readFileSync(path.join(kmDir, "ke-hoach-thang", "_prompt.txt"), "utf8");
+  assert.ok(pkm.includes("Nội dung nghien-cuu-thang") && pkm.includes("Thứ 3") && pkm.includes("RẢI ĐỀU"), "kế hoạch tháng có nghiên cứu, buổi quay, bài web rải");
+  assert.ok(fs.existsSync(path.join(kmDir, "ke-hoach-thang", "du-lieu-van-phong.json")));
+  await engM.boss.approve(km.id); await engM.tick(); await engM.idle();
+  assert.equal(store.rows.get(km.id).status, "xong");
+  assert.deepEqual(store.docs.slice(d0).map((d) => d.loai), ["nghien-cuu", "ke-hoach"]);
+  assert.match(store.docs[d0 + 1].content, /ke-hoach-thang/);
+
+  // 23. Sổ tay agent: phòng nhận sổ tay đúng brand (+ sổ tay SEO cho bài web); họp thứ 6: kế hoạch tuần thấy báo cáo
+  fs.mkdirSync(cfg.agentDocsRoot, { recursive: true });
+  fs.writeFileSync(path.join(cfg.agentDocsRoot, meta.soTay.HFA), "# HFA"); fs.writeFileSync(path.join(cfg.agentDocsRoot, meta.soTay.WEB), "# WEB");
+  const sx = [];
+  const engS = createEngine({ store, tg, runner: (o) => { sx.push(o); return fakeRunner(["ok", "ok", "ok"])(o); }, cfg, meta, log: () => {} });
+  store.insert({ title: "Bài web HFA", brand: "HFA", urgency: 1, pipeline: ["viet-web", "nha-sep"] });
+  await engS.tick(); await engS.idle();
+  assert.ok(sx[0].prompt.includes(meta.soTay.HFA) && sx[0].prompt.includes(meta.soTay.WEB) && sx[0].prompt.includes("Thứ 3 và Thứ 5"), "bài web: sổ tay HFA + SEO + nhịp mới");
+  assert.ok(sx[0].extraDirs.includes(cfg.agentDocsRoot), "phòng đọc được thư mục sổ tay");
+  store.insert({ title: "Bài TLG", brand: "TLG", urgency: 1, pipeline: ["viet-content", "nha-sep"] });
+  await engS.tick(); await engS.idle();
+  assert.ok(!sx[1].prompt.includes("Sổ tay vận hành"), "brand chưa có file sổ tay → không có mục sổ tay");
+  const ht = store.insert({ title: "Họp thứ 6", brand: "HFA", urgency: 1, pipeline: meta.pipelines.find((f) => f.ma === "hop-tuan").buoc });
+  await engS.tick(); await engS.idle(); await engS.tick(); await engS.idle();
+  assert.ok(sx[3].prompt.includes("Nội dung bao-cao") && sx[3].prompt.includes("họp thứ 6"), "kế hoạch tuần nhận báo cáo cùng việc");
+  assert.equal(store.rows.get(ht.id).room, "nha-sep");
+
+  console.log("✓ Tất cả 23 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

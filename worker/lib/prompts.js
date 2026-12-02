@@ -18,6 +18,27 @@ const RULE4_BASE = `4. Trên Base (qua Chrome) bạn chỉ được: tạo MỘT
 // Phòng chỉ đọc web (Chrome) — không tương tác gì.
 const RULE4_READONLY = `4. Trên web chỉ ĐỌC: không thích, bình luận, theo dõi, nhắn tin, đăng hay chia sẻ gì; không điền form; không bấm quảng cáo. Không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
 
+// Lịch các buổi quay và nhịp mới Sếp chốt (12/2026) — dùng chung cho các phòng lập kế hoạch.
+const NHIP = `Nhịp làm việc Sếp chốt từ 12/2026:
+  · Ngày 25: nghiên cứu khách hàng + kế hoạch tháng sau (khung tháng).
+  · Thứ 6: họp Marketing — báo cáo tuần + kế hoạch tuần kế tiếp (chọn việc của tuần từ khung tháng, test nhanh).
+  · Chủ nhật: săn 2 topic xu hướng → tuần kế tiếp 2–3 bài / video mỗi topic (4–6 việc, do phòng Săn xu hướng giao).
+  · 2 buổi quay / tuần tại cơ sở, mặc định Thứ 3 và Thứ 5.
+  · Bài web SEO rải đều trong tháng, không đăng dồn.`;
+
+// Phần ke-hoach.json: Sếp duyệt thì phòng "tạo việc" tạo đúng các việc trong file.
+const planSpec = (ctx) => `- BẮT BUỘC tạo thêm ke-hoach.json (UTF-8) — Sếp duyệt kế hoạch thì văn phòng tạo đúng các việc trong file này, nên file phải khớp bảng "## Lịch". Dạng: { "viec": [ { ... }, ... ] }, mỗi việc:
+  "title": tên việc ngắn (≤ 120 ký tự), "brand": mã brand (${Object.keys(ctx.brands).join(", ")}),
+  "quy_trinh": một mã trong danh sách dưới, "brief": yêu cầu chi tiết cho phòng (mục tiêu, nhánh phễu, góc, USP, ý chính, CTA, kích thước ảnh / độ dài video, nguồn footage hoặc buổi quay, keyword nếu là bài web),
+  "urgency": 3 (thường) hoặc 4 (thấp — mặc định), "han": hạn hoàn thành ISO 8601 có múi giờ +07:00 (nên trước giờ đăng ≥ 1 ngày; kịch bản quay: trước ngày quay ≥ 1 ngày),
+  với quy trình có đăng bài thêm "trang": [tên trang đúng y như danh sách dưới], "gio_dang": ISO 8601 +07:00 (sau bây giờ ít nhất 24 giờ, không quá 29 ngày).
+  Quy trình dùng được:
+${ctx.flows.map((f) => `    ${f.ma} — ${f.ten}: ${f.buoc.map((r) => (ctx.rooms[r] ? ctx.rooms[r].name : r)).join(" › ")}`).join("\n")}
+  Trang đăng:
+${ctx.pages.map((p) => `    "${p.ten}" (brand: ${p.brand.join(", ")}${p.ghi_chu ? "; " + Object.entries(p.ghi_chu).map(([b, g]) => `${b}: ${g}`).join("; ") : ""})`).join("\n")}
+  Video cần footage chưa có → vẫn đưa vào kế hoạch, brief ghi buổi quay hoặc "Cần Sếp gửi link footage", phòng video sẽ tự hỏi Sếp.
+- Tối đa 40 việc một kế hoạch.`;
+
 const ROOM_TASK = {
   "viet-content": {
     timeoutMin: 20,
@@ -26,6 +47,7 @@ const ROOM_TASK = {
   HFP: hpf-branding-content-skill (thương hiệu, tin tức), hpf-viral-knowledge-content (kiến thức), hpf-conversion-ads-5-usp (quảng cáo).
   HFA: hfa-conversion-ads. TLG: tlg-branding-content, tlg-conversion-content. STEPUP: stepup-content.
   Không có skill phù hợp thì tự viết theo hồ sơ thương hiệu.
+  Có sổ tay của brand: chọn skill theo bảng "chọn skill viết" trong sổ tay đúng nhánh (Mở phễu / Định hướng / Retargeting), footer chép nguyên văn theo sổ tay. Tên skill cũ haf-hef-* trong sổ tay = hfa-* hiện tại.
 - Hồ sơ thương hiệu: ${SKILLS}/brand-context/ht-brand-context.md (HT Fitness) và ${SKILLS}/brand-context/stepup-brand-context.md (Step Up).
 - ket-qua.md gồm các mục: "## Tiêu đề / hook", "## Bài viết" (bản hoàn chỉnh), "## Hashtag", "## Gợi ý hình ảnh" (chữ trên ảnh, bố cục — cho phòng Design ảnh), "## Giả định".`,
   },
@@ -38,6 +60,25 @@ const ROOM_TASK = {
 - KHÔNG tự chép sang "Ảnh final": worker sẽ chép thành phẩm vào Ảnh final/<YYMMDD>-<BRAND>-<chủ-đề>/ khi phòng làm xong.
 - ket-qua.md liệt kê từng file ảnh: tên file, kích thước, chữ trên ảnh, ghi chú; cuối cùng là "## Giả định".`,
   },
+  "viet-web": {
+    timeoutMin: 60,
+    dirs: ["G:/Drive của tôi"],
+    task: `Viết MỘT bài web SEO hoàn chỉnh cho private.htfitness.vn theo sổ tay SEO website (mục 9–13, 15, 15b) bằng skill hpf-longform-seo-writer; chạy thêm checklist dễ trích dẫn của hfp-ai-seo nếu có skill.
+- Từ khóa chính, pillar / cluster, intent, CTA: theo yêu cầu (thường từ kế hoạch tháng / tuần). Thiếu thì tự đề xuất, ghi ở Giả định. Kiểm tra site (WebSearch "site:private.htfitness.vn <từ khóa>") để không trùng: bài cũ cùng intent → không viết bài mới, ghi can-sep.md đề xuất sửa bài cũ (kèm link).
+- Bài hoàn chỉnh, không placeholder / ghi chú nội bộ (sổ tay mục 12); sau dấu ":" viết hoa; video phù hợp nhất từ youtube.com/@HTFitness; link nội bộ chỉ tới URL có thật; luận điểm sức khỏe có nguồn gốc thật; không giá / ưu đãi chưa xác minh.
+- Ảnh: ưu tiên ảnh thật trong kho Drive (G:/Drive của tôi/[HT Fitness] Marketing) đúng cơ sở / dịch vụ; cắt 4:3 1200×900, nén ~150 KB, tên file có nghĩa không dấu, lưu thẳng trong thư mục làm việc. Không có ảnh hợp thì ghi cần ảnh gì; không tạo người bằng AI.
+- KHÔNG đăng lên WordPress ở phòng này (phòng Đăng bài làm sau khi Sếp duyệt).
+- ket-qua.md: "## SEO" (từ khóa chính + phụ ≤ 5, SEO title ~60 ký tự, meta 150–160 ký tự, slug, danh mục mẹ + con, tag, pillar / cluster, link nội bộ, schema), "## Bài viết" (bản hoàn chỉnh: tiêu đề, sapo ≤ 160 ký tự, blockquote định nghĩa, H2/H3, bảng, FAQ 4 câu, CTA), "## Ảnh" (file · alt chứa từ khóa chính · tiêu đề · chú thích · mô tả · vị trí chèn), "## Video HT Fitness" (link + câu chứa link), "## Checklist 15b" (từng mục đạt / chưa), "## Giả định".`,
+  },
+  "kich-ban": {
+    timeoutMin: 40,
+    task: `Viết kịch bản / brief quay video theo yêu cầu, để quay ở buổi quay tại cơ sở (mặc định Thứ 3 / Thứ 5; ngày và cơ sở theo yêu cầu).
+- Chọn skill theo sổ tay của brand: HFP → hpf-video-brief; HFA → chuẩn brief video 10 hàng của sổ tay (tuyến Topic dịch vụ dùng hfa-service-topic-video-brief); TLG → tlg-branding-content (Reel từ source VĐV chỉ viết sau khi có clip). Hook T = D + I + C + K.
+- Đủ để quay ngay: ngày quay, cơ sở, nhân vật / người dẫn đúng nguồn lực trong sổ tay (không thêm người; không diễn tình huống nếu sổ tay cấm), toàn bộ lời thoại theo đoạn (đọc thử cho khớp thời lượng), shot list (cảnh · góc máy · thời lượng · ghi chú), chữ trên màn hình, CTA, ý thumbnail.
+- HFA: thêm bảng 10 hàng (TÊN VIDEO + NGÀY, THÔNG ĐIỆP, QUY CÁCH, THỜI GIAN, SOURCE TRÊN, SOURCE DƯỚI, TEXT, ÂM THANH, POPUP, LOGO; cột đầu là nhãn, các cột sau là từng đoạn) trong ket-qua.md, và file Excel <ID>_brief.xlsx nếu tạo được.
+- Không bịa claim, giá, ưu đãi; thiếu nguồn ghi "Chưa có nguồn — cần quay / nhận source".
+- ket-qua.md: "## Tóm tắt" (ID, brand, cơ sở, ngày quay, thời lượng, người dẫn), "## Kịch bản", "## Shot list", "## Chuẩn bị" (đạo cụ, trang phục, khung giờ ít người…), "## Caption gợi ý", "## Giả định".`,
+  },
   "edit-video": {
     timeoutMin: 180,
     dirs: ["G:/Drive của tôi", path.join(os.homedir(), "Videos")],
@@ -46,6 +87,7 @@ const ROOM_TASK = {
   long-to-shorts (cắt video dài thành nhiều clip ngắn), hybrid-explainer (video giải thích / quảng cáo có voice off, ghép footage có sẵn).
   Sếp không chỉ định thì chọn theo footage và ghi lý do ở "## Giả định".
 - Source: link Google Drive hoặc thư mục trong yêu cầu. Link Drive thì tìm file/thư mục cùng tên trong ổ đã đồng bộ G:/Drive của tôi/ (kho Marketing: G:/Drive của tôi/[HT Fitness] Marketing). Không tìm thấy source → ghi can-sep.md, không tải footage từ nơi khác.
+- Video từ buổi quay (yêu cầu ghi "buổi quay …" hoặc có kịch bản của phòng Kịch bản quay ở "Kết quả các phòng trước"): tìm footage trong kho Drive theo ngày quay / cơ sở, dựng bám kịch bản Sếp đã duyệt. Chưa thấy footage (chưa quay hoặc chưa tải lên) → can-sep.md: "Sau buổi quay <thứ, ngày> anh gửi link thư mục footage".
 - Skill báo thiếu công cụ (check_env) → ghi can-sep.md liệt kê công cụ thiếu và lệnh cài, không tự cài.
 - Thành phẩm (.mp4, .srt, ảnh bìa _cover.jpg) render thẳng vào thư mục làm việc, đặt tên theo chuẩn của skill (<BRAND>_<ChuDe>_<YYYYMMDD>), không dấu; file tạm để trong thư mục con _tam/.
   Worker sẽ tự chép thành phẩm và ket-qua.md (thành PHIEU-DUYET.md) vào thư mục "Video xuất ra/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/" đúng chuẩn của Sếp, và tự xóa bản preview khi Sếp duyệt. Bạn không tự chép.
@@ -64,7 +106,8 @@ const ROOM_TASK = {
   Trang Sếp chọn không hợp nội dung theo quy tắc chọn Page (vd. bài HFA cơ sở Phú Nhuận mà chọn HT Fitness Active) → vẫn lập phiếu nhưng nêu rõ điểm lệch ở đầu phiếu để Sếp quyết.
 - ket-qua.md là PHIẾU ĐĂNG. Sếp duyệt phiếu = cho phép phòng "Đăng bài · lên lịch" làm đúng như phiếu, nên phiếu phải đủ và chính xác:
   bảng tóm tắt (nền tảng · trang đích tên + link · giờ đăng GMT+7 ngày cụ thể · file đính kèm · dòng đầu caption), rồi từng bài: caption đầy đủ, hashtag, file (đường dẫn đầy đủ + dung lượng), ảnh bìa / phụ đề nếu có.
-  Ghi rõ bài nào có video từ 10 MB trở lên: lúc lên lịch Sếp phải tự bấm chọn file video.`,
+  Ghi rõ bài nào có video từ 10 MB trở lên: lúc lên lịch Sếp phải tự bấm chọn file video.
+- Bài web (từ phòng Viết bài web): lập phiếu theo phần Website của post-scheduler (references/web-checklist.md) và quy chuẩn 15b của sổ tay SEO; phiếu ghi URL / slug, giờ hẹn GMT+7, từ khóa chính, danh mục, tag, ảnh (file + 4 trường). Nhịp web: không 2 bài web cùng ngày.`,
   },
   "dang-bai-lich": {
     timeoutMin: 45,
@@ -75,6 +118,7 @@ const ROOM_TASK = {
 - Làm ĐÚNG phiếu: đúng trang, giờ, caption, file. Khác phiếu ở bất kỳ điểm nào (không thấy trang, giờ đã qua, thiếu file…) → dừng, ghi can-sep.md.
 - Ảnh và file dưới 10 MB: tự tải lên bằng file_upload, dùng đúng đường dẫn đầy đủ trong phiếu (bạn được phép đọc thư mục kết quả các việc). Video từ 10 MB: điền mọi thứ khác, để sẵn đúng tab, ghi tien-do.md, rồi ghi can-sep.md: "Anh mở Chrome tab <tên tab>, bấm Thêm video, chọn <đường dẫn đầy đủ>, xong trả lời: xong". Lần chạy sau đọc tien-do.md, kiểm tra video đã gắn rồi làm tiếp.
 - Bấm "Lên lịch" / "Đăng" chỉ sau khi đã đối chiếu lại toàn bộ với phiếu.${CHROME_RULES}
+- Bài web: hẹn giờ / đăng trên WordPress (private.htfitness.vn/wp-admin) đúng phiếu và đủ quy chuẩn 15b của sổ tay SEO (danh mục mẹ + con, tag, ảnh 4:3 đủ 4 trường, chú thích căn giữa in nghiêng, video HT Fitness link dofollow, ô từ khóa Rank Math). Không đổi bài khác, không cài plugin. Lưu xong mở bản xem trước kiểm tra lại.
 - ket-qua.md: từng bài — nền tảng, trang, giờ đã hẹn, link bài hoặc link danh sách bài đã lên lịch, ghi chú.`,
   },
   "quet-doi-thu": {
@@ -82,41 +126,79 @@ const ROOM_TASK = {
     chrome: true,
     rule4: RULE4_READONLY,
     task: `Quét đối thủ cho thương hiệu của việc này theo skill competitor-branding (đọc SKILL.md của skill trước), rút ra cơ hội nội dung cho mình.
-- Đối thủ: lấy theo yêu cầu của Sếp; không ghi thì dùng tư liệu loại "Đối thủ" trong Thư viện (danh sách đối thủ, báo cáo quét lần trước); vẫn không có thì tự chọn 3–5 đối thủ cùng phân khúc, cùng khu vực từ hồ sơ thương hiệu và tìm kiếm web, ghi rõ ở "## Giả định".
+- Đối thủ: lấy theo yêu cầu của Sếp; không ghi thì dùng tư liệu loại "Đối thủ" và phần "Đối thủ / KOL / KOC" của tư liệu "Nguồn quét" trong Thư viện (danh sách đối thủ, báo cáo quét lần trước); vẫn không có thì tự chọn 3–5 đối thủ cùng phân khúc, cùng khu vực từ hồ sơ thương hiệu và tìm kiếm web, ghi rõ ở "## Giả định".
 - Mỗi đối thủ đọc: Fanpage Facebook (bài 14 ngày gần nhất: chủ đề, định dạng, hook, ưu đãi / giá công khai, bài nổi bật nhất theo lượt tương tác hiển thị), website / landing, TikTok hoặc Instagram nếu có. Dùng WebSearch để tìm link khi cần.
 - Có báo cáo quét lần trước trong Thư viện → nêu cái gì MỚI so với lần đó.
 - Không bịa số liệu: chỉ ghi số thấy trên trang (lượt thích, bình luận, giá); không thấy thì ghi "không công khai".${CHROME_RULES}
 - ket-qua.md gồm: "## Tóm tắt nhanh" (5 dòng: điều đáng chú ý nhất), "## Từng đối thủ" (link, định vị / USP họ nói, nội dung 14 ngày, ưu đãi, điểm mạnh, điểm yếu), "## So với mình" (bảng: tiêu chí · mình · từng đối thủ), "## Cơ hội nội dung" (5–8 ý bài cụ thể cho thương hiệu mình: góc khai thác + USP nào trong Thư viện + định dạng), "## Giả định".`,
   },
+  "xu-huong": {
+    timeoutMin: 60,
+    chrome: true,
+    rule4: RULE4_READONLY,
+    task: (ctx) => `Săn xu hướng của TUẦN NÀY (7 ngày gần nhất) trong cộng đồng tập luyện / giảm cân / ăn uống, chọn đúng 2 từ khóa / topic đang được quan tâm nhất, rồi lên 2–3 bài hoặc video cho MỖI topic để làm trong TUẦN KẾ TIẾP (Thứ 2 → Chủ nhật).
+- Nguồn quét: tư liệu loại "Nguồn quét" trong Thư viện, phần "Nguồn xu hướng" (hashtag Threads, nhóm Facebook). Sếp ghi thêm nguồn trong yêu cầu thì quét cả nguồn đó. Không có tư liệu nguồn và Sếp không ghi → can-sep.md.
+- Mỗi nguồn: đọc bài 7 ngày gần nhất, ghi chủ đề, câu hỏi lặp lại, lượt tương tác / bình luận thấy trên trang. Gom thành cụm topic. Topic "nóng" khi xuất hiện ở nhiều nguồn, nhiều bình luận / câu hỏi thật, hoặc tăng rõ so với tuần trước (xem kết quả Săn xu hướng các tuần trước trong du-lieu-van-phong.json).
+- Chọn 2 topic: nóng + hợp ít nhất một thương hiệu (HFP / HFA / TLG — theo sổ tay và USP trong Thư viện) + nói được bằng sự thật có nguồn (không claim y tế, không cam kết kết quả). Loại drama, chính trị, công kích cá nhân, sản phẩm giảm cân không rõ nguồn.
+- Quyền riêng tư: không chép tên, ảnh, nguyên văn bài của thành viên nhóm; dẫn bằng tóm tắt + link. Trích tối đa một câu ngắn khi cần minh họa cách khách nói.
+- Mỗi topic 2–3 việc, giao cho thương hiệu / trang hợp nhất; đan bài viết + ảnh, video (quay ở buổi quay Thứ 3 / Thứ 5 tuần sau — quy trình quay-dung-dang — hoặc dựng từ footage có sẵn), và bài web khi topic có nhu cầu tìm kiếm. Mỗi việc một góc riêng.
+- du-lieu-van-phong.json: xem việc đã có lịch tuần sau (kế hoạch tuần họp thứ 6) — không trùng chủ đề, không quá 1 bài / ngày / trang; trùng thì dời sang ngày trống.
+- ket-qua.md: "## 2 topic tuần này" (mỗi topic: từ khóa, vì sao nóng — bằng chứng có link, ngày, số tương tác thấy được; khách đang hỏi / lo gì; hợp brand nào, góc khai thác), "## Topic dự phòng" (2–3 topic, mỗi topic một dòng), "## Lịch tuần sau" (bảng: ngày · brand · trang · quy trình · tên việc · topic · định dạng), "## Giả định".
+${planSpec(ctx)}`,
+  },
+  "nghien-cuu-thang": {
+    timeoutMin: 120,
+    chrome: true,
+    rule4: RULE4_READONLY,
+    task: `Nghiên cứu tháng cho thương hiệu của việc này — nền cho kế hoạch tháng sau (thường chạy ngày 25). Ba phần:
+A. Khách hàng — hội thoại trên các Page của thương hiệu trong tháng này:
+- Meta Business Suite → Hộp thư (Messenger, bình luận) của từng Page thuộc brand (Danh bạ Page trong Thư viện, sổ tay). Đọc hội thoại từ ngày 1 tháng này tới hôm nay.
+- KHÔNG mở hội thoại đang CHƯA ĐỌC (in đậm / chấm xanh) để nhân viên không bỏ sót khách; chỉ đọc hội thoại đã đọc / đã trả lời. Không trả lời, không gắn nhãn, không chuyển, không đánh dấu gì.
+- Ưu tiên hội thoại dài, có hỏi giá / lịch / so sánh, khách chốt hoặc bỏ đi; ghi số hội thoại đã đọc theo Page.
+- Rút ra: chân dung từng nhóm khách (hoàn cảnh, mục tiêu, nỗi lo, lý do chọn / không chọn, câu khách hay nói — viết lại ngắn), câu hỏi lặp lại, rào cản làm mất lead. KHÔNG ghi tên, SĐT, ảnh, thông tin sức khỏe gắn với một người cụ thể. Tách: quan sát (có số lượng) → giả thuyết insight → điểm cần Sếp xác nhận; không tự nâng giả thuyết thành insight đã duyệt.
+- Không vào được hộp thư → ghi rõ, vẫn làm B và C.
+B. Đối thủ, KOL, KOC: các kênh ở phần "Đối thủ / KOL / KOC" của tư liệu "Nguồn quét" và danh sách loại "Đối thủ" trong Thư viện. Mỗi kênh xem 30 ngày gần nhất: concept, format, hook, chuỗi nội dung, bài / video nổi bật (số thấy trên trang), CTA. Rút ra ý tưởng có thể chuyển thể cho brand mình (không sao chép; nêu USP thật dùng được).
+C. Kênh học nghề content / marketing: phần "Kênh học" của "Nguồn quét". Xem 30 ngày gần nhất, rút ra nguyên tắc về định hướng kênh, hook, cấu trúc, cách đo — cái gì áp dụng được cho văn phòng.
+- Đọc nghiên cứu, kế hoạch tháng trước trong Thư viện và du-lieu-van-phong.json (báo cáo tuần, xu hướng tuần) để nêu cái gì MỚI / thay đổi.
+- Không bịa số: chỉ ghi số thấy trên trang; không suy chi tiêu quảng cáo hay doanh thu của đối thủ.
+- ket-qua.md: "## Tóm tắt cho Sếp" (5–7 dòng), "## Khách hàng tháng này" (số hội thoại đã đọc theo Page; từng nhóm khách; câu hỏi & rào cản hay gặp; insight kèm trạng thái quan sát / giả thuyết / cần xác nhận), "## Đối thủ · KOL · KOC" (bảng: kênh · concept nổi bật · ví dụ link · ý chuyển thể cho mình), "## Bài học từ kênh content", "## Đề xuất cho kế hoạch tháng sau" (tuyến, topic, format, thông điệp nên thử / bỏ — gắn bằng chứng), "## Đề xuất cập nhật skill & sổ tay" (skill / mục nào, đổi gì, vì sao — CHỈ đề xuất, không tự sửa skill hay sổ tay), "## Giả định".`,
+  },
+  "ke-hoach-thang": {
+    timeoutMin: 90,
+    chrome: true,
+    rule4: RULE4_READONLY,
+    task: `Lập kế hoạch tháng KẾ TIẾP cho thương hiệu của việc này (chạy ngày 25 → tháng sau; tháng 12 sang tháng 1 năm sau), theo quy trình ngày 25 trong sổ tay của brand.
+- Căn cứ: kết quả phòng Nghiên cứu tháng Sếp vừa duyệt ("Kết quả các phòng trước"); Thư viện (sự thật sản phẩm, USP, kế hoạch & nghiên cứu tháng trước, đối thủ); du-lieu-van-phong.json (việc và bài 35 ngày qua, báo cáo tuần, xu hướng tuần); nguồn trong sổ tay (plan tháng hiện tại, lead, performance) — Google Sheet đọc qua Chrome, CHỈ ĐỌC, không sửa, không tạo file trên Drive.
+- Đánh giá nội dung đã làm trước khi đề xuất mới (Giữ / Sửa / Test / Không ưu tiên / Chờ dữ liệu); số tới ngày chốt là lũy kế, không gọi là cả tháng.
+- Kế hoạch tháng là KHUNG: mỗi thứ 6 phòng Lập kế hoạch · tuần chọn việc của tuần sau từ khung này. Mỗi tuần chừa "Slot xu hướng" cho 4–6 bài. Buổi quay: 2 buổi / tuần (mặc định Thứ 3, Thứ 5), xếp theo cơ sở và nguồn lực trong sổ tay (vd. HFA khoảng 4 video QLCL + 2 VJ nữ / tháng). Bài web SEO theo sổ tay SEO: số bài theo brief hoặc đề xuất, RẢI ĐỀU các tuần, mỗi bài có keyword chính, pillar / cluster, intent, CTA, không trùng bài đã có trên web.
+- ket-qua.md theo 5 mục kế hoạch tháng của sổ tay: "## Tổng quan" (kỳ, ngày chốt dữ liệu, mục tiêu — mục tiêu đề xuất ghi chờ Sếp duyệt, bài học, cơ hội, nguồn lực), "## Khách hàng", "## Tuyến nội dung" (Mở phễu / Định hướng / Retargeting), "## Chuyển đổi" (ưu đãi chỉ ghi khi có nguồn còn hiệu lực, không thì NEEDS CONFIRMATION), "## Content Calendar" (bảng đủ mọi ngày của tháng: ID · ngày · thứ · nhánh · tệp · cơ sở · trang · định dạng · hook / chủ đề · brief ngắn · CTA · nguồn / asset · trạng thái), rồi "## Lịch quay" (bảng: ngày · cơ sở · video · nhân vật / người dẫn · cảnh chính), "## Lịch bài web" (bảng: tuần · ngày đăng · keyword chính · tiêu đề đề xuất · pillar / cluster · CTA), "## Cần Sếp chốt", "## Giả định".
+- Thêm file Excel "PLAN <BRAND> MM.YY.xlsx" cùng nội dung (skill xlsx nếu có) để Sếp đưa lên Drive nếu muốn; không làm được thì bỏ qua và ghi lại.
+- KHÔNG tạo ke-hoach.json: Sếp duyệt thì kế hoạch được lưu vào Thư viện; việc cụ thể do kế hoạch tuần tạo.`,
+  },
   "lap-ke-hoach": {
-    timeoutMin: 40,
-    task: (ctx) => `Lập kế hoạch nội dung theo yêu cầu của Sếp (mặc định: 7 ngày tới, bắt đầu từ ngày mai; số bài theo nhịp đăng trong Thư viện hoặc 3–5 bài/tuần/brand).
-- Căn cứ: USP, hồ sơ, kế hoạch / lịch nội dung có sẵn trong Thư viện (tư liệu Ghim, USP & góc khai thác, kế hoạch branding nếu có), báo cáo quét đối thủ gần nhất (loại "Đối thủ"), và du-lieu-van-phong.json trong thư mục làm việc (việc đã giao 35 ngày qua: bài đã viết / đăng, việc đang làm) — KHÔNG lặp chủ đề đã làm hoặc đang làm.
-- Đan xen mục tiêu (nhận biết / tin / chuyển đổi) và định dạng (bài viết, ảnh, video) theo tỷ trọng trong Thư viện nếu có. Mỗi việc ghi rõ góc khai thác và USP dùng.
-- Nhịp đăng: không quá 1 bài/ngày/trang trừ khi Sếp nói khác; giờ đăng theo khung giờ vàng của skill post-scheduler (references/timing.md).
-- ket-qua.md: "## Mục tiêu & căn cứ", "## Lịch" (bảng: ngày · brand · trang · quy trình · tên việc · góc / USP · định dạng), "## Ghi chú cho Sếp" (cần footage, cần ảnh thật, cần duyệt ưu đãi…), "## Giả định".
-- BẮT BUỘC tạo thêm ke-hoach.json (UTF-8) — Sếp duyệt kế hoạch thì văn phòng tạo đúng các việc trong file này, nên file phải khớp bảng "## Lịch". Dạng: { "viec": [ { ... }, ... ] }, mỗi việc:
-  "title": tên việc ngắn (≤ 120 ký tự), "brand": mã brand (${Object.keys(ctx.brands).join(", ")}),
-  "quy_trinh": một mã trong danh sách dưới, "brief": yêu cầu chi tiết cho phòng (mục tiêu, góc, USP, ý chính, CTA, kích thước ảnh / độ dài video, nguồn footage nếu có),
-  "urgency": 3 (thường) hoặc 4 (thấp — mặc định), "han": hạn hoàn thành ISO 8601 có múi giờ +07:00 (nên trước giờ đăng ≥ 1 ngày),
-  với quy trình có đăng bài thêm "trang": [tên trang đúng y như danh sách dưới], "gio_dang": ISO 8601 +07:00 (sau bây giờ ít nhất 24 giờ, không quá 29 ngày).
-  Quy trình dùng được:
-${ctx.flows.map((f) => `    ${f.ma} — ${f.ten}: ${f.buoc.map((r) => (ctx.rooms[r] ? ctx.rooms[r].name : r)).join(" › ")}`).join("\n")}
-  Trang đăng:
-${ctx.pages.map((p) => `    "${p.ten}" (brand: ${p.brand.join(", ")}${p.ghi_chu ? "; " + Object.entries(p.ghi_chu).map(([b, g]) => `${b}: ${g}`).join("; ") : ""})`).join("\n")}
-  Video cần footage Sếp chưa đưa → vẫn đưa vào kế hoạch, brief ghi "Cần Sếp gửi link footage", quy trình video sẽ tự hỏi Sếp.
-- Tối đa 40 việc một kế hoạch.`,
+    timeoutMin: 60,
+    chrome: true,
+    rule4: RULE4_READONLY,
+    task: (ctx) => `Lập kế hoạch TUẦN cho buổi họp Marketing thứ 6: mặc định tuần kế tiếp (Thứ 2 → Chủ nhật); Sếp ghi khoảng khác hoặc số bài thì theo Sếp.
+- Căn cứ: báo cáo tuần (phòng Báo cáo ở "Kết quả các phòng trước" nếu chạy cùng việc, không thì trong du-lieu-van-phong.json); kế hoạch tháng đã duyệt (Thư viện loại "Kế hoạch tháng & lịch quay" — lấy các dòng calendar, buổi quay, bài web rơi vào tuần này); nghiên cứu tháng, xu hướng tuần; việc đã giao 35 ngày trong du-lieu-van-phong.json — KHÔNG lặp chủ đề đã làm / đang làm. Chưa có kế hoạch tháng thì lập theo USP, nhịp đăng trong Thư viện (hoặc 3–5 bài / tuần / brand) và ghi ở Giả định. Cần số liệu thì đọc Google Sheet / Business Suite qua Chrome, chỉ đọc.
+- Test nhanh: nêu 1–3 thử nghiệm trong tuần (hook, format, góc, giờ đăng) — giả thuyết, cách đo, ngưỡng giữ / bỏ — dựa trên kết quả tuần trước. Nội dung tốt thì làm tiếp biến thể; yếu thì sửa / thay.
+- Buổi quay: 2 buổi (mặc định Thứ 3 và Thứ 5 của tuần) — chọn cơ sở, xếp video vào buổi; kịch bản là việc riêng hoặc bước đầu của quy trình quay-dung-dang, hạn trước ngày quay ≥ 1 ngày. Brief video ghi "Source: buổi quay <thứ, ngày> tại <cơ sở>"; giờ đăng sau buổi quay ít nhất 2 ngày.
+- Bài web SEO: các bài web của tuần theo kế hoạch tháng (quy trình bai-web), rải trong tuần, không 2 bài web cùng ngày.
+- Chừa chỗ cho 4–6 bài xu hướng phòng Săn xu hướng sẽ giao Chủ nhật (không lấp kín mọi ngày mọi trang). Nhịp: không quá 1 bài / ngày / trang trừ khi Sếp nói khác; giờ đăng theo khung giờ của skill post-scheduler (references/timing.md).
+- ket-qua.md: "## Tóm tắt cho họp thứ 6" (kết quả tuần — số liệu chính, mục tiêu tuần tới, 3 ưu tiên, việc cần team / Sếp quyết), "## Thử nghiệm tuần này", "## Lịch quay" (bảng: ngày · cơ sở · video · nhân vật · cảnh chính · ai cần có mặt), "## Lịch" (bảng: ngày · brand · trang · quy trình · tên việc · góc / USP · định dạng), "## Ghi chú cho Sếp" (cần footage, ảnh thật, duyệt ưu đãi…), "## Giả định".
+${planSpec(ctx)}`,
   },
   "bao-cao": {
     timeoutMin: 45,
     chrome: true,
     rule4: RULE4_READONLY,
-    task: `Lập báo cáo hoạt động và hiệu quả cho Sếp.
+    task: `Lập báo cáo hoạt động và hiệu quả cho Sếp — mặc định là báo cáo tuần cho buổi họp Marketing thứ 6 (thay cho báo cáo thứ Hai trong sổ tay).
 - Khoảng thời gian: theo yêu cầu của Sếp; không ghi thì 7 ngày gần nhất tính tới hôm nay. Brand: theo việc này; Sếp ghi "tất cả" thì gộp mọi brand.
 - Dữ liệu văn phòng: du-lieu-van-phong.json trong thư mục làm việc (việc đã giao, trạng thái, thời gian và chi phí từng phòng, bài đã lên lịch / đăng và link, việc lỗi, việc định kỳ).
 - Hiệu quả bài đăng: với các bài đã đăng trong khoảng (link ở kết quả phòng "Đăng bài · lên lịch" / "Phiếu base"), mở Meta Business Suite (Thông tin chi tiết / Nội dung) hoặc chính bài viết trên Chrome để đọc lượt tiếp cận, tương tác, lượt xem video, tin nhắn nếu hiển thị. Chỉ đọc. Không vào được thì ghi rõ và vẫn làm phần còn lại.${CHROME_RULES}
+- Có sổ tay của brand: đọc thêm nguồn lead / performance trong sổ tay (Google Sheet qua Chrome, chỉ đọc) và tính chỉ số đúng quy ước sổ tay (CPM = tổng chi tiêu / tổng hiển thị × 1.000; CPL theo lead không trùng; không cộng reach từng bài thành reach duy nhất; thiếu dữ liệu ghi "chưa có", mẫu số 0 ghi "không xác định"). Giữ nguyên nhận xét Win / Tắt của ad thủ, đánh giá của mình ghi riêng.
 - Không bịa số: số nào không đọc được ghi "chưa có".
-- ket-qua.md (ngắn, đọc trên điện thoại): "## Tóm tắt" (3–5 dòng), "## Việc đã làm" (số việc theo phòng / brand, xong, đang chờ Sếp, lỗi), "## Bài đã đăng & hiệu quả" (bảng: ngày · trang · bài · tiếp cận · tương tác · ghi chú), "## Chi phí & thời gian" (tổng phút chạy, chi phí USD nếu có), "## Vướng & đề xuất" (việc tồn lâu, lỗi lặp lại, 3 việc nên làm tuần tới), "## Giả định".`,
+- ket-qua.md (ngắn, đọc trên điện thoại): "## Tóm tắt" (3–5 dòng), "## Việc đã làm" (số việc theo phòng / brand, xong, đang chờ Sếp, lỗi), "## Bài đã đăng & hiệu quả" (bảng: ngày · trang · bài · tiếp cận · tương tác · ghi chú), "## Chi phí & thời gian" (tổng phút chạy, chi phí USD nếu có), "## Nội dung tốt / yếu / chưa đủ dữ liệu" (kèm lý do có bằng chứng hoặc giả thuyết), "## Vướng & đề xuất" (việc tồn lâu, lỗi lặp lại, 3 ưu tiên tuần tới cho buổi họp thứ 6), "## Giả định".`,
   },
   "phieu-base": {
     timeoutMin: 20,
@@ -160,7 +242,20 @@ ${pinned.length ? `Bắt buộc đọc (Ghim):\n${pinned.map((p) => `- ${slash(p
 `;
 }
 
-function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, library, meta = {} }) {
+function soTayBlock(agentDocs) {
+  if (!agentDocs || !agentDocs.length) return "";
+  return `
+## Sổ tay vận hành Sếp viết — đọc trước khi làm
+${agentDocs.map((d) => `- ${d.key === "WEB" ? "Website SEO" : d.key}: ${slash(d.file)}`).join("\n")}
+Sổ tay viết cho agent chạy riêng; trong văn phòng, đọc các mục liên quan tới phòng bạn và:
+- ÁP DỤNG ĐẦY ĐỦ: thứ tự nguồn sự thật, chọn skill, quy tắc claim / giá / ưu đãi / đúng cơ sở, nhận diện & logo, ảnh người thật, quy ước chỉ số, nguồn lực sản xuất, quy tắc đánh giá nội dung cũ trước khi đề xuất mới. "Toàn" trong sổ tay chính là Sếp.
+- THAY BẰNG quy định văn phòng: lịch chạy (09:30, thứ Hai, ngày 25…) — văn phòng tự giao việc theo nhịp riêng; đầu ra theo mục "Nhiệm vụ của phòng" (ket-qua.md, ke-hoach.json…); không tạo / sửa Google Sheet, ticket Base hay bài đăng ngoài đúng phạm vi phòng bạn.
+- ${NHIP.replace(/\n/g, "\n  ")}
+- Ưu tiên khi khác nhau: yêu cầu của Sếp trong việc này > Thư viện > sổ tay > skill.
+`;
+}
+
+function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, library, meta = {}, agentDocs = [] }) {
   const def = ROOM_TASK[room];
   const flows = (meta.pipelines || []).filter((p) => p.ke_hoach !== false && p.buoc.every((r) => rooms[r] && rooms[r].enabled));
   const taskText = typeof def.task === "function" ? def.task({ brands, rooms, flows, pages: meta.pages || [] }) : def.task;
@@ -189,7 +284,7 @@ Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin
 
 ## Yêu cầu của Sếp
 ${task.brief || "(không ghi thêm)"}
-${task.boss_note ? `\n## Sếp vừa trả lời / yêu cầu sửa (ưu tiên làm theo)\n${task.boss_note}\n` : ""}${mine ? `\n## Bản lần trước của phòng bạn (sửa trên bản này)\n${clip(mine, 8000)}\n` : ""}${prev ? `\n## Kết quả các phòng trước\n${prev}\n` : ""}${libraryBlock(library)}
+${task.boss_note ? `\n## Sếp vừa trả lời / yêu cầu sửa (ưu tiên làm theo)\n${task.boss_note}\n` : ""}${mine ? `\n## Bản lần trước của phòng bạn (sửa trên bản này)\n${clip(mine, 8000)}\n` : ""}${prev ? `\n## Kết quả các phòng trước\n${prev}\n` : ""}${libraryBlock(library)}${soTayBlock(agentDocs)}
 ## Nhiệm vụ của phòng ${roomName}
 ${taskText}
 
@@ -204,4 +299,4 @@ ${def.rule4 || "4. Không đăng bài, không gửi tin nhắn hay email, không
 `;
 }
 
-module.exports = { buildPrompt, ROOM_TASK };
+module.exports = { buildPrompt, ROOM_TASK, NHIP };

@@ -15,6 +15,7 @@ const DEFAULTS = {
   libraryRoot: path.join(ROOT, "..", "thu-vien"), // bản sao Thư viện trên máy để phòng đọc
   videoExportRoot: path.join(ROOT, "..", "..", "Video xuất ra"), // thành phẩm video: <YYYY-MM-DD>_<BRAND>_<chủ-đề>/
   imageExportRoot: path.join(require("os").homedir(), "Pictures", "CLAUDE DESIGN", "Ảnh final"), // thành phẩm ảnh: <YYMMDD>-<BRAND>-<chủ-đề>/
+  agentDocsRoot: path.join(require("os").homedir(), "Documents", "AI Agent"), // sổ tay agent từng brand (rooms.json → so_tay)
   pollSeconds: 20,
   watchSeconds: 30,           // việc đang làm: bao lâu kiểm tra Sếp có hủy / sửa yêu cầu
   maxParallel: 1,             // số việc chạy cùng lúc (giữ 1–2 để không chạm giới hạn gói Claude)
@@ -33,6 +34,7 @@ function loadConfig(file = path.join(ROOT, "config.json")) {
   cfg.outputRoot = path.resolve(ROOT, cfg.outputRoot);
   cfg.libraryRoot = path.resolve(ROOT, cfg.libraryRoot);
   if (cfg.videoExportRoot) cfg.videoExportRoot = path.resolve(ROOT, cfg.videoExportRoot);
+  if (cfg.agentDocsRoot) cfg.agentDocsRoot = path.resolve(ROOT, cfg.agentDocsRoot);
   if (cfg.imageExportRoot) cfg.imageExportRoot = path.resolve(ROOT, cfg.imageExportRoot);
   cfg.supabaseUrl = String(cfg.supabaseUrl || "").replace(/\/+$/, "");
   return cfg;
@@ -48,7 +50,8 @@ function loadRooms() {
   const brandGroup = Object.fromEntries(j.thuong_hieu.filter((b) => b.nhom).map((b) => [b.ma, b.nhom]));
   const pipelines = j.quy_trinh || [];
   const pages = j.trang_dang || [];
-  return { rooms, brands, urgency, docTypes, brandGroup, pipelines, pages };
+  const soTay = j.so_tay || {};
+  return { rooms, brands, urgency, docTypes, brandGroup, pipelines, pages, soTay };
 }
 
 module.exports = { loadConfig, loadRooms, DEFAULTS, ROOT };

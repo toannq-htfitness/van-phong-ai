@@ -327,7 +327,11 @@ function renderSheet() {
     const nx = t.pipeline[t.step + 1], publish = nx === "dang-bai-lich", plan = nx === "tach-viec";
     if (k === "duyet" && publish) h += `<div class="block ask"><h3>Đây là phiếu đăng</h3>Bấm duyệt nghĩa là cho phòng Đăng bài tự đăng / hẹn giờ ĐÚNG như phiếu trên Chrome của anh. Sai chỗ nào thì Yêu cầu sửa.</div>`;
     if (k === "duyet" && plan) h += `<div class="block ask"><h3>Đây là kế hoạch</h3>Bấm duyệt nghĩa là văn phòng tự tạo các việc trong bảng Lịch (mức khẩn thấp) và giao cho các phòng. Bài nào cần bỏ / đổi thì Yêu cầu sửa trước.</div>`;
-    if (k === "duyet" && nx === "luu-thu-vien") h += `<div class="block"><h3>Sau khi duyệt</h3>Báo cáo được lưu vào Thư viện (loại Đối thủ) để các phòng viết bài và lập kế hoạch tham khảo.</div>`;
+    if (k === "duyet" && nx === "luu-thu-vien") {
+      const src = t.pipeline[t.step - 1], loai = { "quet-doi-thu": "Đối thủ", "ke-hoach-thang": "Kế hoạch tháng & lịch quay" }[src] || "Nghiên cứu khách hàng & thị trường";
+      const more = t.pipeline.slice(t.step + 2).filter((r) => r !== "nha-sep" && r !== "luu-thu-vien").map(roomName);
+      h += `<div class="block"><h3>Sau khi duyệt</h3>Bản này được lưu vào Thư viện (loại ${esc(loai)}) để các phòng tham khảo.${more.length ? ` Sau đó chuyển tiếp: ${esc(more.join(" › "))}.` : ""}</div>`;
+    }
     if (k === "duyet") h += `<div class="actions"><button class="ok-btn" data-a="approve">${publish ? "Duyệt phiếu, cho đăng" : plan ? "Duyệt kế hoạch, tạo việc" : "Duyệt, chuyển khâu tiếp"}</button>
       <textarea id="note" rows="3" placeholder="Cần sửa gì? (VD: hook mạnh hơn, bỏ giá)"></textarea><button class="ghost" data-a="revise">Gửi yêu cầu sửa</button></div>`;
     else h += `<div class="actions"><textarea id="note" rows="3" placeholder="${k === "hoi" ? "Câu trả lời của anh" : "Link source, từ khóa, dữ liệu…"}"></textarea><button class="primary" data-a="answer">${k === "hoi" ? "Trả lời" : "Gửi dữ liệu"}</button></div>`;
@@ -461,9 +465,14 @@ function wire() {
     const f = META.quy_trinh.find((x) => x.ma === flowSel.value); if (!f) { $("#flowHint").textContent = ""; return; }
     const need = f.buoc[0] === "phieu-base" ? " — Dán link ticket Base vào Yêu cầu chi tiết."
       : f.buoc[0] === "phieu-base-xong" ? " — Dán link bài đã đăng vào Yêu cầu chi tiết (một hoặc nhiều Page)."
+      : f.buoc[0] === "kich-ban" ? " — Ghi chủ đề, cơ sở, ngày quay (mặc định T3 / T5). Quay xong, phòng video hỏi anh link footage."
       : f.buoc.includes("edit-video") ? " — Dán link Drive / thư mục footage vào Yêu cầu chi tiết."
       : f.buoc[0] === "dang-bai" ? " — Ghi nội dung / file cần đăng, trang và giờ nếu có."
-      : f.buoc[0] === "lap-ke-hoach" ? " — Ghi khoảng thời gian, số bài, trang, trọng tâm. Anh duyệt kế hoạch thì văn phòng tự tạo từng việc."
+      : f.buoc[0] === "lap-ke-hoach" ? " — Để trống: kế hoạch tuần sau (lấy từ kế hoạch tháng, 2 buổi quay T3 / T5, chừa chỗ bài xu hướng). Anh duyệt thì văn phòng tự tạo từng việc."
+      : f.ma === "hop-tuan" ? " — Dùng trước buổi họp thứ 6: báo cáo tuần rồi kế hoạch tuần sau. Anh duyệt kế hoạch thì văn phòng tự tạo từng việc."
+      : f.buoc[0] === "xu-huong" ? " — Quét Threads / nhóm Facebook trong Thư viện (loại Nguồn quét), chọn 2 topic nóng, lên 2–3 bài mỗi topic cho tuần sau. Chỉ đọc, không tương tác."
+      : f.buoc[0] === "nghien-cuu-thang" ? " — Ngày 25: đọc hội thoại khách trên Page (không mở tin chưa đọc), kênh đối thủ / KOL / KOC, kênh học content → anh duyệt → lập kế hoạch tháng sau → anh duyệt → lưu Thư viện."
+      : f.buoc[0] === "viet-web" ? " — Ghi từ khóa chính, chủ đề, dịch vụ / cơ sở cần dẫn về. Bài theo quy chuẩn web HFP (ảnh 4:3, video HT Fitness…)."
       : f.buoc[0] === "quet-doi-thu" ? " — Ghi tên / link đối thủ; để trống thì dùng danh sách loại Đối thủ trong Thư viện. Chỉ đọc, không tương tác."
       : f.buoc[0] === "bao-cao" ? " — Để trống: báo cáo 7 ngày qua của brand này, gửi qua Telegram. Ghi \"tất cả\" để gộp mọi brand." : "";
     $("#flowHint").textContent = f.buoc.map(roomName).join(" › ") + need;

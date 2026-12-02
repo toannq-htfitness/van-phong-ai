@@ -87,9 +87,18 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 | Đăng bài · lên lịch | Sau khi Sếp duyệt phiếu: tự điền và bấm Lên lịch trên Meta / TikTok / YouTube / WordPress, đúng phiếu. Video từ 10 MB: nhắn Sếp tự chọn file rồi làm tiếp | Có |
 | Phiếu base · đọc order | Đọc ticket base.vn thành brief cho các phòng sau | Có |
 | Phiếu base · tạo / cập nhật | Chưa có ticket thì tự tạo phiếu mới (tên theo quy chuẩn, danh mục Ads), có rồi thì cập nhật; điền link bài, hoàn tất các bước của toannq. Tự chạy sau mỗi lần Đăng bài | Có |
-| Quét đối thủ | Đọc page / web / TikTok đối thủ (chỉ đọc), so với mình, gợi ý cơ hội nội dung. Sếp duyệt → báo cáo tự lưu vào Thư viện loại Đối thủ | Có |
-| Lập kế hoạch | Lên lịch nội dung từ Thư viện (USP, kế hoạch, báo cáo đối thủ) + việc đã làm 35 ngày, kèm `ke-hoach.json`. Sếp duyệt → văn phòng tự tạo từng việc (mức khẩn thấp, tối đa 40) | Không |
-| Báo cáo | Tổng hợp việc đã làm, bài đã đăng, chi phí; đọc số tiếp cận / tương tác trên Meta Business Suite (chỉ đọc). Xong thì gửi báo cáo qua Telegram | Có |
+| Viết bài web (SEO) | Bài web private.htfitness.vn theo sổ tay SEO (hpf-longform-seo-writer, quy chuẩn 15b, ảnh thật 4:3); đăng qua Đăng bài sau khi Sếp duyệt | Không |
+| Kịch bản quay | Kịch bản + shot list cho buổi quay tại cơ sở (mặc định T3 / T5); HFA thêm bảng brief 10 hàng | Không |
+| Săn xu hướng | Chủ nhật: quét Threads / nhóm Facebook (Thư viện loại Nguồn quét), chọn 2 topic nóng, lên 2–3 bài / video mỗi topic cho tuần sau. Sếp duyệt → tự tạo việc | Có (chỉ đọc) |
+| Quét đối thủ | Đọc page / web / TikTok đối thủ (chỉ đọc), so với mình, gợi ý cơ hội nội dung. Sếp duyệt → lưu Thư viện loại Đối thủ | Có (chỉ đọc) |
+| Nghiên cứu tháng | Ngày 25: đọc hội thoại khách trên Page (không mở tin chưa đọc, không ghi thông tin cá nhân), kênh đối thủ / KOL / KOC, kênh học content → chân dung, insight, đề xuất kế hoạch và cập nhật skill. Sếp duyệt → lưu Thư viện | Có (chỉ đọc) |
+| Lập kế hoạch · tháng | Khung tháng sau theo sổ tay brand: 5 mục, Content Calendar, lịch quay, lịch bài web rải đều. Sếp duyệt → lưu Thư viện loại Kế hoạch tháng | Có (chỉ đọc) |
+| Lập kế hoạch · tuần | Cho họp thứ 6: chọn việc tuần sau từ khung tháng + báo cáo tuần, 1–3 thử nghiệm, 2 buổi quay, chừa chỗ bài xu hướng; kèm `ke-hoach.json`. Sếp duyệt → tự tạo việc (mức khẩn thấp, tối đa 40) | Có (chỉ đọc) |
+| Báo cáo | Báo cáo tuần cho họp thứ 6: việc đã làm, bài đã đăng, chi phí; số Meta Business Suite / sheet lead theo quy ước sổ tay (chỉ đọc). Xong gửi qua Telegram | Có (chỉ đọc) |
+
+**Sổ tay agent:** các phòng đọc sổ tay Sếp viết cho từng brand (`rooms.json` → `so_tay`; file .md trong `Documents/AI Agent` của máy, đổi bằng `agentDocsRoot` trong `worker/config.json`). Sổ tay không nằm trong repo. Nhịp mới (12/2026) ở `NHIP` trong `worker/lib/prompts.js`.
+
+**Quy trình kế hoạch:** "Nghiên cứu + kế hoạch tháng (ngày 25)" · "Họp thứ 6: báo cáo + kế hoạch tuần" · "Săn xu hướng tuần" · "Kịch bản → quay → dựng → đăng" · "Bài web SEO + đăng".
 
 **Việc định kỳ** (tab Giao việc, mục "Lặp lại"): chọn hằng ngày / hằng tuần (thứ) / hằng tháng (ngày) và giờ; tới giờ worker tự giao một việc mới (tên kèm ngày). Danh sách ở cuối tab Giao việc: tạm dừng, giao ngay 1 lần, xóa. Worker tắt lúc tới giờ thì bật lên sẽ giao bù một lần.
 

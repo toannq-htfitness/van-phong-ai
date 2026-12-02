@@ -11,7 +11,7 @@ const LapLich = require("../../app/lap-lich.js");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const VID = /\.(mp4|mov)$/i;
-const KEEP = /\.(png|jpe?g|webp|gif|pdf|mp4|mov|srt|txt|md|html|tiff?|json|csv)$/i;
+const KEEP = /\.(png|jpe?g|webp|gif|pdf|mp4|mov|srt|txt|md|html|tiff?|json|csv|xlsx)$/i;
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 
 const slug = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
@@ -52,16 +52,36 @@ function exportOutput(room, root, t, dir, prev) {
 const exportVideo = (root, t, dir, prev) => exportOutput("edit-video", root, t, dir, prev);
 
 // Phòng nhận dữ liệu văn phòng (du-lieu-van-phong.json) trước khi làm.
-const DATA_ROOMS = new Set(["bao-cao", "lap-ke-hoach"]);
+const DATA_ROOMS = new Set(["bao-cao", "lap-ke-hoach", "ke-hoach-thang", "xu-huong", "nghien-cuu-thang"]);
+// Phòng nhận thêm sổ tay SEO website (ngoài sổ tay của brand). Phòng Săn xu hướng nhận sổ tay mọi brand.
+const WEB_DOC_ROOMS = new Set(["viet-web", "lap-ke-hoach", "ke-hoach-thang", "nghien-cuu-thang", "bao-cao"]);
+// Kết quả được lưu vào Thư viện sau khi Sếp duyệt: phòng nguồn → loại tư liệu + tiền tố tên.
+const SAVE_DOC = {
+  "quet-doi-thu": { loai: "doi-thu", ten: "Quét đối thủ" },
+  "nghien-cuu-thang": { loai: "nghien-cuu", ten: "Nghiên cứu tháng" },
+  "ke-hoach-thang": { loai: "ke-hoach", ten: "Kế hoạch tháng" },
+  "xu-huong": { loai: "nghien-cuu", ten: "Xu hướng tuần" },
+};
+// Phòng tạo ke-hoach.json (tach-viec đọc file của phòng gần nhất trước nó trong quy trình).
+const PLAN_ROOMS = new Set(["lap-ke-hoach", "xu-huong", "ke-hoach-thang"]);
+
+// Phòng có kết quả cần lưu: phòng gần nhất trước bước hiện tại nằm trong SAVE_DOC.
+function saveSource(t) {
+  return (t.pipeline || []).slice(0, t.step).reverse().find((r) => SAVE_DOC[r]) || null;
+}
 
 // Phòng nội bộ: worker tự làm. Mỗi phòng ghi tien-do.json để chạy lại (sau khi tắt worker giữa chừng) không làm trùng.
 const INTERNAL = {
   // Kế hoạch đã duyệt → tạo từng việc.
   async "tach-viec"({ t, dir, store, meta, now }) {
-    const src = t.outputs && t.outputs["lap-ke-hoach"];
-    const f = src && (src.files || []).find((x) => x.name === "ke-hoach.json");
-    const file = f && f.local && fs.existsSync(f.local) ? f.local : path.join(path.dirname(dir), "lap-ke-hoach", "ke-hoach.json");
-    if (!fs.existsSync(file)) throw new Error("Phòng Lập kế hoạch chưa tạo ke-hoach.json. Yêu cầu phòng làm lại.");
+    let file = null;
+    for (const r of (t.pipeline || []).slice(0, t.step).reverse()) {
+      if (!PLAN_ROOMS.has(r)) continue;
+      const f = ((t.outputs && t.outputs[r] && t.outputs[r].files) || []).find((x) => x.name === "ke-hoach.json");
+      file = f && f.local && fs.existsSync(f.local) ? f.local : path.join(path.dirname(dir), r, "ke-hoach.json");
+      break;
+    }
+    if (!file || !fs.existsSync(file)) throw new Error("Phòng lập kế hoạch chưa tạo ke-hoach.json. Yêu cầu phòng làm lại.");
     const { items, notes } = parsePlan(fs.readFileSync(file, "utf8"), { meta, task: t, now: now() });
     const prog = path.join(dir, "tien-do.json");
     const made = fs.existsSync(prog) ? JSON.parse(fs.readFileSync(prog, "utf8")) : {};
@@ -78,17 +98,22 @@ const INTERNAL = {
     return { text, summary: `Tạo ${ids.length} việc từ kế hoạch${notes.length ? `, ${notes.length} điều chỉnh` : ""}`, extra: { created: ids.map((x) => x.id) } };
   },
   // Báo cáo quét đối thủ đã duyệt → lưu vào Thư viện cho các phòng viết bài.
-  async "luu-thu-vien"({ t, dir, store }) {
-    const src = t.outputs && t.outputs["quet-doi-thu"];
-    if (!src || !src.text) throw new Error("Không có báo cáo quét đối thủ để lưu");
-    const prog = path.join(dir, "tien-do.json");
-    let saved = fs.existsSync(prog) ? JSON.parse(fs.readFileSync(prog, "utf8")) : null;
+  // Lưu kết quả phòng đứng ngay trước bước duyệt (quét đối thủ, nghiên cứu tháng, kế hoạch tháng…).
+  async "luu-thu-vien"({ t, dir, store, meta }) {
+    const k = saveSource(t);
+    const src = k && t.outputs && t.outputs[k];
+    if (!src || !src.text) throw new Error("Không có kết quả nào để lưu vào Thư viện");
+    const kind = SAVE_DOC[k];
+    // Mỗi phòng nguồn một file tiến độ (quy trình tháng lưu hai lần). Việc cũ của phòng Quét đối thủ dùng tien-do.json.
+    const prog = path.join(dir, `tien-do-${k}.json`), old = path.join(dir, "tien-do.json");
+    let saved = fs.existsSync(prog) ? JSON.parse(fs.readFileSync(prog, "utf8")) : k === "quet-doi-thu" && fs.existsSync(old) ? JSON.parse(fs.readFileSync(old, "utf8")) : null;
     if (!saved) {
       const day = new Date(t.created_at || Date.now()).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-      saved = await store.insertDoc({ brand: t.brand, loai: "doi-thu", title: `Quét đối thủ ${day}: ${t.title}`.slice(0, 200), content: src.text, ghim: false });
+      saved = await store.insertDoc({ brand: t.brand, loai: kind.loai, title: `${kind.ten} ${day}: ${t.title}`.slice(0, 200), content: src.text, ghim: false });
       fs.writeFileSync(prog, JSON.stringify({ id: saved.id, title: saved.title }));
     }
-    return { text: `# Đã lưu vào Thư viện\n\n- ${saved.title} (Thư viện · ${t.brand} · Đối thủ)`, summary: "Lưu báo cáo đối thủ vào Thư viện" };
+    const loai = ((meta.docTypes || []).find((x) => x.ma === kind.loai) || {}).ten || kind.loai;
+    return { text: `# Đã lưu vào Thư viện\n\n- ${saved.title} (Thư viện · ${t.brand} · ${loai})`, summary: `Lưu ${kind.ten.toLowerCase()} vào Thư viện` };
   },
 };
 
@@ -103,6 +128,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   const iso = (ms) => new Date(ms).toISOString();
   const vnDate = (ms, o) => new Date(ms).toLocaleString("vi-VN", { timeZone: cfg.timezone || "Asia/Ho_Chi_Minh", ...o });
   const roomName = (k) => (rooms[k] ? rooms[k].name : k);
+  const saveLabel = (r) => { const k = SAVE_DOC[r] ? SAVE_DOC[r].loai : "ghi-chu"; return ((meta.docTypes || []).find((x) => x.ma === k) || {}).ten || k; };
   const label = (t) => `#${t.id} <b>${esc(t.title)}</b> · ${esc(t.brand)} · ${esc(urgency[t.urgency] || "")}`;
   const appBtn = () => (/^https:\/\//.test(cfg.appUrl || "") ? [[{ text: "Mở văn phòng", url: cfg.appUrl }]] : []);
 
@@ -151,10 +177,11 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       try { library = await syncLibrary({ store, root: cfg.libraryRoot, brand: t.brand, meta, log }); }
       catch (e) { log(`  [thư viện] lỗi đồng bộ: ${e.message}`); }
     }
-    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta });
+    const agentDocs = soTayFor(t, room);
+    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta, agentDocs });
     const def = ROOM_TASK[room];
-    // Phòng đọc được: thư mục cả việc (kết quả các phòng trước), Thư viện, và thư mục riêng của phòng (vd. kho kết quả, ổ Drive).
-    const extraDirs = [path.dirname(dir), ...library.map((l) => l.dir), ...(def.dirs || []).filter((d) => fs.existsSync(d))];
+    // Phòng đọc được: thư mục cả việc (kết quả các phòng trước), Thư viện, sổ tay agent, và thư mục riêng của phòng (vd. kho kết quả, ổ Drive).
+    const extraDirs = [path.dirname(dir), ...library.map((l) => l.dir), ...(agentDocs.length ? [cfg.agentDocsRoot] : []), ...(def.dirs || []).filter((d) => fs.existsSync(d))];
     // Trong lúc phòng làm: Sếp hủy việc hoặc sửa yêu cầu → dừng ngay (không đợi làm xong mới bỏ).
     const ctl = new AbortController();
     let changed = false;
@@ -242,6 +269,16 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     }
   }
 
+  // Sổ tay agent Sếp viết cho brand (và sổ tay SEO website) mà phòng cần đọc. Chỉ đưa file có thật trên máy.
+  function soTayFor(t, room) {
+    const st = meta.soTay || {}, root = cfg.agentDocsRoot;
+    if (!root || !fs.existsSync(root)) return [];
+    const keys = room === "xu-huong" ? Object.keys(st)
+      : [t.brand, ...(WEB_DOC_ROOMS.has(room) || (t.pipeline || []).includes("viet-web") ? ["WEB"] : [])];
+    return [...new Set(keys)].filter((k) => st[k] && fs.existsSync(path.join(root, st[k])))
+      .map((k) => ({ key: k, file: path.join(root, st[k]) }));
+  }
+
   // ---- Phòng nội bộ: worker tự làm, không gọi Claude ----
   async function internal(t, room, dir) {
     let out;
@@ -275,6 +312,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       phong: Object.fromEntries(Object.entries(x.outputs || {}).map(([k, o]) => [roomName(k), {
         xong_luc: o.at, phut: o.secs ? Math.round(o.secs / 60) : null, chi_phi_usd: o.costUsd ?? null, tom_tat: o.summary || null,
         ...(["dang-bai", "dang-bai-lich", "phieu-base-xong", "lap-ke-hoach"].includes(k) ? { ket_qua: clipT(o.text, 2500) } : {}),
+        ...(["bao-cao", "xu-huong", "ke-hoach-thang", "nghien-cuu-thang"].includes(k) ? { ket_qua: clipT(o.text, 6000) } : {}),
       }])),
     }));
     const dinhKy = store.listRecurring ? await store.listRecurring().catch(() => []) : [];
@@ -337,7 +375,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       const nx = t.pipeline[t.step + 1];
       const warn = nx === "dang-bai-lich" ? "\n⚠️ Đây là PHIẾU ĐĂNG: bấm Duyệt nghĩa là cho phòng Đăng bài tự đăng / hẹn giờ đúng như phiếu."
         : nx === "tach-viec" ? "\n⚠️ Đây là KẾ HOẠCH: bấm Duyệt nghĩa là văn phòng tự tạo các việc trong kế hoạch và giao cho các phòng."
-        : nx === "luu-thu-vien" ? "\nDuyệt xong, báo cáo được lưu vào Thư viện (loại Đối thủ) để các phòng viết bài tham khảo." : "";
+        : nx === "luu-thu-vien" ? `\nDuyệt xong, bản này được lưu vào Thư viện (loại ${saveLabel(prev)}) để các phòng tham khảo.` : "";
       await tg.send(`Cần duyệt ${label(t)}\nPhòng ${esc(roomName(prev))} đã làm xong:${warn}\n\n${esc(body)}${o.text && o.text.length > 2800 ? "\n…" : ""}`,
         [[{ text: nx === "dang-bai-lich" ? "Duyệt & cho đăng" : nx === "tach-viec" ? "Duyệt & tạo việc" : "Duyệt", callback_data: `ok:${t.id}` }, { text: "Yêu cầu sửa", callback_data: `sua:${t.id}` }], ...appBtn()], opts);
     } else if (k === "hoi") {
@@ -450,4 +488,4 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, pausedUntil: () => pausedUntil };
 }
 
-module.exports = { createEngine, taskDir, slug, exportVideo, exportOutput, INTERNAL };
+module.exports = { createEngine, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };

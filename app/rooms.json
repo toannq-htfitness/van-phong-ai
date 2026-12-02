@@ -1,70 +1,495 @@
 {
-  "_ghi_chu": "Danh sách phòng, quy trình và thương hiệu. App và worker cùng đọc file này. 'bat': true = phòng chạy tự động. 'nha': gộp nhiều phòng thành một ô trong ngôi nhà. 'noi_bo': worker tự làm, không gọi Claude. 'ke_hoach': false = phòng Lập kế hoạch không được dùng quy trình này cho việc con.",
+  "_ghi_chu": "Danh sách phòng, quy trình và thương hiệu. App và worker cùng đọc file này. 'bat': true = phòng chạy tự động. 'nha': gộp nhiều phòng thành một ô trong ngôi nhà. 'noi_bo': worker tự làm, không gọi Claude. 'ke_hoach': false = phòng Lập kế hoạch không được dùng quy trình này cho việc con. 'so_tay': sổ tay agent của từng brand (file .md trong thư mục agentDocsRoot của worker), WEB = sổ tay SEO website.",
   "phong": [
-    { "ma": "hoc-kien-thuc", "ten": "Học kiến thức mới", "bat": false },
-    { "ma": "quet-doi-thu", "ten": "Quét đối thủ", "bat": true, "nha": "Quét đối thủ" },
-    { "ma": "luu-thu-vien", "ten": "Quét đối thủ · lưu Thư viện", "bat": true, "nha": "Quét đối thủ", "noi_bo": true },
-    { "ma": "lap-ke-hoach", "ten": "Lập kế hoạch", "bat": true, "nha": "Lập kế hoạch" },
-    { "ma": "tach-viec", "ten": "Lập kế hoạch · tạo việc", "bat": true, "nha": "Lập kế hoạch", "noi_bo": true },
-    { "ma": "viet-content", "ten": "Viết content", "bat": true },
-    { "ma": "design-anh", "ten": "Design ảnh", "bat": true },
-    { "ma": "edit-video", "ten": "Edit video", "bat": true },
-    { "ma": "phieu-base", "ten": "Phiếu base · đọc order", "bat": true, "nha": "Phiếu base" },
-    { "ma": "phieu-base-xong", "ten": "Phiếu base · tạo / cập nhật", "bat": true, "nha": "Phiếu base" },
-    { "ma": "dang-bai", "ten": "Đăng bài · lập phiếu", "bat": true, "nha": "Đăng bài" },
-    { "ma": "dang-bai-lich", "ten": "Đăng bài · lên lịch", "bat": true, "nha": "Đăng bài" },
-    { "ma": "bao-cao", "ten": "Báo cáo", "bat": true },
-    { "ma": "nha-sep", "ten": "Nhà Sếp", "bat": true, "nguoi": true }
+    {
+      "ma": "hoc-kien-thuc",
+      "ten": "Học kiến thức mới",
+      "bat": false
+    },
+    {
+      "ma": "xu-huong",
+      "ten": "Săn xu hướng",
+      "bat": true,
+      "nha": "Nghiên cứu"
+    },
+    {
+      "ma": "quet-doi-thu",
+      "ten": "Quét đối thủ",
+      "bat": true,
+      "nha": "Nghiên cứu"
+    },
+    {
+      "ma": "nghien-cuu-thang",
+      "ten": "Nghiên cứu tháng",
+      "bat": true,
+      "nha": "Nghiên cứu"
+    },
+    {
+      "ma": "luu-thu-vien",
+      "ten": "Lưu vào Thư viện",
+      "bat": true,
+      "nha": "Nghiên cứu",
+      "noi_bo": true
+    },
+    {
+      "ma": "ke-hoach-thang",
+      "ten": "Lập kế hoạch · tháng",
+      "bat": true,
+      "nha": "Lập kế hoạch"
+    },
+    {
+      "ma": "lap-ke-hoach",
+      "ten": "Lập kế hoạch · tuần",
+      "bat": true,
+      "nha": "Lập kế hoạch"
+    },
+    {
+      "ma": "tach-viec",
+      "ten": "Lập kế hoạch · tạo việc",
+      "bat": true,
+      "nha": "Lập kế hoạch",
+      "noi_bo": true
+    },
+    {
+      "ma": "viet-content",
+      "ten": "Viết content",
+      "bat": true,
+      "nha": "Viết content"
+    },
+    {
+      "ma": "viet-web",
+      "ten": "Viết bài web (SEO)",
+      "bat": true,
+      "nha": "Viết content"
+    },
+    {
+      "ma": "design-anh",
+      "ten": "Design ảnh",
+      "bat": true
+    },
+    {
+      "ma": "kich-ban",
+      "ten": "Kịch bản quay",
+      "bat": true,
+      "nha": "Video"
+    },
+    {
+      "ma": "edit-video",
+      "ten": "Edit video",
+      "bat": true,
+      "nha": "Video"
+    },
+    {
+      "ma": "phieu-base",
+      "ten": "Phiếu base · đọc order",
+      "bat": true,
+      "nha": "Phiếu base"
+    },
+    {
+      "ma": "phieu-base-xong",
+      "ten": "Phiếu base · tạo / cập nhật",
+      "bat": true,
+      "nha": "Phiếu base"
+    },
+    {
+      "ma": "dang-bai",
+      "ten": "Đăng bài · lập phiếu",
+      "bat": true,
+      "nha": "Đăng bài"
+    },
+    {
+      "ma": "dang-bai-lich",
+      "ten": "Đăng bài · lên lịch",
+      "bat": true,
+      "nha": "Đăng bài"
+    },
+    {
+      "ma": "bao-cao",
+      "ten": "Báo cáo",
+      "bat": true
+    },
+    {
+      "ma": "nha-sep",
+      "ten": "Nhà Sếp",
+      "bat": true,
+      "nguoi": true
+    }
   ],
   "quy_trinh": [
-    { "ma": "bai-viet", "ten": "Bài viết", "buoc": ["viet-content", "nha-sep"] },
-    { "ma": "bai-viet-anh", "ten": "Bài viết + ảnh", "buoc": ["viet-content", "nha-sep", "design-anh", "nha-sep"] },
-    { "ma": "anh", "ten": "Chỉ ảnh", "buoc": ["design-anh", "nha-sep"] },
-    { "ma": "bai-viet-anh-dang", "ten": "Bài viết + ảnh + đăng", "buoc": ["viet-content", "nha-sep", "design-anh", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] },
-    { "ma": "video", "ten": "Dựng video", "buoc": ["edit-video", "nha-sep"] },
-    { "ma": "video-dang", "ten": "Dựng video + đăng", "buoc": ["edit-video", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] },
-    { "ma": "dang-co-san", "ten": "Đăng nội dung có sẵn", "buoc": ["dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] },
-    { "ma": "phieu-base-tao", "ten": "Tạo phiếu base cho bài đã đăng", "buoc": ["phieu-base-xong"] },
-    { "ma": "phieu-base-anh", "ten": "Phiếu base: bài + ảnh", "buoc": ["phieu-base", "viet-content", "nha-sep", "design-anh", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] },
-    { "ma": "phieu-base-video", "ten": "Phiếu base: video", "buoc": ["phieu-base", "edit-video", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] },
-    { "ma": "quet-doi-thu", "ten": "Quét đối thủ", "buoc": ["quet-doi-thu", "nha-sep", "luu-thu-vien"], "ke_hoach": false },
-    { "ma": "ke-hoach", "ten": "Lập kế hoạch nội dung", "buoc": ["lap-ke-hoach", "nha-sep", "tach-viec"], "ke_hoach": false },
-    { "ma": "bao-cao", "ten": "Báo cáo", "buoc": ["bao-cao"], "ke_hoach": false }
+    {
+      "ma": "bai-viet",
+      "ten": "Bài viết",
+      "buoc": [
+        "viet-content",
+        "nha-sep"
+      ]
+    },
+    {
+      "ma": "bai-viet-anh",
+      "ten": "Bài viết + ảnh",
+      "buoc": [
+        "viet-content",
+        "nha-sep",
+        "design-anh",
+        "nha-sep"
+      ]
+    },
+    {
+      "ma": "anh",
+      "ten": "Chỉ ảnh",
+      "buoc": [
+        "design-anh",
+        "nha-sep"
+      ]
+    },
+    {
+      "ma": "bai-viet-anh-dang",
+      "ten": "Bài viết + ảnh + đăng",
+      "buoc": [
+        "viet-content",
+        "nha-sep",
+        "design-anh",
+        "nha-sep",
+        "dang-bai",
+        "nha-sep",
+        "dang-bai-lich",
+        "phieu-base-xong"
+      ]
+    },
+    {
+      "ma": "video",
+      "ten": "Dựng video",
+      "buoc": [
+        "edit-video",
+        "nha-sep"
+      ]
+    },
+    {
+      "ma": "video-dang",
+      "ten": "Dựng video + đăng",
+      "buoc": [
+        "edit-video",
+        "nha-sep",
+        "dang-bai",
+        "nha-sep",
+        "dang-bai-lich",
+        "phieu-base-xong"
+      ]
+    },
+    {
+      "ma": "bai-web",
+      "ten": "Bài web SEO + đăng",
+      "buoc": [
+        "viet-web",
+        "nha-sep",
+        "dang-bai",
+        "nha-sep",
+        "dang-bai-lich",
+        "phieu-base-xong"
+      ]
+    },
+    {
+      "ma": "bai-web-nhap",
+      "ten": "Bài web SEO (chỉ viết)",
+      "buoc": [
+        "viet-web",
+        "nha-sep"
+      ]
+    },
+    {
+      "ma": "kich-ban",
+      "ten": "Kịch bản quay",
+      "buoc": [
+        "kich-ban",
+        "nha-sep"
+      ]
+    },
+    {
+      "ma": "quay-dung-dang",
+      "ten": "Kịch bản → quay → dựng → đăng",
+      "buoc": [
+        "kich-ban",
+        "nha-sep",
+        "edit-video",
+        "nha-sep",
+        "dang-bai",
+        "nha-sep",
+        "dang-bai-lich",
+        "phieu-base-xong"
+      ]
+    },
+    {
+      "ma": "dang-co-san",
+      "ten": "Đăng nội dung có sẵn",
+      "buoc": [
+        "dang-bai",
+        "nha-sep",
+        "dang-bai-lich",
+        "phieu-base-xong"
+      ]
+    },
+    {
+      "ma": "phieu-base-tao",
+      "ten": "Tạo phiếu base cho bài đã đăng",
+      "buoc": [
+        "phieu-base-xong"
+      ]
+    },
+    {
+      "ma": "phieu-base-anh",
+      "ten": "Phiếu base: bài + ảnh",
+      "buoc": [
+        "phieu-base",
+        "viet-content",
+        "nha-sep",
+        "design-anh",
+        "nha-sep",
+        "dang-bai",
+        "nha-sep",
+        "dang-bai-lich",
+        "phieu-base-xong"
+      ]
+    },
+    {
+      "ma": "phieu-base-video",
+      "ten": "Phiếu base: video",
+      "buoc": [
+        "phieu-base",
+        "edit-video",
+        "nha-sep",
+        "dang-bai",
+        "nha-sep",
+        "dang-bai-lich",
+        "phieu-base-xong"
+      ]
+    },
+    {
+      "ma": "quet-doi-thu",
+      "ten": "Quét đối thủ",
+      "buoc": [
+        "quet-doi-thu",
+        "nha-sep",
+        "luu-thu-vien"
+      ],
+      "ke_hoach": false
+    },
+    {
+      "ma": "ke-hoach",
+      "ten": "Kế hoạch tuần",
+      "buoc": [
+        "lap-ke-hoach",
+        "nha-sep",
+        "tach-viec"
+      ],
+      "ke_hoach": false
+    },
+    {
+      "ma": "bao-cao",
+      "ten": "Báo cáo",
+      "buoc": [
+        "bao-cao"
+      ],
+      "ke_hoach": false
+    },
+    {
+      "ma": "xu-huong",
+      "ten": "Săn xu hướng tuần (2 topic → bài tuần sau)",
+      "buoc": [
+        "xu-huong",
+        "nha-sep",
+        "tach-viec"
+      ],
+      "ke_hoach": false
+    },
+    {
+      "ma": "hop-tuan",
+      "ten": "Họp thứ 6: báo cáo + kế hoạch tuần",
+      "buoc": [
+        "bao-cao",
+        "lap-ke-hoach",
+        "nha-sep",
+        "tach-viec"
+      ],
+      "ke_hoach": false
+    },
+    {
+      "ma": "ke-hoach-thang",
+      "ten": "Nghiên cứu + kế hoạch tháng (ngày 25)",
+      "buoc": [
+        "nghien-cuu-thang",
+        "nha-sep",
+        "luu-thu-vien",
+        "ke-hoach-thang",
+        "nha-sep",
+        "luu-thu-vien"
+      ],
+      "ke_hoach": false
+    }
   ],
   "thuong_hieu": [
-    { "ma": "HFP", "ten": "HT Fitness Private", "nhom": "HT" },
-    { "ma": "HFA", "ten": "HT Fitness Active", "nhom": "HT" },
-    { "ma": "HFI", "ten": "HT Fitness Institute", "nhom": "HT" },
-    { "ma": "TLG", "ten": "The Legend Gym", "nhom": "HT" },
-    { "ma": "STEPUP", "ten": "CLB Step Up" },
-    { "ma": "CA-NHAN", "ten": "Cá nhân" }
+    {
+      "ma": "HFP",
+      "ten": "HT Fitness Private",
+      "nhom": "HT"
+    },
+    {
+      "ma": "HFA",
+      "ten": "HT Fitness Active",
+      "nhom": "HT"
+    },
+    {
+      "ma": "HFI",
+      "ten": "HT Fitness Institute",
+      "nhom": "HT"
+    },
+    {
+      "ma": "TLG",
+      "ten": "The Legend Gym",
+      "nhom": "HT"
+    },
+    {
+      "ma": "STEPUP",
+      "ten": "CLB Step Up"
+    },
+    {
+      "ma": "CA-NHAN",
+      "ten": "Cá nhân"
+    }
   ],
   "trang_dang": [
-    { "ten": "FB · HT Fitness Private", "brand": ["HFP"] },
-    { "ten": "FB · HFP Bình Tây", "brand": ["HFP"] },
-    { "ten": "FB · HFP Times", "brand": ["HFP"] },
-    { "ten": "FB · HT Fitness Active", "brand": ["HFA", "HFP"], "ghi_chu": { "HFP": "chỉ bài về giá trị HLV", "HFA": "mọi cơ sở trừ Phú Nhuận" } },
-    { "ten": "FB · The Legend Gym", "brand": ["TLG", "HFA"], "ghi_chu": { "HFA": "chỉ bài cơ sở Phú Nhuận", "TLG": "dùng chung TLG và TNGG" } },
-    { "ten": "FB · CLB Step Up", "brand": ["STEPUP"] },
-    { "ten": "TikTok · @thelegendgym", "brand": ["TLG"] },
-    { "ten": "Web · private.htfitness.vn", "brand": ["HFP"] }
+    {
+      "ten": "FB · HT Fitness Private",
+      "brand": [
+        "HFP"
+      ]
+    },
+    {
+      "ten": "FB · HFP Bình Tây",
+      "brand": [
+        "HFP"
+      ]
+    },
+    {
+      "ten": "FB · HFP Times",
+      "brand": [
+        "HFP"
+      ]
+    },
+    {
+      "ten": "FB · HT Fitness Active",
+      "brand": [
+        "HFA",
+        "HFP"
+      ],
+      "ghi_chu": {
+        "HFP": "chỉ bài về giá trị HLV",
+        "HFA": "mọi cơ sở trừ Phú Nhuận"
+      }
+    },
+    {
+      "ten": "FB · The Legend Gym",
+      "brand": [
+        "TLG",
+        "HFA"
+      ],
+      "ghi_chu": {
+        "HFA": "chỉ bài cơ sở Phú Nhuận",
+        "TLG": "dùng chung TLG và TNGG"
+      }
+    },
+    {
+      "ten": "FB · CLB Step Up",
+      "brand": [
+        "STEPUP"
+      ]
+    },
+    {
+      "ten": "TikTok · @thelegendgym",
+      "brand": [
+        "TLG"
+      ]
+    },
+    {
+      "ten": "Web · private.htfitness.vn",
+      "brand": [
+        "HFP",
+        "HFA"
+      ],
+      "ghi_chu": {
+        "HFA": "bài kiến thức / cơ sở HFA trên cùng website"
+      }
+    }
   ],
   "nhom_tu_lieu": [
-    { "ma": "HT", "ten": "Hệ HT (HFP, HFA, HFI, TLG)" }
+    {
+      "ma": "HT",
+      "ten": "Hệ HT (HFP, HFA, HFI, TLG)"
+    }
   ],
   "loai_tu_lieu": [
-    { "ma": "ho-so", "ten": "Hồ sơ thương hiệu" },
-    { "ma": "usp", "ten": "USP & dịch vụ" },
-    { "ma": "quy-chuan", "ten": "Quy chuẩn (màu, font, văn phong)" },
-    { "ma": "logo", "ten": "Logo & nhận diện" },
-    { "ma": "tu-lieu", "ten": "Tư liệu (ảnh, video, tài liệu)" },
-    { "ma": "doi-thu", "ten": "Đối thủ (danh sách, báo cáo quét)" },
-    { "ma": "ghi-chu", "ten": "Ghi chú khác" }
+    {
+      "ma": "ho-so",
+      "ten": "Hồ sơ thương hiệu"
+    },
+    {
+      "ma": "usp",
+      "ten": "USP & dịch vụ"
+    },
+    {
+      "ma": "quy-chuan",
+      "ten": "Quy chuẩn (màu, font, văn phong)"
+    },
+    {
+      "ma": "logo",
+      "ten": "Logo & nhận diện"
+    },
+    {
+      "ma": "tu-lieu",
+      "ten": "Tư liệu (ảnh, video, tài liệu)"
+    },
+    {
+      "ma": "doi-thu",
+      "ten": "Đối thủ (danh sách, báo cáo quét)"
+    },
+    {
+      "ma": "nguon",
+      "ten": "Nguồn quét (xu hướng, KOL/KOC, kênh học)"
+    },
+    {
+      "ma": "nghien-cuu",
+      "ten": "Nghiên cứu khách hàng & thị trường"
+    },
+    {
+      "ma": "ke-hoach",
+      "ten": "Kế hoạch tháng & lịch quay"
+    },
+    {
+      "ma": "ghi-chu",
+      "ten": "Ghi chú khác"
+    }
   ],
   "muc_khan": [
-    { "so": 1, "ten": "Gấp" },
-    { "so": 2, "ten": "Cao" },
-    { "so": 3, "ten": "Thường" },
-    { "so": 4, "ten": "Thấp" }
-  ]
+    {
+      "so": 1,
+      "ten": "Gấp"
+    },
+    {
+      "so": 2,
+      "ten": "Cao"
+    },
+    {
+      "so": 3,
+      "ten": "Thường"
+    },
+    {
+      "so": 4,
+      "ten": "Thấp"
+    }
+  ],
+  "so_tay": {
+    "HFP": "HFP_MARKETING_AGENT.md",
+    "HFA": "HFA_MONTHLY_MARKETING_AGENT.md",
+    "TLG": "TLG_MARKETING_AGENT.md",
+    "WEB": "HT_Fitness_Website_SEO_Lead_Agent.md"
+  }
 }
