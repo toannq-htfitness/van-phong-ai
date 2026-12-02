@@ -395,7 +395,10 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       await tg.send(`Cần anh trả lời ${label(t)}\nPhòng ${esc(roomName(t.room))} hỏi:\n\n${esc(t.ask)}`,
         [[{ text: "Trả lời", callback_data: `tl:${t.id}` }], ...appBtn()], opts);
     } else {
-      await tg.send(`Cần anh gửi dữ liệu ${label(t)}\n\n${esc(t.brief || "")}`.trim(),
+      const footage = t.pipeline[t.step + 1] === "edit-video" && t.pipeline.includes("kich-ban");
+      await tg.send(footage
+        ? `🎬 Chờ footage ${label(t)}\nKịch bản đã duyệt. Quay xong anh bấm "Gửi dữ liệu", dán link thư mục footage trên Drive để phòng Edit dựng.`
+        : `Cần anh gửi dữ liệu ${label(t)}\n\n${esc(t.brief || "")}`.trim(),
         [[{ text: "Gửi dữ liệu", callback_data: `tl:${t.id}` }], ...appBtn()], opts);
     }
   }

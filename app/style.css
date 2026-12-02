@@ -197,3 +197,23 @@ button:disabled { opacity: .5; cursor: default; }
 .tk .muted { color: var(--muted); }
 .tk-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .card .why { color: var(--accent); font-weight: 600; }
+
+/* Văn phòng 3D (Bản 2) */
+.o3d-tools { margin-left: auto; display: flex; gap: 6px; }
+.o3d { position: relative; height: min(64vh, 540px); min-height: 320px; margin: 8px 0 6px; border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: var(--card-2); touch-action: none; }
+.o3d.loading::after { content: "Đang dựng văn phòng 3D…"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 14px; }
+.o3d-stage, .o3d-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+.o3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.o3d-lbl { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 3px 8px; border-radius: 9px; border: 1px solid var(--line); background: color-mix(in srgb, var(--card) 88%, transparent);
+  color: var(--ink); font-size: 12px; line-height: 1.25; white-space: nowrap; cursor: pointer; box-shadow: var(--shadow); max-width: 150px; min-height: 0; }
+.o3d-lbl span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 134px; }
+.o3d-lbl small { font-size: 11px; color: var(--muted); }
+.o3d-lbl b { font-weight: 600; } .o3d-lbl b.d { color: var(--ok); } .o3d-lbl b.w { color: var(--u2); } .o3d-lbl b.e { color: var(--u1); }
+.o3d-lbl.busy { border-color: var(--ok); } .o3d-lbl.wait { border-color: var(--u2); }
+.o3d-legend { font-size: 12px; color: var(--muted); margin: 0 0 12px; line-height: 1.7; }
+.o3d-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 6px; vertical-align: -1px; }
+.o3d-legend .l-d { background: #3ddc84; } .o3d-legend .l-q { background: #9a9a9a; } .o3d-legend .l-w { background: #ffb020; } .o3d-legend .l-e { background: #ff4040; }
+.room.flash { outline: 3px solid var(--accent); outline-offset: 2px; transition: outline-color .3s; }
+@media (max-width: 520px) { .o3d { height: 58vh; } .o3d-lbl { font-size: 10px; padding: 1px 5px; border-radius: 7px; } .o3d-lbl small { display: none; } .o3d-lbl.wait small, .o3d-lbl.err small { display: block; font-size: 10px; } #phongSum { display: none; } }
+#view-phong > .sec-title { justify-content: flex-start; gap: 8px; align-items: center; }

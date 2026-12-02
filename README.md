@@ -115,6 +115,12 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 - Phòng dùng Chrome chạy trên Chrome thật của anh (đã đăng nhập sẵn), mở tab riêng; chỉ một phòng Chrome chạy một lúc. Để Chrome mở khi muốn các phòng này làm việc.
 - `maxParallel` trong `worker/config.json` = số việc chạy cùng lúc (mặc định 2: video dài không chặn viết bài).
 
+## Lưu đồ và văn phòng 3D
+
+- Lưu đồ thống nhất giữa các phòng: [docs/luu-do.md](docs/luu-do.md) (đầu vào → chiến lược theo nhịp → tách việc → sản xuất → Sếp duyệt → phát hành → Tony đánh giá → quay lại kế hoạch).
+- Tab **Các phòng** có văn phòng 3D (Bản 2): mỗi nhà là một nhóm phòng, xếp theo lưu đồ; mỗi robot là một việc (màu thân theo brand, đèn trên đầu: xanh đang làm, xám xếp hàng, cam chờ anh, đỏ lỗi). Việc chuyển bước thì robot đi bộ sang nhà mới; xong thì ra cổng; phòng rảnh thì robot ngồi Căng tin. Chạm robot để mở việc, chạm tên nhà để xem danh sách, kéo để xoay, chụm để phóng to; nút ↺ về góc gốc, "Ẩn 3D" để chỉ xem danh sách.
+- Cần mạng để tải three.js lần đầu. Xem thử không cần đăng nhập: thêm `?demo` vào cuối địa chỉ app.
+
 ## Nhà Thư viện
 
 Tab **Thư viện** giữ tư liệu cho các phòng: hồ sơ thương hiệu, USP & dịch vụ, quy chuẩn (màu, font, văn phong), logo, tư liệu (ảnh, PDF…), ghi chú.

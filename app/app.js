@@ -2,12 +2,13 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const CFG = window.VP_CONFIG || {};
-const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey;
+const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey || new URLSearchParams(location.search).has("demo");
 
 let META, ROOMS = {}, tasks = [], tab = "sep", openId = null, brandFilter = "";
 let dinhKy = []; // việc định kỳ
 let docs = [], libType = "", libOpen = null; // Thư viện: libOpen = id | "new" | { edit: id }
-try { brandFilter = localStorage.getItem("vp-brand") || ""; tab = localStorage.getItem("vp-tab") || "sep"; } catch {}
+let view3d = true, o3d = null, o3dLoading = false; // Văn phòng 3D (Bản 2)
+try { brandFilter = localStorage.getItem("vp-brand") || ""; tab = localStorage.getItem("vp-tab") || "sep"; view3d = localStorage.getItem("vp-3d") !== "0"; } catch {}
 
 // ---------- Logic chung (giống trigger tasks_normalize trong schema.sql) ----------
 function normalize(t, old) {
@@ -101,6 +102,10 @@ function makeDemo() {
       ask: "Album dạng nào? a) 4 ảnh vuông  b) 1 ảnh ngang + 3 ảnh vuông", brief: "Ảnh khai trương, dùng logo HFA." },
     { title: "Ảnh từ buổi quay hôm thứ 7", brand: "HFP", urgency: 3, pipeline: ["nha-sep", "design-anh", "nha-sep"], step: 0, status: "cho", created_at: h(1), brief: "Anh gửi link Drive source ảnh buổi quay." },
     { title: "Lịch học hè Step Up", brand: "STEPUP", urgency: 4, pipeline: ["viet-content", "nha-sep"], step: 0, status: "cho", created_at: h(0.5), brief: "Thông báo lịch học hè, 3 ca/tuần." },
+    { title: "Video tour cơ sở Thái Hà", brand: "HFA", urgency: 2, pipeline: ["kich-ban", "nha-sep", "nha-sep", "edit-video", "nha-sep"], step: 3, status: "cho", created_at: h(4), brief: "Dựng từ buổi quay T5." },
+    { title: "Kế hoạch tháng 01/2027 · TLG", brand: "TLG", urgency: 2, pipeline: ["nghien-cuu-thang", "nha-sep", "luu-thu-vien", "ke-hoach-thang", "nha-sep", "luu-thu-vien"], step: 0, status: "cho", created_at: h(2), brief: "Nghiên cứu khách + đối thủ." },
+    { title: "Bài web: tập sức mạnh tuổi 40", brand: "HFP", urgency: 3, pipeline: ["viet-web", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"], step: 2, status: "cho", created_at: h(6), brief: "Từ khóa: tập sức mạnh tuổi 40." },
+    { title: "Phiếu base reel VĐV", brand: "TLG", urgency: 3, pipeline: ["phieu-base-xong"], step: 0, status: "loi", created_at: h(8), last_error: "Base chưa đăng nhập", brief: "Link bài đã đăng." },
     { title: "Bài cảm ơn khách hàng tháng 11", brand: "HFP", urgency: 3, pipeline: ["viet-content", "nha-sep"], step: 2, status: "xong", created_at: h(30),
       outputs: { "viet-content": { at: h(26), text: "## Bài viết\nCảm ơn anh chị đã đồng hành cùng HT Fitness trong tháng 11…" } } },
   ].map((t, i) => normalize({ id: i + 1, outputs: {}, attempts: 0, ...t }));
@@ -227,13 +232,34 @@ function renderPhong() {
     const parts = [doing.length ? "Đang làm" : "", queued ? `${queued} xếp hàng` : "", asking ? `${asking} chờ anh trả lời` : ""].filter(Boolean);
     const state = !r.bat ? "Sắp mở" : r.nguoi ? `${here.length} việc chờ anh` : parts.length ? parts.join(" · ") : "Trống";
     const bots = r.nguoi || !r.bat ? "" : `<span class="bot" aria-hidden="true"><i class="${doing.length ? "" : "rest"}"></i></span>`;
-    return { r, html: `<div class="room ${cls}"><h3>${esc(r.ten)}</h3><div class="room-state">${bots}${esc(state)}</div>${here.length ? `<ul>${here.slice(0, 5).map((t) => `<li><button data-open="${t.id}"><span class="dot u${t.urgency}"></span><span>${t.status === "dang-lam" ? "▶ " : !r.nguoi && t.status === "cho-sep" ? "? " : ""}${esc(t.title)}</span></button></li>`).join("")}${here.length > 5 ? `<li class="muted" style="font-size:12px">+${here.length - 5} việc nữa</li>` : ""}</ul>` : ""}</div>`, idle: r.bat && !r.nguoi && !doing.length };
+    return { r, html: `<div class="room ${cls}" data-house="${esc(r.key)}"><h3>${esc(r.ten)}</h3><div class="room-state">${bots}${esc(state)}</div>${here.length ? `<ul>${here.slice(0, 5).map((t) => `<li><button data-open="${t.id}"><span class="dot u${t.urgency}"></span><span>${t.status === "dang-lam" ? "▶ " : !r.nguoi && t.status === "cho-sep" ? "? " : ""}${esc(t.title)}</span></button></li>`).join("")}${here.length > 5 ? `<li class="muted" style="font-size:12px">+${here.length - 5} việc nữa</li>` : ""}</ul>` : ""}</div>`, idle: r.bat && !r.nguoi && !doing.length };
   });
   const idle = tiles.filter((x) => x.idle).map((x) => x.r.ten);
-  const canteen = `<div class="room canteen"><h3>Căng tin</h3><div class="room-state">${idle.length ? `<span class="bot" aria-hidden="true">${idle.map(() => '<i class="rest"></i>').join("")}</span> Đang nghỉ: ${esc(idle.join(", "))}` : "Không ai nghỉ, cả nhà đang làm"}</div></div>`;
+  const canteen = `<div class="room canteen" data-house="_canteen"><h3>Căng tin</h3><div class="room-state">${idle.length ? `<span class="bot" aria-hidden="true">${idle.map(() => '<i class="rest"></i>').join("")}</span> Đang nghỉ: ${esc(idle.join(", "))}` : "Không ai nghỉ, cả nhà đang làm"}</div></div>`;
   const nDocs = docs.filter(inBrand).length;
-  const lib = `<button class="room lib" data-go="thuvien"><h3>Thư viện</h3><div class="room-state">${nDocs} tư liệu · hồ sơ, USP, quy chuẩn, logo — các phòng đọc trước khi làm</div></button>`;
-  $("#view-phong").innerHTML = `<div class="sec-title"><h2>Ngôi nhà</h2><small>${live.filter((t) => t.status === "dang-lam").length} phòng đang làm</small></div><div class="house">${tiles.map((x) => x.html).join("")}${lib}${canteen}</div>`;
+  const lib = `<button class="room lib" data-go="thuvien" data-house="_lib"><h3>Thư viện</h3><div class="room-state">${nDocs} tư liệu · hồ sơ, USP, quy chuẩn, logo — các phòng đọc trước khi làm</div></button>`;
+  $("#phongSum").textContent = `${live.filter((t) => t.status === "dang-lam").length} phòng đang làm`;
+  $("#phongList").innerHTML = `<div class="house">${tiles.map((x) => x.html).join("")}${lib}${canteen}</div>`;
+  render3d(groups, visible().filter((t) => !["xong", "huy"].includes(t.status)), idle.length);
+}
+
+// Văn phòng 3D: tải three.js khi mở tab lần đầu; không có WebGL / mất mạng thì chỉ hiện danh sách.
+function render3d(groups, live, resting) {
+  const on = tab === "phong" && view3d;
+  $("#o3d").hidden = !view3d; $("#o3dLegend").hidden = !view3d; $("#o3dReset").hidden = !view3d || !o3d;
+  $("#o3dToggle").textContent = view3d ? "Ẩn 3D" : "Xem 3D";
+  const state = { groups, tasks: live, resting };
+  if (o3d) { o3d.update(state); o3d.setVisible(on); return; }
+  if (!on || o3dLoading) return;
+  o3dLoading = true; $("#o3d").classList.add("loading");
+  import("./van-phong-3d.js").then((m) => {
+    o3d = m.mount($("#o3d"), {
+      onTask: (id) => { openId = id; libOpen = null; renderSheet(); },
+      onHouse: (key) => { const el = document.querySelector(`#phongList [data-house="${CSS.escape(key)}"]`); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1400); } },
+    });
+    $("#o3d").classList.remove("loading"); render();
+  }).catch(() => { $("#o3d").classList.remove("loading"); $("#o3d").innerHTML = '<p class="hint" style="padding:16px">Không tải được bản 3D (cần mạng và trình duyệt hỗ trợ WebGL). Danh sách bên dưới vẫn dùng bình thường.</p>'; })
+    .finally(() => { o3dLoading = false; });
 }
 
 function renderXong() {
@@ -390,6 +416,8 @@ async function reload() {
 
 // ---------- Sự kiện ----------
 function wire() {
+  $("#o3dToggle").addEventListener("click", () => { view3d = !view3d; try { localStorage.setItem("vp-3d", view3d ? "1" : "0"); } catch {} render(); });
+  $("#o3dReset").addEventListener("click", () => o3d && o3d.resetView());
   $("#tabs").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-tab]"); if (!b) return;
     tab = b.dataset.tab; try { localStorage.setItem("vp-tab", tab); } catch {}
@@ -488,7 +516,7 @@ function wire() {
     const f = META.quy_trinh.find((x) => x.ma === flowSel.value); if (!f) { $("#flowHint").textContent = ""; return; }
     const need = f.buoc[0] === "phieu-base" ? " — Dán link ticket Base vào Yêu cầu chi tiết."
       : f.buoc[0] === "phieu-base-xong" ? " — Dán link bài đã đăng vào Yêu cầu chi tiết (một hoặc nhiều Page)."
-      : f.buoc[0] === "kich-ban" ? " — Ghi chủ đề, cơ sở, ngày quay (mặc định T3 / T5). Quay xong, phòng video hỏi anh link footage."
+      : f.buoc[0] === "kich-ban" ? " — Ghi chủ đề, cơ sở, ngày quay (mặc định T3 / T5). Duyệt kịch bản → quay → anh gửi link footage → phòng Edit dựng."
       : f.buoc.includes("edit-video") ? " — Dán link Drive / thư mục footage vào Yêu cầu chi tiết."
       : f.buoc[0] === "dang-bai" ? " — Ghi nội dung / file cần đăng, trang và giờ nếu có."
       : f.buoc[0] === "lap-ke-hoach" ? " — Để trống: kế hoạch tuần sau (lấy từ kế hoạch tháng, 2 buổi quay T3 / T5, chừa chỗ bài xu hướng). Anh duyệt thì văn phòng tự tạo từng việc."
