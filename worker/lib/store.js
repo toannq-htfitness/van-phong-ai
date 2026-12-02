@@ -69,6 +69,17 @@ function createStore({ url, key }) {
       const rows = await req("PATCH", `/rest/v1/viec_dinh_ky?${q(filt)}`, fields, { Prefer: "return=representation" });
       return rows[0] || null;
     },
+    // Khung chat Tony trong app.
+    async chatPending() {
+      return req("GET", `/rest/v1/tony_chat?${q({ ai: "eq.sep", xu_ly: "eq.false", order: "id.asc", limit: 10 })}`);
+    },
+    async chatClaim(id) {
+      const rows = await req("PATCH", `/rest/v1/tony_chat?${q({ id: `eq.${id}`, xu_ly: "eq.false" })}`, { xu_ly: true }, { Prefer: "return=representation" });
+      return rows[0] || null;
+    },
+    async chatInsert(row) {
+      await req("POST", "/rest/v1/tony_chat", row);
+    },
     async insertDoc(row) {
       const rows = await req("POST", "/rest/v1/tu_lieu", row, { Prefer: "return=representation" });
       return rows[0];

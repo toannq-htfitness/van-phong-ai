@@ -88,6 +88,13 @@ async function main() {
   const tk = safe("thư ký", engine.secretary);
   await tk();
   setInterval(tk, 5 * 60000);
+  // Khung chat Tony trong app: quét tin mới mỗi 4 giây. Chưa tạo bảng tony_chat thì báo một lần, thử lại sau 10 phút.
+  let chatOffUntil = 0;
+  setInterval(async () => {
+    if (Date.now() < chatOffUntil) return;
+    try { await engine.appChat(); }
+    catch (e) { chatOffUntil = Date.now() + 10 * 60000; log(`[chat Tony] ${/tony_chat|PGRST205|404/.test(e.message) ? "chưa có bảng tony_chat: chạy supabase/tony-chat.sql trong Supabase" : e.message}`); }
+  }, 4000);
   const rem = safe("nhắc việc", engine.remind);
   await rem();
   setInterval(rem, 60000);

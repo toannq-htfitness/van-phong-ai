@@ -2,6 +2,7 @@
 // Bộ điều phối: lấy việc khẩn nhất → giao đúng phòng (Claude chạy skill) → chuyển khâu tiếp theo →
 // dừng ở Nhà Sếp chờ duyệt / trả lời → nhắc qua Telegram.
 const fs = require("fs");
+const { AsyncLocalStorage } = require("async_hooks");
 const path = require("path");
 const { buildPrompt, ROOM_TASK } = require("./prompts");
 const { esc } = require("./telegram");
@@ -121,7 +122,10 @@ const INTERNAL = {
   },
 };
 
-function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = () => Date.now() }) {
+function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, now = () => Date.now() }) {
+  // Tin Tony gửi đi theo kênh Sếp đang nhắn: Telegram, hoặc khung chat Tony trong app (bảng tony_chat).
+  const channel = new AsyncLocalStorage();
+  const tg = new Proxy(tgRaw, { get(o, k) { if (k === "send") { const c = channel.getStore(); if (c) return c.send; } const v = o[k]; return typeof v === "function" ? v.bind(o) : v; } });
   const { rooms, brands, urgency } = meta;
   const running = new Map(); // id -> { room, job }
   let lastLoginWarn = 0;
@@ -554,12 +558,28 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
   const orderFile = (key) => path.join(ledger.dir, `order-${key}.json`);
   async function tonyChat(text) {
     const live = await store.list({ status: "in.(cho,dang-lam,cho-sep,loi)" });
-    const open = live.slice(0, 60).map((t) => ({ id: t.id, title: t.title, brand: t.brand, status: t.status, room: roomName(t.room), kind: t.status === "cho-sep" ? kindOf(t) : "" }));
+    const ago = (t) => { const h = (now() - Date.parse(t.updated_at || t.created_at || now())) / 3600e3; return h < 1 ? "" : h < 48 ? `${Math.round(h)} giờ` : `${Math.round(h / 24)} ngày`; };
+    const open = live.slice(0, 60).map((t) => ({ id: t.id, title: t.title, brand: t.brand, status: t.status, room: roomName(t.room), kind: t.status === "cho-sep" ? kindOf(t) : "", age: ago(t) }));
     const m = mem();
     const history = m.history.filter((h) => now() - h.at < 6 * 3600e3).map((h) => `${h.who}: ${h.text}`);
     const samples = m.samples.slice(-12);
+    const errors = live.filter((t) => t.status === "loi").slice(0, 10).map((t) => ({ id: t.id, room: roomName(t.room), error: String(t.last_error || "").slice(0, 200), hint: Tony.explainError(t.last_error) }));
+    const cnt = (st) => live.filter((t) => t.status === st).length;
+    const stats = `${cnt("dang-lam")} đang làm, ${cnt("cho")} xếp hàng, ${cnt("cho-sep")} chờ Sếp, ${cnt("loi")} lỗi${now() < pausedUntil ? "; Claude đang hết hạn mức, các phòng nghỉ tới lúc reset" : ""}`;
+    // Việc Sếp nhắc tới (#số trong tin hoặc 6 giờ hội thoại gần đây, hoặc trùng tên việc) → kèm chi tiết.
+    const ids = new Set([...`${text} ${history.slice(-4).join(" ")}`.matchAll(/#(\d+)/g)].map((x) => +x[1]));
+    const low = text.toLowerCase();
+    for (const t of live) if (t.title && t.title.length > 6 && low.includes(t.title.toLowerCase().slice(0, 24))) ids.add(t.id);
+    const focus = [];
+    for (const id of [...ids].slice(0, 3)) {
+      const t = live.find((x) => x.id === id) || await store.get(id).catch(() => null);
+      if (!t) continue;
+      const outs = Object.entries(t.outputs || {}).sort((a, b) => Date.parse(b[1].at || 0) - Date.parse(a[1].at || 0));
+      focus.push({ id: t.id, title: t.title, brand: t.brand, status: t.status, room: roomName(t.room), flow: flowName(t.pipeline || []), brief: String(t.brief || "").slice(0, 500),
+        outRoom: outs[0] ? roomName(outs[0][0]) : "", output: outs[0] ? String(outs[0][1].text || outs[0][1].summary || "").slice(0, 900) : "", error: t.last_error ? `${String(t.last_error).slice(0, 300)} (${Tony.explainError(t.last_error)})` : "" });
+    }
     let out;
-    try { out = Tony.parseJson(await tonyLLM(Tony.orderPrompt({ text, now: now(), meta: { ...meta, brands }, open, flows: planFlows(meta, true), history, samples }))); }
+    try { out = Tony.parseJson(await tonyLLM(Tony.orderPrompt({ text, now: now(), meta: { ...meta, brands }, open, flows: planFlows(meta, true), history, samples, errors, focus, stats }))); }
     catch (e) { return tg.send(`🤖 ${esc(e.message)}`); }
     remember("Sếp", text);
     if (!out) { remember("Tony", "Em chưa rõ ý anh."); return tg.send("🤖 Em chưa rõ ý anh. Nói lại giúp em:\n- việc gì\n- brand / cơ sở nào\n- đăng đâu, khi nào"); }
@@ -579,6 +599,7 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       const k = kindOf(t), loai = k === "duyet" ? "sua" : "tra_loi";
       acts.push({ id: t.id, title: t.title, room: roomName(k === "duyet" ? t.pipeline[t.step - 1] : t.room), loai, noi_dung: String(a.noi_dung) });
     }
+    const retry = (Array.isArray(out.lam_lai) ? out.lam_lai : []).map(Number).filter((id) => live.some((t) => t.id === id && t.status === "loi"));
     if (out.lenh === "ban_tin") await digestNow();
     else if (out.lenh === "token") await usageNow();
     else if (out.lenh === "ds") await listWaiting();
@@ -586,18 +607,19 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       const ev = await createEvaluation();
       if (!out.tra_loi) out.tra_loi = ev ? `Em giao phòng đánh giá nội dung (việc #${ev.id}), xong em báo win / flop.` : "Hôm nay đã có việc đánh giá nội dung, xong em báo anh.";
     }
-    if (!items.length && !acts.length) return out.tra_loi || notes.length ? tg.send(`🤖 ${esc(out.tra_loi || "")}${notes.length ? `\n<i>${esc(notes.join("; "))}</i>` : ""}`) : null;
+    if (!items.length && !acts.length && !retry.length) return out.tra_loi || notes.length ? tg.send(`🤖 ${esc(out.tra_loi || "")}${notes.length ? `\n<i>${esc(notes.join("; "))}</i>` : ""}`) : null;
     const key = `${now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     fs.mkdirSync(ledger.dir, { recursive: true });
-    fs.writeFileSync(orderFile(key), JSON.stringify({ text, items, acts }));
+    fs.writeFileSync(orderFile(key), JSON.stringify({ text, items, acts, retry }));
     const L = [`🤖 ${esc(out.tra_loi || "Anh xác nhận nhé:")}`];
     if (items.length) L.push("", `<b>Giao ${items.length} việc</b>`, ...items.map((it, i) => {
       const where = it.lich_dang ? [(it.lich_dang.trang || []).join(", "), it.lich_dang.gio ? ThuKy.when(Date.parse(it.lich_dang.gio), now()) : ""].filter(Boolean).join(" · ") : "";
       return `${i + 1}. ${esc(it.title)}\n    ${[it.brand, flowName(it.pipeline), where, urgency[it.urgency]].filter(Boolean).map(esc).join(" · ")}`;
     }));
     if (acts.length) L.push("", "<b>Gửi phòng</b>", ...acts.map((a) => `- #${a.id} ${esc(a.title)} → ${esc(a.room)} (${a.loai === "sua" ? "sửa" : "trả lời"})\n${esc(a.noi_dung)}`));
+    if (retry.length) L.push("", "<b>Giao lại</b>", ...retry.map((id) => { const t = live.find((x) => x.id === id); return `- #${id} ${esc(t.title)} → ${esc(roomName(t.room))}`; }));
     if (notes.length) L.push("", `<i>${esc(notes.join("; "))}</i>`);
-    return tg.send(L.join("\n"), [[{ text: items.length ? "✅ Giao việc" : "✅ Gửi", callback_data: `tg:${key}` }, { text: "Bỏ", callback_data: `tb:${key}` }]]);
+    return tg.send(L.join("\n"), [[{ text: items.length ? "✅ Giao việc" : retry.length && !acts.length ? "✅ Giao lại" : "✅ Gửi", callback_data: `tg:${key}` }, { text: "Bỏ", callback_data: `tb:${key}` }]]);
   }
   const flowName = (buoc) => { const f = meta.pipelines.find((x) => JSON.stringify(x.buoc) === JSON.stringify(buoc)); return f ? f.ten : buoc.map(roomName).join(" › "); };
   async function confirmOrder(key) {
@@ -615,6 +637,11 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       const msg = `${a.noi_dung}\n\n(Nguyên văn Sếp: ${o.text})`;
       try { if (a.loai === "sua") await boss.revise(a.id, msg); else await boss.answer(a.id, msg); sent.push(`#${a.id} → ${esc(a.room)}`); }
       catch (e) { sent.push(`#${a.id}: ${esc(e.message)}`); }
+    }
+    for (const id of o.retry || []) {
+      const u = await store.patch(id, { status: "cho", attempts: 0, last_error: null }, { status: "loi" });
+      if (u) { await store.event(id, "giao-lai", u.room, "Sếp giao lại (qua Tony)"); sent.push(`#${id} giao lại → ${esc(roomName(u.room))}`); }
+      else sent.push(`#${id} không còn lỗi`);
     }
     return tg.send(`✅ Xong.${made.length ? `\nĐã giao:\n${made.map((x) => `- ${x}`).join("\n")}` : ""}${sent.length ? `\nĐã gửi phòng:\n${sent.map((x) => `- ${x}`).join("\n")}` : ""}`, appBtn());
   }
@@ -741,12 +768,43 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     if (/^\/danhgia/.test(ev.text)) { const t = await createEvaluation(); return tg.send(t ? `Đã giao đánh giá nội dung (việc #${t.id}), xong Tony báo win / flop.` : "Hôm nay đã có việc đánh giá nội dung."); }
     if (/^\/ds/.test(ev.text)) return listWaiting();
     if (/^\/(start|help|giup)/.test(ev.text)) return tg.send("🤖 Em là Tony, thư ký của anh. Anh cứ nhắn tự nhiên: giao việc, sửa bài, hỏi tình hình, token, nội dung nào win / flop. Lệnh nhanh: /tony bản tin, /ds việc chờ anh, /token hạn mức, /danhgia đánh giá nội dung.");
-    bg(tonyChat(ev.text));
+    bg(viaTelegram(ev.text, () => tonyChat(ev.text)));
+  }
+
+  // ---- Khung chat Tony trong app: Sếp nhắn (hoặc bấm nút) → Tony trả lời vào bảng tony_chat ----
+  const BTN = /^(tg|tb|lai|bt|tao):/;
+  const toApp = (kenh) => async (text, buttons) => {
+    const nut = (buttons || []).flat().filter((b) => b && b.callback_data && BTN.test(b.callback_data)).map((b) => ({ text: b.text, lenh: b.callback_data }));
+    if (store.chatInsert) await store.chatInsert({ ai: "tony", noi_dung: String(text || ""), nut: nut.length ? nut : null, kenh, xu_ly: true }).catch((e) => log(`[tony] không ghi được tin chat: ${e.message}`));
+  };
+  async function appChat() {
+    if (!store.chatPending) return;
+    for (const row of await store.chatPending()) {
+      if (!(await store.chatClaim(row.id))) continue;
+      const send = toApp("app");
+      const job = channel.run({ send }, async () => {
+        try {
+          if (row.lenh && BTN.test(row.lenh)) return await onTelegram({ kind: "callback", data: row.lenh });
+          const text = String(row.noi_dung || "").trim(); if (!text) return;
+          if (/^\/(tony|thuky|tk)\b/.test(text)) return await digestNow();
+          if (/^\/token/.test(text)) return await usageNow();
+          if (/^\/ds/.test(text)) return await listWaiting();
+          await tonyChat(text);
+        } catch (e) { await send(`🤖 ${esc(e.message || "Có lỗi, anh nhắn lại giúp em.")}`); }
+      });
+      bg(job);
+    }
+  }
+  // Tin Telegram Sếp nhắn Tony: vẫn trả lời qua Telegram, đồng thời ghi vào khung chat app để xem lại.
+  function viaTelegram(text, fn) {
+    if (store.chatInsert) store.chatInsert({ ai: "sep", noi_dung: text, kenh: "telegram", xu_ly: true }).catch(() => {});
+    const mirror = toApp("telegram");
+    return channel.run({ send: async (t, b, o) => { await mirror(t, b); return tgRaw.send(t, b, o); } }, fn);
   }
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); await Promise.all([...jobs]); }
 
-  return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, ledger, pausedUntil: () => pausedUntil };
+  return { appChat, tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, ledger, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };

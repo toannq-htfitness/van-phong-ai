@@ -101,6 +101,13 @@
       <div id="sheetBody"></div>
     </article>
   </div>
+  <button id="tonyBtn" class="tony-fab" type="button" aria-label="Chat với Tony" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#efe4d2"/><path d="M8 31c2-5 7-7 12-7s10 2 12 7v9H8z" fill="#2b2a29"/><circle cx="20" cy="19" r="10" fill="#f6d8c2"/><path d="M9.5 18c-.5-7 4-11 10.5-11s11 4 10.5 11c-2-3-5-4.5-8-4.2L19 16l-.5-2.3C15 14 12 15.5 9.5 18z" fill="#2a211c"/><path d="M14.5 20.5h3.2M22.3 20.5h3.2" stroke="#2a211c" stroke-width="1.3" stroke-linecap="round"/><circle cx="13.6" cy="23.2" r="1.6" fill="#f2a7a0" opacity=".7"/><circle cx="26.4" cy="23.2" r="1.6" fill="#f2a7a0" opacity=".7"/><path d="M19 25.2h2" stroke="#7a4a3a" stroke-width="1" stroke-linecap="round"/><rect x="26" y="29" width="5" height="6" rx="1.2" fill="#f2d68f"/></svg><b id="tonyDot" class="tony-dot" hidden></b></button>
+  <section id="tonyChat" class="tchat" role="dialog" aria-modal="false" aria-labelledby="tonyTitle" hidden>
+    <header class="tchat-head"><span class="tony-ava"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#efe4d2"/><path d="M8 31c2-5 7-7 12-7s10 2 12 7v9H8z" fill="#2b2a29"/><circle cx="20" cy="19" r="10" fill="#f6d8c2"/><path d="M9.5 18c-.5-7 4-11 10.5-11s11 4 10.5 11c-2-3-5-4.5-8-4.2L19 16l-.5-2.3C15 14 12 15.5 9.5 18z" fill="#2a211c"/><path d="M14.5 20.5h3.2M22.3 20.5h3.2" stroke="#2a211c" stroke-width="1.3" stroke-linecap="round"/><circle cx="13.6" cy="23.2" r="1.6" fill="#f2a7a0" opacity=".7"/><circle cx="26.4" cy="23.2" r="1.6" fill="#f2a7a0" opacity=".7"/><path d="M19 25.2h2" stroke="#7a4a3a" stroke-width="1" stroke-linecap="round"/><rect x="26" y="29" width="5" height="6" rx="1.2" fill="#f2d68f"/></svg></span><div><b id="tonyTitle">Tony</b><small id="tonyState">Thư ký của anh</small></div><button class="close" type="button" data-tclose aria-label="Đóng chat">×</button></header>
+    <div id="tonyMsgs" class="tmsgs" aria-live="polite"></div>
+    <div class="tchips" id="tonyChips"><button type="button">Hôm nay thế nào?</button><button type="button">Việc nào đang kẹt?</button><button type="button">Tuần này nên làm gì?</button></div>
+    <form id="tonyForm" class="tform"><label class="sr" for="tonyInput">Nhắn Tony</label><textarea id="tonyInput" rows="1" maxlength="4000" placeholder="Nhắn Tony: giao việc, hỏi, nhờ tư vấn…"></textarea><button class="primary" type="submit" aria-label="Gửi">➤</button></form>
+  </section>
   <div id="toast" class="toast" role="status" hidden></div>
 
   <script src="lap-lich.js"></script>

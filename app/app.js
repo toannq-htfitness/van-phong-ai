@@ -87,6 +87,9 @@ async function makeSupabase() {
     },
     async dkDelete(id) { const { error } = await sb.from("viec_dinh_ky").delete().eq("id", id); if (error) throw error; },
     subscribe(cb) { sb.channel("tasks").on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, cb).subscribe(); },
+    async chatList() { const { data, error } = await sb.from("tony_chat").select("*").order("id", { ascending: false }).limit(60); if (error) throw error; return data.reverse(); },
+    async chatSend(row) { const { error } = await sb.from("tony_chat").insert({ ai: "sep", kenh: "app", xu_ly: false, noi_dung: row.noi_dung || "", lenh: row.lenh || null }); if (error) throw error; },
+    chatSubscribe(cb) { sb.channel("tony_chat").on("postgres_changes", { event: "INSERT", schema: "public", table: "tony_chat" }, cb).subscribe(); },
   };
 }
 
@@ -113,6 +116,7 @@ function makeDemo() {
   if (!Array.isArray(rows)) rows = seed();
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch {} listeners.forEach((f) => f()); };
   const listeners = [];
+  const chat = [], chatListeners = [];
   // Mô phỏng worker: việc "cho" ở phòng tự động sẽ được làm sau vài giây.
   setInterval(() => {
     const w = rows.find((t) => t.status === "dang-lam");
@@ -126,6 +130,21 @@ function makeDemo() {
   }, 6000);
   return {
     async session() { return { demo: true }; }, async login() {}, async logout() {},
+    async chatList() { return JSON.parse(JSON.stringify(chat)); },
+    async chatSend(row) {
+      chat.push({ id: chat.length + 1, ai: "sep", noi_dung: row.noi_dung || "", lenh: row.lenh || null, created_at: new Date().toISOString() });
+      setTimeout(() => {
+        const err = rows.find((t) => t.status === "loi"), wait = rows.filter((t) => t.status === "cho-sep").length;
+        const reply = row.lenh ? { noi_dung: "✅ Xong (bản demo, không giao thật)." }
+          : err ? { noi_dung: `🤖 Đang có ${wait} việc chờ anh, 1 việc lỗi.
+<b>#${err.id} ${esc(err.title)}</b> kẹt ở ${esc(roomName(err.room))}.
+Vì sao: ${esc(err.last_error || "phòng báo lỗi")}.
+Em đề xuất: anh xử lý xong trên máy rồi bấm ✅, em giao lại ngay.`, nut: [{ text: "✅ Giao lại", lenh: "tg:demo" }, { text: "Bỏ", lenh: "tb:demo" }] }
+          : { noi_dung: `🤖 ${wait} việc chờ anh duyệt, các phòng đang chạy bình thường. (Bản demo: Tony thật trả lời khi nối worker.)` };
+        chat.push({ id: chat.length + 1, ai: "tony", created_at: new Date().toISOString(), ...reply }); chatListeners.forEach((f) => f());
+      }, 1200);
+    },
+    chatSubscribe(cb) { chatListeners.push(cb); },
     async list() { return JSON.parse(JSON.stringify(rows)); },
     async create(t) { const r = normalize({ id: Math.max(0, ...rows.map((x) => x.id)) + 1, step: 0, status: "cho", outputs: {}, attempts: 0, created_at: new Date().toISOString(), ...t }); rows.push(r); save(); return r; },
     async update(id, fields, where = {}) {
@@ -635,6 +654,61 @@ function fillForm() {
   setUrgDefault();
 }
 
+// ---------- Chat với Tony (thư ký): nhắn tự nhiên, Tony (worker) trả lời vào bảng tony_chat ----------
+let chat = [], chatOpen = false, chatOk = true;
+const tonyHtml = (t) => esc(t).replace(/&lt;(\/?)(b|i)&gt;/g, "<$1$2>").replace(/\n/g, "<br>");
+function renderChat() {
+  const used = new Set(chat.filter((m) => m.ai === "sep" && m.lenh).map((m) => m.lenh.replace(/^t[gb]:/, "")));
+  const box = $("#tonyMsgs");
+  const items = chat.map((m) => {
+    if (m.ai === "sep") return m.lenh ? "" : `<div class="tm me">${esc(m.noi_dung).replace(/\n/g, "<br>")}</div>`;
+    const key = (m.nut || []).map((b) => b.lenh.replace(/^t[gb]:/, ""))[0];
+    const done = key && used.has(key);
+    const nut = m.nut?.length ? `<div class="tm-btns">${m.nut.map((b) => `<button type="button" class="${/^tg:|^lai:|^tao:|^bt:/.test(b.lenh) ? "primary" : "ghost"} small" data-tl="${esc(b.lenh)}" ${done ? "disabled" : ""}>${esc(b.text)}</button>`).join("")}${done ? '<small class="muted">đã chọn</small>' : ""}</div>` : "";
+    return `<div class="tm tony">${m.kenh === "telegram" ? '<small class="muted">qua Telegram</small>' : ""}<div>${tonyHtml(m.noi_dung)}</div>${nut}</div>`;
+  });
+  const last = chat[chat.length - 1];
+  const waiting = last && last.ai === "sep" && Date.now() - Date.parse(last.created_at || Date.now()) < 3 * 60000;
+  const late = last && last.ai === "sep" && !waiting;
+  if (!chat.length) items.push(`<div class="tm tony"><div>Em là Tony. Anh cứ nhắn tự nhiên, không cần lệnh:<br>- giao việc ("làm 2 bài ưu đãi T12 cho TLG")<br>- hỏi tình hình, việc nào kẹt, vì sao<br>- nhờ tư vấn nên làm gì tiếp<br>Em đọc dữ liệu văn phòng rồi trả lời, việc cần làm em đề xuất kèm nút ✅.</div></div>`);
+  if (waiting) items.push('<div class="tm tony typing" aria-label="Tony đang soạn"><i></i><i></i><i></i></div>');
+  if (late) items.push('<p class="tm-note">Tony chưa trả lời: máy văn phòng (chay-worker.cmd) có thể chưa bật. Bật lên là Tony trả lời ngay.</p>');
+  if (!chatOk) items.push('<p class="tm-note">Chưa mở được khung chat: cần chạy supabase/tony-chat.sql trong Supabase (một lần).</p>');
+  box.innerHTML = items.join("");
+  box.scrollTop = box.scrollHeight;
+  const seen = +(localStorage.getItem("vp-tony-seen") || 0), lastTony = [...chat].reverse().find((m) => m.ai === "tony");
+  if (chatOpen && lastTony) { try { localStorage.setItem("vp-tony-seen", lastTony.id); } catch {} }
+  $("#tonyDot").hidden = chatOpen || !lastTony || lastTony.id <= seen;
+  $("#tonyState").textContent = waiting ? "Đang soạn trả lời…" : "Thư ký của anh";
+}
+async function loadChat() {
+  try { chat = await api.chatList(); chatOk = true; } catch { chatOk = false; }
+  renderChat();
+}
+async function sendChat(row) {
+  const local = { id: -Date.now(), ai: "sep", noi_dung: row.noi_dung || "", lenh: row.lenh || null, created_at: new Date().toISOString() };
+  chat.push(local); renderChat();
+  try { await api.chatSend(row); } catch (e) { chat = chat.filter((m) => m !== local); renderChat(); toast(/tony_chat/.test(e.message || "") ? "Chưa có bảng chat: chạy supabase/tony-chat.sql" : e.message || "Không gửi được"); }
+}
+function initChat() {
+  $("#tonyBtn").hidden = false;
+  const open = (on) => { chatOpen = on; $("#tonyChat").hidden = !on; $("#tonyBtn").hidden = on; document.body.classList.toggle("chat-on", on); if (on) { renderChat(); setTimeout(() => $("#tonyInput").focus(), 50); } };
+  $("#tonyBtn").addEventListener("click", () => open(true));
+  $("#tonyChat").addEventListener("click", (e) => {
+    if (e.target.closest("[data-tclose]")) return open(false);
+    const b = e.target.closest("[data-tl]"); if (b) { b.disabled = true; return sendChat({ lenh: b.dataset.tl, noi_dung: b.textContent.trim() }); }
+    const c = e.target.closest("#tonyChips button"); if (c) return sendChat({ noi_dung: c.textContent.trim() });
+  });
+  const inp = $("#tonyInput");
+  inp.addEventListener("input", () => { inp.style.height = "auto"; inp.style.height = Math.min(inp.scrollHeight, 140) + "px"; });
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#tonyForm").requestSubmit(); } });
+  $("#tonyForm").addEventListener("submit", (e) => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; inp.value = ""; inp.style.height = "auto"; sendChat({ noi_dung: t }); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && chatOpen) open(false); });
+  try { api.chatSubscribe(() => loadChat()); } catch {}
+  setInterval(() => { if (chatOpen || chat[chat.length - 1]?.ai === "sep") loadChat(); }, 5000);
+  loadChat();
+}
+
 let started = false;
 async function start() {
   if (started) return; started = true;
@@ -642,6 +716,7 @@ async function start() {
   await reload();
   api.subscribe(() => reload());
   setInterval(reload, 60000);
+  initChat();
 }
 
 (async function boot() {

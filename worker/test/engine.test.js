@@ -40,6 +40,10 @@ function fakeStore() {
     async listRecurring() { return [...this.recurringRows.values()].filter((r) => r.bat).map(clone); },
     async patchRecurring(id, f, lanToi) { const r = this.recurringRows.get(id); if (!r || (r.lan_toi || null) !== (lanToi || null)) return null; Object.assign(r, clone(f)); return clone(r); },
     async insertDoc(d) { const row = { id: this.docs.length + 1, ...d }; this.docs.push(row); return row; },
+    chat: [],
+    async chatPending() { return this.chat.filter((m) => m.ai === "sep" && !m.xu_ly).map(clone); },
+    async chatClaim(id) { const m = this.chat.find((x) => x.id === id && !x.xu_ly); if (!m) return null; m.xu_ly = true; return clone(m); },
+    async chatInsert(r) { this.chat.push({ id: this.chat.length + 1, ...clone(r) }); },
   };
 }
 
@@ -538,7 +542,33 @@ async function run() {
   const rpt = Tony.usageReport(engX2.ledger.read(0), clockX, (k) => k, cfgX);
   assert.ok(rpt.week.runs >= 5 && rpt.rooms.some((r) => r.room === "tony"), "sổ hạn mức ghi cả lượt của Tony");
 
-  console.log("✓ Tất cả 26 kịch bản chạy đúng");
+  // 27. Khung chat Tony trong app: hỏi vì sao lỗi → Tony đọc chi tiết việc, giải thích + đề xuất giao lại; bấm nút trong app → giao lại
+  const er = sX.insert({ title: "Reel ưu đãi TLG", brand: "TLG", pipeline: ["dang-bai"], status: "loi", last_error: "Chưa đăng nhập Meta Business Suite" });
+  sX.rows.get(er.id).status = "loi";
+  let seen27 = "";
+  global.__tony = (p) => { seen27 = p; return JSON.stringify({ tra_loi: `#${er.id} kẹt ở Đăng bài.
+Vì sao: Business Suite đòi đăng nhập.
+Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_phong: [], lam_lai: [er.id, 99999], lenh: null }); };
+  const tgBefore = tgX.sent.length;
+  sX.chat.push({ id: sX.chat.length + 1, ai: "sep", noi_dung: `sao #${er.id} chưa đăng vậy em`, kenh: "app", xu_ly: false });
+  await engX2.appChat(); await engX2.idle();
+  assert.ok(seen27.includes("Vì sao:") && seen27.includes(`## #${er.id} Reel ưu đãi TLG`) && seen27.includes("Chưa đăng nhập Meta Business Suite") && seen27.includes("Tình hình:"), "Tony có chi tiết việc + lỗi + quy tắc tư vấn");
+  const rep27 = sX.chat.filter((m) => m.ai === "tony").pop();
+  assert.ok(rep27.kenh === "app" && rep27.noi_dung.includes("Em đề xuất") && rep27.noi_dung.includes("Giao lại") && !rep27.noi_dung.includes("99999"), "trả lời vào app, chỉ giao lại việc đang lỗi");
+  assert.equal(tgX.sent.length, tgBefore, "tin trong app không gửi sang Telegram");
+  const ok27 = rep27.nut.find((b) => b.lenh.startsWith("tg:"));
+  sX.chat.push({ id: sX.chat.length + 1, ai: "sep", noi_dung: "", lenh: ok27.lenh, kenh: "app", xu_ly: false });
+  await engX2.appChat(); await engX2.idle();
+  assert.equal(sX.rows.get(er.id).status, "cho", "bấm ✅ trong app → giao lại");
+  assert.ok(sX.chat.filter((m) => m.ai === "tony").pop().noi_dung.includes("giao lại"));
+  // Telegram: nhắn tự do (không cần lệnh) → Tony trả lời qua Telegram và ghi vào khung chat app
+  global.__tony = JSON.stringify({ tra_loi: "Ok anh.", viec_moi: [], gui_phong: [], lenh: null });
+  await engX2.onTelegram({ kind: "message", text: "cảm ơn em" }); await engX2.idle();
+  assert.equal(lastX().text, "🤖 Ok anh.");
+  assert.ok(sX.chat.some((m) => m.ai === "sep" && m.kenh === "telegram" && m.noi_dung === "cảm ơn em") && sX.chat.some((m) => m.ai === "tony" && m.kenh === "telegram" && m.noi_dung === "🤖 Ok anh."), "ghi lại hội thoại Telegram");
+  delete global.__tony;
+
+  console.log("✓ Tất cả 27 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

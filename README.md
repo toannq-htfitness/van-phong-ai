@@ -18,7 +18,7 @@ Các phòng tự động và việc của từng phòng: xem mục "Các phòng 
 ### Bước 1. Supabase (nơi lưu việc)
 1. Vào https://supabase.com → **Start your project** → đăng nhập bằng GitHub.
 2. **New project**: tên `van-phong-ai`, Region **Southeast Asia (Singapore)**, tự đặt mật khẩu database (ghi lại, ít dùng).
-3. Menu trái **SQL Editor** → **New query** → dán toàn bộ file `supabase/schema.sql` → **Run**. Làm tiếp như vậy với `supabase/thu-vien.sql` (nhà Thư viện) và `supabase/viec-dinh-ky.sql` (việc định kỳ), rồi `supabase/dinh-ky-nhip.sql` (8 việc định kỳ theo nhịp: họp T6, xu hướng CN, kế hoạch ngày 25, học kiến thức T2).
+3. Menu trái **SQL Editor** → **New query** → dán toàn bộ file `supabase/schema.sql` → **Run**. Làm tiếp như vậy với `supabase/thu-vien.sql` (nhà Thư viện) và `supabase/viec-dinh-ky.sql` (việc định kỳ), rồi `supabase/tony-chat.sql` (khung chat Tony trong app), `supabase/dinh-ky-nhip.sql` (8 việc định kỳ theo nhịp: họp T6, xu hướng CN, kế hoạch ngày 25, học kiến thức T2).
 4. Cũng trong SQL Editor, chạy dòng sau (thay bằng email của anh):
    ```sql
    insert into public.owners (email) values ('email-cua-anh@gmail.com');
@@ -114,6 +114,12 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 
 - Phòng dùng Chrome chạy trên Chrome thật của anh (đã đăng nhập sẵn), mở tab riêng; chỉ một phòng Chrome chạy một lúc. Để Chrome mở khi muốn các phòng này làm việc.
 - `maxParallel` trong `worker/config.json` = số việc chạy cùng lúc (mặc định 2: video dài không chặn viết bài).
+
+## Chat với Tony
+
+- Nút tròn hình Tony góc phải màn hình app: nhắn tự nhiên, không cần lệnh. Telegram cũng vậy: tin nào không phải lệnh đều tới Tony; hội thoại Telegram hiện lại trong khung chat app.
+- Tony đọc dữ liệu văn phòng (việc đang mở, việc lỗi, chi tiết việc anh nhắc tới) để trả lời: câu trả lời thẳng → "Vì sao" bằng lời thường → "Em đề xuất" một phương án tốt nhất. Việc cần làm (giao việc mới, gửi lời sửa, giao lại việc lỗi) kèm nút ✅ để anh bấm một lần.
+- Máy văn phòng (chay-worker.cmd) phải đang chạy thì Tony mới trả lời.
 
 ## Lưu đồ và văn phòng 3D
 

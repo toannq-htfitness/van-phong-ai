@@ -109,7 +109,34 @@ const REQUIRED = `Dữ kiện bắt buộc trước khi giao (thiếu thì HỎI
 Không cần hỏi (phòng tự đề xuất): giờ đăng, trang đăng khi brand / cơ sở đã rõ, hạn, độ dài, hashtag, góc viết.
 Việc đủ dữ kiện → đưa vào viec_moi; việc thiếu → KHÔNG đưa vào, hỏi trong tra_loi (đánh số, gọn). Sếp trả lời bổ sung → ghép với hội thoại gần đây để hoàn chỉnh việc rồi mới đưa vào viec_moi.`;
 
-function orderPrompt({ text, now, meta, open, flows, history = [], samples = [] }) {
+// Phần dữ liệu thêm để Tony tư vấn đúng chỗ vướng: việc lỗi, chi tiết việc Sếp nhắc tới.
+function contextBlock({ stats = "", errors = [], focus = [] }) {
+  const L = [];
+  if (stats) L.push(`Tình hình: ${stats}`);
+  if (errors.length) L.push("Việc lỗi (id · phòng · lỗi · cách xử lý gợi ý):", ...errors.map((e) => `- #${e.id} · ${e.room} · ${e.error} · ${e.hint}`));
+  if (focus.length) {
+    L.push("", "# Chi tiết các việc Sếp đang nói tới");
+    for (const f of focus) {
+      L.push(`## #${f.id} ${f.title} (${f.brand}) — ${f.status} · ${f.room}`, `Quy trình: ${f.flow}`, `Yêu cầu: ${f.brief}`);
+      if (f.output) L.push(`Kết quả gần nhất (${f.outRoom}):`, f.output);
+      if (f.error) L.push(`Lỗi: ${f.error}`);
+      if (f.events) L.push(`Nhật ký: ${f.events}`);
+    }
+  }
+  return L.length ? L.join("\n") + "\n" : "";
+}
+
+const ADVISE = `# Tư vấn: Sếp hỏi, thắc mắc, phàn nàn, lo lắng, cần lời khuyên
+Đọc kỹ để hiểu Sếp đang vướng ĐÚNG điều gì (việc nào, phòng nào, vì sao chậm / lỗi / chưa ưng), rồi trả lời trong tra_loi:
+1. Trả lời thẳng câu hỏi trong 1–2 dòng đầu.
+2. "Vì sao:" giải thích nguyên nhân bằng lời thường, dựa trên dữ liệu ở trên (trạng thái, lỗi, nhật ký, kết quả phòng). Không dùng thuật ngữ kỹ thuật (API, JSON, token, worker…) trừ khi Sếp hỏi; nói "hạn mức Claude" thay cho token, "máy văn phòng" thay cho worker. Không đủ dữ liệu thì nói rõ là chưa đủ, không đoán bừa.
+3. "Em đề xuất:" MỘT phương án tốt nhất (làm gì, ai làm, khi nào xong, vì sao tốt nhất); thêm tối đa 1 phương án dự phòng chỉ khi Sếp thật sự cần chọn.
+4. Phương án là hành động văn phòng làm được → đặt luôn vào viec_moi / gui_phong / lam_lai để Sếp bấm ✅ một lần là xong. Việc lỗi do mất đăng nhập, cần mật khẩu, CAPTCHA → nói Sếp cần làm gì trên máy trước, vẫn đặt lam_lai để Sếp bấm sau khi làm xong.
+Ví dụ: "#12 đang kẹt ở Đăng bài.\\nVì sao: Business Suite đòi đăng nhập lại.\\nEm đề xuất: anh mở Chrome đăng nhập Business Suite, xong bấm ✅ em giao lại #12, khoảng 10 phút có phiếu."
+- Câu hỏi chung (văn phòng chạy thế nào, tuần này nên làm gì, nội dung nào hiệu quả…) → trả lời từ dữ liệu và nhịp làm việc; cần số liệu mới thì đề xuất lenh phù hợp hoặc việc báo cáo / đánh giá.
+- Chỉ trò chuyện, khen, cảm ơn → đáp 1 câu ngắn tự nhiên, không tạo việc.`;
+
+function orderPrompt({ text, now, meta, open, flows, history = [], samples = [], errors = [], focus = [], stats = "" }) {
   const vn = new Date(now + VN).toISOString().slice(0, 16).replace("T", " ");
   return `${TONY}
 Bây giờ: ${vn} (giờ Việt Nam, thứ ${["CN", "2", "3", "4", "5", "6", "7"][new Date(now + VN).getUTCDay()]}).
@@ -124,14 +151,15 @@ ${flows.map((f) => `- ${f.ma} — ${f.ten}: ${f.buoc.map((r) => (meta.rooms[r] ?
 Trang đăng: ${(meta.pages || []).map((p) => `"${p.ten}" (${p.brand.join("/")})`).join(", ")}
 Nhịp: kế hoạch tháng ngày 25; họp Marketing thứ 6 (báo cáo + kế hoạch tuần); Chủ nhật săn 2 topic xu hướng; quay tại cơ sở T3 và T5; bài web SEO rải đều.
 Việc đang mở (id · tên · brand · trạng thái · phòng):
-${open.length ? open.map((t) => `- #${t.id} · ${t.title} · ${t.brand} · ${t.status}${t.kind ? ` (${t.kind})` : ""} · ${t.room}`).join("\n") : "(không có)"}
-
+${open.length ? open.map((t) => `- #${t.id} · ${t.title} · ${t.brand} · ${t.status}${t.kind ? ` (${t.kind})` : ""} · ${t.room}${t.age ? ` · ${t.age}` : ""}`).join("\n") : "(không có)"}
+${contextBlock({ stats, errors, focus })}
 # Việc của bạn
 Hiểu ý Sếp và trả về DUY NHẤT một khối JSON (không chữ nào ngoài JSON):
 {
-  "tra_loi": "lời nhắn cho Sếp theo văn phong dưới (≤ 600 ký tự)",
+  "tra_loi": "lời nhắn cho Sếp theo văn phong dưới (≤ 900 ký tự)",
   "viec_moi": [ { "title": "≤ 120 ký tự", "brand": "mã brand", "quy_trinh": "mã quy trình", "brief": "yêu cầu đầy đủ, rõ ràng cho phòng: mục tiêu, nội dung chính, góc, CTA, định dạng, nguồn / link Sếp đưa (giữ nguyên link)", "urgency": 1-4, "trang": ["tên trang đúng danh sách"], "gio_dang": "ISO 8601 +07:00 hoặc null", "han": "ISO 8601 +07:00 hoặc null" } ],
   "gui_phong": [ { "id": số việc đang chờ Sếp, "loai": "sua" | "tra_loi", "noi_dung": "lời nhắn cho phòng, viết lại rõ ràng (xem dưới)" } ],
+  "lam_lai": [ số các việc đang lỗi nên giao lại ],
   "lenh": null | "ban_tin" | "token" | "danh_gia" | "ds"
 }
 Quy tắc:
@@ -140,6 +168,8 @@ Quy tắc:
 - Sếp hỏi tình hình chung → lenh "ban_tin"; hỏi về token / hạn mức → "token"; muốn xem nội dung nào win / flop → "danh_gia"; muốn danh sách việc chờ → "ds". Câu hỏi khác về văn phòng: trả lời trong tra_loi dựa trên dữ liệu trên.
 - Sếp chỉ duyệt được bằng nút trên tin nhắn: nếu Sếp nói "duyệt #…", trả lời rằng em gửi lại tin duyệt (đặt gui_phong rỗng, lenh "ds").
 - Không chắc ý Sếp → hỏi lại ngắn trong tra_loi, không tạo việc.
+
+${ADVISE}
 
 ${REQUIRED}
 
