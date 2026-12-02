@@ -17,6 +17,7 @@ const DEFAULTS = {
   imageExportRoot: path.join(require("os").homedir(), "Pictures", "CLAUDE DESIGN", "Ảnh final"), // thành phẩm ảnh: <YYMMDD>-<BRAND>-<chủ-đề>/
   agentDocsRoot: path.join(require("os").homedir(), "Documents", "AI Agent"), // sổ tay agent từng brand (rooms.json → so_tay)
   planDriveFolderId: "",      // ID thư mục PLAN trên Google Drive (PLAN/<năm>/T<tháng>/PLAN <BRAND> MM.YY)
+  thuKy: { gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP" }, // Thư ký: giờ gửi bản tin, brand nhắc nhịp họp / kế hoạch
   pollSeconds: 20,
   watchSeconds: 30,           // việc đang làm: bao lâu kiểm tra Sếp có hủy / sửa yêu cầu
   maxParallel: 1,             // số việc chạy cùng lúc (giữ 1–2 để không chạm giới hạn gói Claude)
@@ -31,7 +32,7 @@ const DEFAULTS = {
 function loadConfig(file = path.join(ROOT, "config.json")) {
   if (!fs.existsSync(file)) return null;
   const user = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
-  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) } };
+  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) }, thuKy: { ...DEFAULTS.thuKy, ...(user.thuKy || {}) } };
   cfg.outputRoot = path.resolve(ROOT, cfg.outputRoot);
   cfg.libraryRoot = path.resolve(ROOT, cfg.libraryRoot);
   if (cfg.videoExportRoot) cfg.videoExportRoot = path.resolve(ROOT, cfg.videoExportRoot);

@@ -8,6 +8,7 @@ const { esc } = require("./telegram");
 const { syncLibrary } = require("./library");
 const { parsePlan } = require("./plan");
 const LapLich = require("../../app/lap-lich.js");
+const ThuKy = require("../../app/thu-ky.js");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const VID = /\.(mp4|mov)$/i;
@@ -420,13 +421,72 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
     try { await cleanPreviews(); } catch (e) { log(`[dọn preview] ${e.message}`); }
     if (!tg.enabled) return;
     const list = await store.list({ status: "eq.cho-sep" });
+    const again = []; // nhắc lại: Thư ký gom thành một tin thay vì gửi lại từng việc (trừ việc Gấp)
     for (const t of list) {
       const every = (cfg.remindMinutes[String(t.urgency)] || 360) * 60000;
       const first = !t.last_reminded_at;
       if (!first && (now() - Date.parse(t.last_reminded_at) < every || quiet())) continue;
+      if (!first && t.urgency !== 1) { again.push(t); continue; }
       await notifyBoss(t, quiet());
-      await store.patch(t.id, { last_reminded_at: new Date(now()).toISOString() }, { status: "cho-sep" });
+      await store.patch(t.id, { last_reminded_at: iso(now()) }, { status: "cho-sep" });
     }
+    if (again.length) {
+      const ranked = ThuKy.rank(again, now());
+      const lines = ranked.slice(0, 8).map((x, i) => `${i + 1}. #${x.t.id} ${esc(x.t.title)} · ${esc(x.t.brand)} — ${{ duyet: "chờ duyệt", hoi: "chờ trả lời", nhap: "chờ dữ liệu" }[kindOf(x.t)]}${x.reasons.length ? ` <i>(${esc(x.reasons.join(", "))})</i>` : ""}`);
+      const btn = ranked.slice(0, 6).map((x) => ({ text: `Xem #${x.t.id}`, callback_data: `xem:${x.t.id}` }));
+      const rows = []; for (let i = 0; i < btn.length; i += 3) rows.push(btn.slice(i, i + 3));
+      await tg.send(`🗂 <b>Thư ký nhắc</b>: ${again.length} việc vẫn chờ anh, xếp theo mức cần làm trước:\n${lines.join("\n")}${again.length > 8 ? `\n… và ${again.length - 8} việc nữa` : ""}`, [...rows, ...appBtn()]);
+      for (const t of again) await store.patch(t.id, { last_reminded_at: iso(now()) }, { status: "cho-sep" });
+    }
+  }
+
+  // ---- Thư ký: bản tin sáng / chiều, đốc thúc việc sắp tới hạn, nhắc nhịp làm việc ----
+  const tk = () => ({ gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", ...(cfg.thuKy || {}) });
+  const tkMeta = () => ({ rooms, thuKy: { brands: tk().brands, trendBrand: tk().trendBrand, pipelines: meta.pipelines } });
+  const tkFile = () => path.join(cfg.outputRoot, ".thu-ky.json");
+  async function officeTasks() {
+    const live = await store.list({ status: "in.(cho,dang-lam,cho-sep,loi)" });
+    const recent = await store.list({ status: "in.(xong,huy)", updated_at: `gt.${iso(now() - 15 * 864e5)}` });
+    return [...live, ...recent];
+  }
+  async function digestNow(slot = "") {
+    const d = ThuKy.digest({ tasks: await officeTasks(), now: now(), meta: tkMeta(), slot });
+    await tg.send(d.text, [...d.buttons, ...appBtn()]);
+    return d;
+  }
+  async function secretary() {
+    const n = now(), tasks = await officeTasks();
+    // Đốc thúc các phòng: việc còn xếp hàng mà sắp tới hạn (24 giờ) hoặc sắp tới giờ đăng (48 giờ) → lên mức Cao để làm trước.
+    for (const t of tasks) {
+      if (t.status !== "cho" || t.room === "nha-sep" || t.urgency <= 2) continue;
+      const due = Date.parse(t.due_at || ""), post = Date.parse((t.lich_dang && t.lich_dang.gio) || "");
+      const why = due - n < 24 * 3600e3 ? "sắp tới hạn" : post - n < 48 * 3600e3 && !(t.outputs && t.outputs["dang-bai-lich"]) ? "sắp tới giờ đăng" : "";
+      if (!why) continue;
+      if (await store.patch(t.id, { urgency: 2 }, { status: "cho" })) {
+        await store.event(t.id, "thu-ky", t.room, `Thư ký đẩy lên mức Cao: ${why}`);
+        log(`🗂 Thư ký đẩy việc #${t.id} lên mức Cao (${why})`);
+      }
+    }
+    if (!tg.enabled) return;
+    let st = { sent: [] };
+    try { st = JSON.parse(fs.readFileSync(tkFile(), "utf8")); } catch { /* lần đầu */ }
+    const p = ThuKy.vn(n), cur = p.h * 60 + p.mi, today = ThuKy.dayKey(n);
+    for (const g of tk().gio) {
+      const [h, m] = String(g).split(":").map(Number), at = h * 60 + m, key = `${today} ${g}`;
+      if (cur < at || st.sent.includes(key)) continue;
+      st.sent = [...st.sent, key].slice(-30);
+      fs.writeFileSync(tkFile(), JSON.stringify(st));
+      if (cur - at <= 180) await digestNow(h < 12 ? "sáng" : h < 17 ? "trưa" : "cuối ngày"); // máy bật muộn quá 3 giờ thì bỏ lượt đó
+    }
+  }
+  async function createFromCadence(flow, brand) {
+    const tasks = await officeTasks();
+    const c = ThuKy.cadence(tasks, now(), tkMeta().thuKy).find((x) => x.flow === flow && x.brands.includes(brand));
+    if (!c) return null; // đã có người tạo
+    const row = ThuKy.newTask(flow, brand, now(), meta.pipelines);
+    const t = await store.insert(row);
+    await store.event(t.id, "thu-ky", t.room, "Thư ký tạo theo nhịp làm việc");
+    return t;
   }
 
   // ---- Hành động của Sếp (dùng cho Telegram; app làm tương tự phía trình duyệt) ----
@@ -467,6 +527,22 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       if (act === "ok") { await boss.approve(id); return tg.send(`Đã duyệt việc #${id}. Chuyển khâu tiếp theo.`); }
       if (act === "sua") return tg.send(`Ghi chú sửa cho việc #${id}`, null, { reply_markup: { force_reply: true, input_field_placeholder: "Cần sửa gì?" } });
       if (act === "tl") return tg.send(`Trả lời cho việc #${id}`, null, { reply_markup: { force_reply: true, input_field_placeholder: "Câu trả lời / link source…" } });
+      if (act === "xem") {
+        const t = await store.get(id);
+        if (!t || t.status !== "cho-sep") return tg.send(`Việc #${id} không còn chờ anh${t ? ` (đang: ${t.status})` : ""}.`);
+        await notifyBoss(t); return store.patch(id, { last_reminded_at: iso(now()) }, { status: "cho-sep" });
+      }
+      if (act === "lai") {
+        const t = await store.get(id);
+        const u = t && t.status === "loi" ? await store.patch(id, { status: "cho", attempts: 0, last_error: null }, { status: "loi" }) : null;
+        if (u) await store.event(id, "giao-lai", u.room, "Sếp giao lại (qua Thư ký)");
+        return tg.send(u ? `Đã giao lại việc #${id} cho ${esc(roomName(u.room))}.` : `Việc #${id} không còn ở trạng thái lỗi.`);
+      }
+      if (act === "tao") {
+        const [, flow, brand] = ev.data.split(":");
+        const t = await createFromCadence(flow, brand);
+        return tg.send(t ? `Đã tạo việc #${t.id} ${esc(t.title)} (mức Cao).` : "Việc này đã có rồi, không tạo thêm.", appBtn());
+      }
       return;
     }
     const m = /(Ghi chú sửa|Trả lời) cho việc #(\d+)/.exec(ev.replyTo || "");
@@ -475,18 +551,19 @@ function createEngine({ store, tg, runner, cfg, meta, log = console.log, now = (
       if (m[1] === "Ghi chú sửa") { await boss.revise(id, ev.text); return tg.send(`Đã gửi yêu cầu sửa việc #${id}.`); }
       await boss.answer(id, ev.text); return tg.send(`Đã nhận trả lời việc #${id}, phòng làm tiếp.`);
     }
+    if (/^\/(thuky|tk)/.test(ev.text)) { await digestNow(); return; }
     if (/^\/(ds|start)/.test(ev.text)) {
       const waiting = await store.list({ status: "eq.cho-sep" });
       const doing = await store.list({ status: "in.(cho,dang-lam)" });
       const lines = waiting.map((t) => `• ${label(t)} — ${kindOf(t) === "duyet" ? "chờ duyệt" : kindOf(t) === "hoi" ? "chờ trả lời" : "chờ dữ liệu"}`);
       return tg.send(`Chờ anh: ${waiting.length} · Đang chạy/xếp hàng: ${doing.length}\n${lines.join("\n")}`, appBtn());
     }
-    return tg.send("Bấm nút dưới tin nhắc việc, hoặc trả lời (reply) đúng tin \"Ghi chú sửa / Trả lời cho việc #…\". Gõ /ds để xem việc đang chờ anh.");
+    return tg.send("Bấm nút dưới tin nhắc việc, hoặc trả lời (reply) đúng tin \"Ghi chú sửa / Trả lời cho việc #…\". Gõ /ds để xem việc đang chờ anh, /thuky để Thư ký tổng hợp ngay.");
   }
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); }
 
-  return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, pausedUntil: () => pausedUntil };
+  return { tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };

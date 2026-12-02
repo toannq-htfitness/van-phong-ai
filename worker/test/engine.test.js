@@ -28,7 +28,10 @@ function fakeStore() {
     async claim(id) { const t = rows.get(id); if (!t || t.status !== "cho") return null; t.status = "dang-lam"; t.locked_at = new Date().toISOString(); return clone(t); },
     async patch(id, f, where = {}) { const t = rows.get(id); if (!t || !match(t, where)) return null; const old = clone(t); Object.assign(t, clone(f)); norm(t, old); return clone(t); },
     async get(id) { return rows.has(id) ? clone(rows.get(id)) : null; },
-    async list(filter) { const st = (filter.status || "").replace(/^eq\./, ""); return [...rows.values()].filter((t) => !st || st.startsWith("in.") || t.status === st).map(clone); },
+    async list(filter) {
+      const st = (filter.status || "").replace(/^eq\./, ""), set = /^in\.\((.*)\)$/.exec(st);
+      return [...rows.values()].filter((t) => !st || (set ? set[1].split(",").includes(t.status) : t.status === st)).map(clone);
+    },
     async listStale(min) { const cut = Date.now() - min * 60000; return [...rows.values()].filter((t) => t.status === "dang-lam" && Date.parse(t.locked_at) <= cut).map(clone); },
     async event(id, kind, room, msg) { events.push({ id, kind, room, msg }); },
     async upload(p) { return p; },
@@ -400,7 +403,61 @@ async function run() {
   await engH.tick(); await engH.idle();
   assert.ok(hx[3].tools.includes("mcp__claude_ai_Google_Sheets__get_values") && !hx[3].tools.some((x) => /update|copy|create|append/.test(x)), "báo cáo chỉ đọc Google");
 
-  console.log("✓ Tất cả 24 kịch bản chạy đúng");
+  // 25. Thư ký: xếp việc theo độ gấp thật, bản tin đúng giờ (một lần), đẩy việc sắp tới hạn, gom nhắc lại, nút xem / giao lại / tạo theo nhịp
+  const ThuKy = require("../../app/thu-ky.js");
+  const thu5 = Date.parse("2026-12-10T08:00:00Z"); // Thứ 5 10/12/2026 15:00 giờ VN
+  let clockT = thu5;
+  const sT = fakeStore(), tgT = fakeTg();
+  const ins0 = sT.insert.bind(sT); sT.insert = (t) => ins0({ created_at: new Date(clockT).toISOString(), ...t }); // giờ tạo theo đồng hồ giả
+  const engT = createEngine({ store: sT, tg: tgT, runner: fakeRunner([]), cfg: { ...cfg, outputRoot: fs.mkdtempSync(path.join(os.tmpdir(), "vp-tk-")) }, meta, log: () => {}, now: () => clockT });
+  const iso = (ms) => new Date(ms).toISOString();
+  const cao = sT.insert({ title: "Bài thường mức Cao", brand: "HFP", urgency: 2, pipeline: ["nha-sep"], created_at: iso(thu5 - 3600e3), updated_at: iso(thu5 - 3600e3) });
+  const dang = sT.insert({ title: "Phiếu đăng tối nay", brand: "HFA", urgency: 3, pipeline: ["viet-content", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich"], step: 3,
+    outputs: { "viet-content": { text: "x" }, "dang-bai": { text: "phiếu" } }, lich_dang: { trang: [], gio: iso(thu5 + 5 * 3600e3) }, created_at: iso(thu5 - 7200e3) });
+  const r = ThuKy.rank([...sT.rows.values()], thu5);
+  assert.equal(r[0].t.id, dang.id, "bài sắp tới giờ đăng xếp trên việc mức Cao");
+  assert.ok(r[0].reasons.some((x) => x.includes("hôm nay")) && r[0].reasons.includes("phiếu đăng"));
+  const tre = sT.insert({ title: "Bài sắp hạn", brand: "TLG", urgency: 4, pipeline: ["viet-content", "nha-sep"], due_at: iso(thu5 + 10 * 3600e3) });
+  const loi = sT.insert({ title: "Việc lỗi", brand: "HFP", urgency: 3, pipeline: ["viet-content", "nha-sep"], status: "loi", last_error: "x" });
+  // Chưa tới 17:30 → không gửi bản tin; nhưng vẫn đẩy việc sắp hạn
+  await engT.secretary();
+  assert.equal(tgT.sent.length, 0);
+  assert.equal(sT.rows.get(tre.id).urgency, 2, "việc sắp hạn lên mức Cao");
+  assert.ok(sT.events.some((e) => e.kind === "thu-ky" && e.id === tre.id));
+  clockT = Date.parse("2026-12-10T10:31:00Z"); // 17:31
+  await engT.secretary(); await engT.secretary();
+  const dg = tgT.sent.filter((m) => m.text && m.text.includes("Thư ký"));
+  assert.equal(dg.length, 1, "bản tin cuối ngày gửi đúng một lần");
+  assert.ok(dg[0].text.includes("cuối ngày") && dg[0].text.includes("Phiếu đăng tối nay") && dg[0].text.includes("Họp thứ 6") && dg[0].text.includes("Lỗi"), "bản tin có việc của Sếp, lỗi, nhắc họp thứ 6");
+  const btns = JSON.stringify(dg[0].buttons);
+  assert.ok(btns.includes(`xem:${dang.id}`) && btns.includes(`lai:${loi.id}`) && btns.includes("tao:hop-tuan:HFA"));
+  // Nút trên Telegram
+  await engT.onTelegram({ kind: "callback", data: `lai:${loi.id}` });
+  assert.equal(sT.rows.get(loi.id).status, "cho");
+  await engT.onTelegram({ kind: "callback", data: "tao:hop-tuan:HFA" });
+  const hop = [...sT.rows.values()].find((t) => t.title === "Họp thứ 6 11/12 · HFA");
+  assert.ok(hop && hop.pipeline[0] === "bao-cao" && hop.urgency === 2, "tạo việc Họp thứ 6");
+  await engT.onTelegram({ kind: "callback", data: "tao:hop-tuan:HFA" });
+  assert.equal([...sT.rows.values()].filter((t) => t.title.startsWith("Họp thứ 6")).length, 1, "bấm lần hai không tạo trùng");
+  assert.ok(!ThuKy.cadence([...sT.rows.values()], clockT, { pipelines: meta.pipelines }).some((c) => c.flow === "hop-tuan" && c.brands.includes("HFA")));
+  const nSent = tgT.sent.length;
+  await engT.onTelegram({ kind: "callback", data: `xem:${dang.id}` });
+  assert.ok(tgT.sent.slice(nSent).some((m) => m.text && m.text.includes("Cần duyệt") && m.text.includes("Phiếu đăng tối nay")));
+  // Nhắc lại: việc thường gom thành một tin của Thư ký
+  sT.rows.get(cao.id).last_reminded_at = iso(clockT - 10 * 3600e3);
+  sT.rows.get(dang.id).last_reminded_at = iso(clockT - 10 * 3600e3);
+  const n2 = tgT.sent.length;
+  await engT.remind();
+  const again = tgT.sent.slice(n2);
+  assert.equal(again.length, 1, "hai việc nhắc lại gom thành một tin");
+  assert.ok(again[0].text.includes("Thư ký nhắc") && again[0].text.indexOf("Phiếu đăng") < again[0].text.indexOf("Bài thường"));
+  // Buổi quay: thứ 2 → mai T3
+  const cadMon = ThuKy.cadence([], Date.parse("2026-12-07T02:00:00Z"), { pipelines: meta.pipelines });
+  assert.ok(cadMon.some((c) => c.info && c.text.startsWith("Mai (T3")) && cadMon.some((c) => c.flow === "hoc-kien-thuc"));
+  assert.ok(ThuKy.cadence([], Date.parse("2026-12-25T02:00:00Z"), { pipelines: meta.pipelines }).some((c) => c.flow === "ke-hoach-thang" && c.brands.length === 3));
+  assert.match(ThuKy.newTask("ke-hoach-thang", "HFA", Date.parse("2026-12-25T02:00:00Z"), meta.pipelines).title, /Kế hoạch tháng 01\/2027 · HFA/);
+
+  console.log("✓ Tất cả 25 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

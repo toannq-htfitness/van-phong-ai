@@ -85,6 +85,9 @@ async function main() {
   const rec = safe("việc định kỳ", engine.recurring);
   await rec();
   setInterval(rec, 60000);
+  const tk = safe("thư ký", engine.secretary);
+  await tk();
+  setInterval(tk, 5 * 60000);
   const rem = safe("nhắc việc", engine.remind);
   await rem();
   setInterval(rem, 60000);

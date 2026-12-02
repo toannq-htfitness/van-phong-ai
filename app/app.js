@@ -180,15 +180,32 @@ function card(t, what) {
   </button>`;
 }
 
+const TK_OPT = () => ({ pipelines: META.quy_trinh, brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP" });
+const TK_LABEL = { "hop-tuan": "Họp T6", "xu-huong": "Xu hướng", "ke-hoach-thang": "KH tháng", "hoc-kien-thuc": "Học KT" };
+
+// Thư ký: việc chờ anh xếp theo mức cần làm trước (giờ đăng, hạn, kế hoạch chặn việc khác), cảnh báo các phòng, nhịp làm việc.
+function renderThuKy(vis, now) {
+  const a = ThuKy.alerts(vis, now), cad = ThuKy.cadence(tasks, now, TK_OPT());
+  const items = [];
+  a.posts.forEach((x) => items.push(`<li data-open="${x.t.id}">⏰ Bài đăng <b>${esc(ThuKy.when(x.at, now))}</b> chưa lên lịch: ${esc(x.t.title)} <span class="muted">· đang ở ${esc(roomName(x.t.room))}</span></li>`));
+  a.overdue.slice(0, 4).forEach((t) => items.push(`<li data-open="${t.id}">⌛ Quá hạn: ${esc(t.title)} <span class="muted">· ${esc(roomName(t.room))}</span></li>`));
+  if (a.stuck.length) items.push(`<li>🐢 ${a.stuck.length} việc xếp hàng quá 24 giờ — các phòng đang bận hoặc worker chưa bật</li>`);
+  cad.forEach((c) => items.push(`<li>${c.info ? "📅" : "📌"} ${esc(c.text)}${c.info ? "" : `<span class="tk-btns">${c.brands.map((b) => `<button class="ghost small" data-tao="${c.flow}:${b}">Tạo ${esc(TK_LABEL[c.flow] || c.flow)}${c.flow === "hop-tuan" || c.flow === "ke-hoach-thang" ? " " + esc(b) : ""}</button>`).join("")}</span>`}</li>`));
+  if (!items.length) return "";
+  return `<div class="tk panel"><h3>🗂 Thư ký nhắc</h3><ul>${items.join("")}</ul></div>`;
+}
+
 function renderSep() {
-  const wait = visible().filter((t) => t.status === "cho-sep").sort(sortU);
-  const errs = visible().filter((t) => t.status === "loi").sort(sortU);
+  const now = Date.now(), vis = visible();
+  const ranked = ThuKy.rank(vis, now), wait = ranked.map((x) => x.t);
+  const errs = vis.filter((t) => t.status === "loi").sort(sortU);
   $("#badge").hidden = !wait.length; $("#badge").textContent = wait.length;
-  let h = `<div class="sec-title"><h2>Việc chờ anh</h2><small>${wait.length} việc</small></div>`;
-  h += wait.length ? wait.map((t) => {
+  let h = renderThuKy(vis, now);
+  h += `<div class="sec-title"><h2>Việc chờ anh</h2><small>${wait.length} việc · gấp nhất ở trên</small></div>`;
+  h += wait.length ? ranked.map(({ t, reasons }) => {
     const k = kindOf(t);
     const detail = k === "hoi" ? esc(t.ask) : k === "duyet" ? `Phòng ${esc(roomName(t.pipeline[t.step - 1]))} đã làm xong` : esc(t.brief || "");
-    return card(t, `<span class="kind">${KIND_TEXT[k]}</span> · ${detail}`);
+    return card(t, `<span class="kind">${KIND_TEXT[k]}</span>${reasons.length ? ` · <b class="why">${esc(reasons.join(", "))}</b>` : ""} · ${detail}`);
   }).join("") : `<p class="empty">Không có việc nào chờ anh. Các phòng đang tự chạy.</p>`;
   if (errs.length) h += `<div class="sec-title"><h2>Bị lỗi, cần xem</h2><small>${errs.length}</small></div>` + errs.map((t) => card(t, esc(t.last_error || ""))).join("");
   $("#view-sep").innerHTML = h;
@@ -385,6 +402,12 @@ function wire() {
     if (lb) { openId = null; libOpen = lb.dataset.lib === "new" ? "new" : +lb.dataset.lib; renderLibSheet(); return; }
     const go = e.target.closest("[data-go]");
     if (go) { tab = go.dataset.go; try { localStorage.setItem("vp-tab", tab); } catch {} render(); window.scrollTo({ top: 0 }); return; }
+    const tz = e.target.closest("[data-tao]");
+    if (tz) {
+      const [flow, brand] = tz.dataset.tao.split(":"), row = ThuKy.newTask(flow, brand, Date.now(), META.quy_trinh);
+      if (row) { tz.disabled = true; api.create(row).then(() => { toast(`Đã tạo: ${row.title}`); return reload(); }).catch((er) => { tz.disabled = false; toast(er.message || "Có lỗi"); }); }
+      return;
+    }
     const ch = e.target.closest("[data-loai]");
     if (ch) { libType = ch.dataset.loai; renderThuVien(); return; }
     if (e.target.closest("[data-close]")) { $("#sheet").hidden = true; openId = null; libOpen = null; }
