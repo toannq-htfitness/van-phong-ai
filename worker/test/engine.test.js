@@ -32,6 +32,10 @@ function fakeStore() {
     async listStale(min) { const cut = Date.now() - min * 60000; return [...rows.values()].filter((t) => t.status === "dang-lam" && Date.parse(t.locked_at) <= cut).map(clone); },
     async event(id, kind, room, msg) { events.push({ id, kind, room, msg }); },
     async upload(p) { return p; },
+    recurringRows: new Map(), docs: [],
+    async listRecurring() { return [...this.recurringRows.values()].filter((r) => r.bat).map(clone); },
+    async patchRecurring(id, f, lanToi) { const r = this.recurringRows.get(id); if (!r || (r.lan_toi || null) !== (lanToi || null)) return null; Object.assign(r, clone(f)); return clone(r); },
+    async insertDoc(d) { const row = { id: this.docs.length + 1, ...d }; this.docs.push(row); return row; },
   };
 }
 
@@ -47,6 +51,7 @@ function fakeRunner(script) {
     if (act === "loi") return { ok: false, error: "Claude báo lỗi: thử", secs: 1 };
     if (act === "rong") return { ok: true, summary: "quên ghi file", secs: 1 };
     fs.writeFileSync(path.join(cwd, "ket-qua.md"), `# Kết quả ${room}\nNội dung ${room}`);
+    if (room === "lap-ke-hoach" && global.__plan) fs.writeFileSync(path.join(cwd, "ke-hoach.json"), JSON.stringify(global.__plan));
     if (room === "design-anh") { fs.writeFileSync(path.join(cwd, "anh-1.png"), Buffer.from([137, 80, 78, 71])); fs.writeFileSync(path.join(cwd, "preview_anh-1.jpg"), "x"); }
     if (room === "edit-video") { fs.writeFileSync(path.join(cwd, "clip.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_preview.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_cover.jpg"), "x"); }
     return { ok: true, summary: `${room} xong`, secs: 2, costUsd: 0.1 };
@@ -248,7 +253,78 @@ async function run() {
   await engI.boss.approve(im.id); await engI.cleanPreviews();
   assert.deepEqual(fs.readdirSync(exi.dir).sort(), ["PHIEU-DUYET.md", "anh-1.png"], "duyệt ảnh xong: xóa preview_");
 
-  console.log("✓ Tất cả 16 kịch bản chạy đúng");
+  // 17. Lập kế hoạch: có dữ liệu văn phòng + danh sách quy trình; Sếp duyệt → tạo việc, sửa giờ đăng sai, bỏ quy trình lạ
+  const in3d = new Date(Date.now() + 3 * 864e5).toISOString(), in40d = new Date(Date.now() + 40 * 864e5).toISOString();
+  global.__plan = { viec: [
+    { title: "Bài USP chuyên gia", brand: "HFP", quy_trinh: "bai-viet-anh-dang", brief: "Góc HLV", trang: ["FB · HT Fitness Private", "Trang lạ"], gio_dang: in3d, urgency: 4 },
+    { title: "Video tour", brand: "HFP", quy_trinh: "video-dang", gio_dang: in40d },
+    { title: "Kế hoạch lồng", brand: "HFP", quy_trinh: "ke-hoach" },
+  ] };
+  const engP = createEngine({ store, tg, runner: fakeRunner(["ok"]), cfg, meta, log: () => {} });
+  const kp = store.insert({ title: "Kế hoạch tuần 2/12", brand: "HFP", urgency: 1, pipeline: ["lap-ke-hoach", "nha-sep", "tach-viec"] });
+  await engP.tick(); await engP.idle();
+  const kpDir = path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${kp.id}`)), "lap-ke-hoach");
+  const pk = fs.readFileSync(path.join(kpDir, "_prompt.txt"), "utf8");
+  assert.ok(pk.includes("ke-hoach.json") && pk.includes("bai-viet-anh-dang") && !pk.includes("ke-hoach — "), "lời dặn có danh sách quy trình, không cho kế hoạch lồng kế hoạch");
+  assert.ok(pk.includes('"FB · HT Fitness Private"'), "lời dặn có danh bạ trang");
+  const dv = JSON.parse(fs.readFileSync(path.join(kpDir, "du-lieu-van-phong.json"), "utf8"));
+  assert.ok(dv.viec.length > 3 && !dv.viec.some((x) => x.id === kp.id), "dữ liệu văn phòng có các việc khác");
+  assert.ok(store.rows.get(kp.id).outputs["lap-ke-hoach"].files.some((f) => f.name === "ke-hoach.json"));
+  await engP.remind();
+  assert.ok(tg.sent.some((m) => m.text && m.text.includes("KẾ HOẠCH") && JSON.stringify(m.buttons).includes("Duyệt & tạo việc")));
+  const before = store.rows.size;
+  await engP.boss.approve(kp.id);
+  await engP.tick(); await engP.idle();
+  const kpDone = store.rows.get(kp.id);
+  assert.equal(kpDone.status, "xong");
+  assert.equal(store.rows.size, before + 2, "tạo 2 việc hợp lệ, bỏ kế hoạch lồng");
+  const kids = kpDone.outputs["tach-viec"].created.map((id) => store.rows.get(id));
+  assert.deepEqual(kids[0].lich_dang, { trang: ["FB · HT Fitness Private"], gio: in3d });
+  assert.equal(kids[0].urgency, 4); assert.match(kids[0].brief, /Thuộc kế hoạch #\d+/);
+  assert.equal(kids[1].lich_dang, null, "giờ quá 29 ngày → để phòng đề xuất");
+  assert.match(kpDone.outputs["tach-viec"].text, /Điều chỉnh/);
+  delete global.__plan;
+
+  // 18. Quét đối thủ: chỉ đọc trên Chrome; Sếp duyệt → lưu vào Thư viện loại Đối thủ
+  const engQ = createEngine({ store, tg, runner: fakeRunner(["ok"]), cfg, meta, log: () => {} });
+  const qd = store.insert({ title: "Đối thủ quận 7", brand: "HFP", urgency: 1, pipeline: ["quet-doi-thu", "nha-sep", "luu-thu-vien"] });
+  await engQ.tick(); await engQ.idle();
+  const pq = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${qd.id}`)), "quet-doi-thu", "_prompt.txt"), "utf8");
+  assert.ok(pq.includes("competitor-branding") && pq.includes("chỉ ĐỌC"), "quét đối thủ: chỉ đọc");
+  await engQ.boss.approve(qd.id); await engQ.tick(); await engQ.idle();
+  assert.equal(store.rows.get(qd.id).status, "xong");
+  assert.equal(store.docs.length, 1); assert.equal(store.docs[0].loai, "doi-thu"); assert.match(store.docs[0].content, /quet-doi-thu/);
+
+  // 19. Báo cáo: có dữ liệu văn phòng, xong thì gửi nội dung báo cáo qua Telegram
+  const engB = createEngine({ store, tg, runner: fakeRunner(["ok"]), cfg, meta, log: () => {} });
+  const bc = store.insert({ title: "Báo cáo tuần", brand: "HFP", urgency: 1, pipeline: ["bao-cao"] });
+  await engB.tick(); await engB.idle();
+  assert.equal(store.rows.get(bc.id).status, "xong");
+  assert.ok(fs.existsSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${bc.id}`)), "bao-cao", "du-lieu-van-phong.json")));
+  assert.ok(tg.sent.some((m) => m.text && m.text.includes("Hoàn thành") && m.text.includes("Nội dung bao-cao")), "báo cáo gửi kèm nội dung");
+
+  // 20. Việc định kỳ: tính lần tới; tới giờ tự giao đúng một việc; tuần / tháng tính đúng giờ Việt Nam
+  const LapLich = require("../../app/lap-lich.js");
+  const mon = Date.parse("2026-12-07T01:00:00Z"); // Thứ 2 07/12/2026 08:00 giờ VN
+  assert.equal(LapLich.nextRun({ kieu: "tuan", thu: [1], gio: "08:00" }, mon - 60000), mon);
+  assert.equal(LapLich.nextRun({ kieu: "tuan", thu: [1], gio: "08:00" }, mon), mon + 7 * 864e5);
+  assert.equal(new Date(LapLich.nextRun({ kieu: "thang", ngay: [31], gio: "09:30" }, Date.parse("2027-02-01T00:00:00Z"))).toISOString(), "2027-02-28T02:30:00.000Z", "tháng 2 chạy ngày cuối tháng");
+  assert.equal(LapLich.nextRun({ kieu: "tuan", thu: [], gio: "08:00" }, mon), null);
+  let clockR = Date.parse("2026-12-02T10:00:00Z");
+  const engR = createEngine({ store, tg, runner: fakeRunner([]), cfg, meta, log: () => {}, now: () => clockR });
+  store.recurringRows.set(1, { id: 1, title: "Bài kiến thức HFP", brand: "HFP", brief: "Chủ đề longevity", urgency: 3, pipeline: ["viet-content", "nha-sep"], lap: { kieu: "tuan", thu: [1], gio: "08:00" }, bat: true, lan_toi: null, lich_dang: null });
+  const n0 = store.rows.size;
+  await engR.recurring();
+  assert.equal(store.recurringRows.get(1).lan_toi, new Date(mon).toISOString(), "lần tới: thứ 2 08:00");
+  assert.equal(store.rows.size, n0, "chưa tới giờ thì chưa giao");
+  clockR = mon + 5 * 60000;
+  await engR.recurring(); await engR.recurring();
+  assert.equal(store.rows.size, n0 + 1, "tới giờ giao đúng một việc");
+  const rv = store.rows.get(store.recurringRows.get(1).viec_cuoi);
+  assert.equal(rv.title, "Bài kiến thức HFP · 07/12"); assert.match(rv.brief, /Việc định kỳ \(Hằng tuần T2 lúc 08:00\)/);
+  assert.equal(store.recurringRows.get(1).lan_toi, new Date(mon + 7 * 864e5).toISOString());
+
+  console.log("✓ Tất cả 20 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

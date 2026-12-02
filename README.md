@@ -2,7 +2,7 @@
 
 Giao việc trên điện thoại → các phòng (AI agent chạy skill của anh trên PC) làm lần lượt từng khâu → dừng ở **Nhà Sếp** chờ anh duyệt / trả lời → Telegram nhắc theo mức khẩn.
 
-Bản 1 có 2 phòng tự động: **Viết content** và **Design ảnh**, cùng Nhà Sếp. Các phòng khác đã có trên sơ đồ, ghi "Sắp mở".
+Các phòng tự động và việc của từng phòng: xem mục "Các phòng đang chạy". Phòng chưa mở ghi "Sắp mở" trên sơ đồ.
 
 | Phần | Chạy ở đâu | Chi phí |
 |---|---|---|
@@ -18,7 +18,7 @@ Bản 1 có 2 phòng tự động: **Viết content** và **Design ảnh**, cùn
 ### Bước 1. Supabase (nơi lưu việc)
 1. Vào https://supabase.com → **Start your project** → đăng nhập bằng GitHub.
 2. **New project**: tên `van-phong-ai`, Region **Southeast Asia (Singapore)**, tự đặt mật khẩu database (ghi lại, ít dùng).
-3. Menu trái **SQL Editor** → **New query** → dán toàn bộ file `supabase/schema.sql` → **Run**. Làm tiếp như vậy với `supabase/thu-vien.sql` (nhà Thư viện).
+3. Menu trái **SQL Editor** → **New query** → dán toàn bộ file `supabase/schema.sql` → **Run**. Làm tiếp như vậy với `supabase/thu-vien.sql` (nhà Thư viện) và `supabase/viec-dinh-ky.sql` (việc định kỳ).
 4. Cũng trong SQL Editor, chạy dòng sau (thay bằng email của anh):
    ```sql
    insert into public.owners (email) values ('email-cua-anh@gmail.com');
@@ -87,6 +87,11 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 | Đăng bài · lên lịch | Sau khi Sếp duyệt phiếu: tự điền và bấm Lên lịch trên Meta / TikTok / YouTube / WordPress, đúng phiếu. Video từ 10 MB: nhắn Sếp tự chọn file rồi làm tiếp | Có |
 | Phiếu base · đọc order | Đọc ticket base.vn thành brief cho các phòng sau | Có |
 | Phiếu base · tạo / cập nhật | Chưa có ticket thì tự tạo phiếu mới (tên theo quy chuẩn, danh mục Ads), có rồi thì cập nhật; điền link bài, hoàn tất các bước của toannq. Tự chạy sau mỗi lần Đăng bài | Có |
+| Quét đối thủ | Đọc page / web / TikTok đối thủ (chỉ đọc), so với mình, gợi ý cơ hội nội dung. Sếp duyệt → báo cáo tự lưu vào Thư viện loại Đối thủ | Có |
+| Lập kế hoạch | Lên lịch nội dung từ Thư viện (USP, kế hoạch, báo cáo đối thủ) + việc đã làm 35 ngày, kèm `ke-hoach.json`. Sếp duyệt → văn phòng tự tạo từng việc (mức khẩn thấp, tối đa 40) | Không |
+| Báo cáo | Tổng hợp việc đã làm, bài đã đăng, chi phí; đọc số tiếp cận / tương tác trên Meta Business Suite (chỉ đọc). Xong thì gửi báo cáo qua Telegram | Có |
+
+**Việc định kỳ** (tab Giao việc, mục "Lặp lại"): chọn hằng ngày / hằng tuần (thứ) / hằng tháng (ngày) và giờ; tới giờ worker tự giao một việc mới (tên kèm ngày). Danh sách ở cuối tab Giao việc: tạm dừng, giao ngay 1 lần, xóa. Worker tắt lúc tới giờ thì bật lên sẽ giao bù một lần.
 
 - Phòng dùng Chrome chạy trên Chrome thật của anh (đã đăng nhập sẵn), mở tab riêng; chỉ một phòng Chrome chạy một lúc. Để Chrome mở khi muốn các phòng này làm việc.
 - `maxParallel` trong `worker/config.json` = số việc chạy cùng lúc (mặc định 2: video dài không chặn viết bài).

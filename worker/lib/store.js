@@ -54,6 +54,25 @@ function createStore({ url, key }) {
     async event(task_id, kind, room, message) {
       try { await req("POST", "/rest/v1/task_events", { task_id, kind, room, message: String(message || "").slice(0, 2000) }); } catch { /* nhật ký không quan trọng */ }
     },
+    async insert(row) {
+      const rows = await req("POST", "/rest/v1/tasks", row, { Prefer: "return=representation" });
+      return rows[0];
+    },
+    // Việc định kỳ đang bật mà tới giờ giao, hoặc chưa tính lần tới.
+    async listRecurring() {
+      return req("GET", `/rest/v1/viec_dinh_ky?${q({ bat: "eq.true", order: "id.asc" })}`);
+    },
+    // Chỉ sửa khi lan_toi vẫn như lúc đọc: hai lần quét không giao trùng.
+    async patchRecurring(id, fields, lanToi) {
+      const filt = { id: `eq.${id}` };
+      filt.lan_toi = lanToi ? `eq.${lanToi}` : "is.null";
+      const rows = await req("PATCH", `/rest/v1/viec_dinh_ky?${q(filt)}`, fields, { Prefer: "return=representation" });
+      return rows[0] || null;
+    },
+    async insertDoc(row) {
+      const rows = await req("POST", "/rest/v1/tu_lieu", row, { Prefer: "return=representation" });
+      return rows[0];
+    },
     async listDocs(brands) {
       return req("GET", `/rest/v1/tu_lieu?${q({ brand: `in.(${brands.join(",")})`, order: "id.asc" })}`);
     },

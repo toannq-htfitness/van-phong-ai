@@ -82,6 +82,9 @@ async function main() {
   await loop();
   setInterval(loop, cfg.pollSeconds * 1000);
   setInterval(safe("khôi phục", engine.recoverStale), 10 * 60000);
+  const rec = safe("việc định kỳ", engine.recurring);
+  await rec();
+  setInterval(rec, 60000);
   const rem = safe("nhắc việc", engine.remind);
   await rem();
   setInterval(rem, 60000);

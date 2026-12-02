@@ -1,9 +1,11 @@
 {
-  "_ghi_chu": "Danh sách phòng, quy trình và thương hiệu. App và worker cùng đọc file này. 'bat': true = phòng chạy tự động. 'nha': gộp nhiều phòng thành một ô trong ngôi nhà.",
+  "_ghi_chu": "Danh sách phòng, quy trình và thương hiệu. App và worker cùng đọc file này. 'bat': true = phòng chạy tự động. 'nha': gộp nhiều phòng thành một ô trong ngôi nhà. 'noi_bo': worker tự làm, không gọi Claude. 'ke_hoach': false = phòng Lập kế hoạch không được dùng quy trình này cho việc con.",
   "phong": [
     { "ma": "hoc-kien-thuc", "ten": "Học kiến thức mới", "bat": false },
-    { "ma": "quet-doi-thu", "ten": "Quét đối thủ & từ khóa", "bat": false },
-    { "ma": "lap-ke-hoach", "ten": "Lập kế hoạch", "bat": false },
+    { "ma": "quet-doi-thu", "ten": "Quét đối thủ", "bat": true, "nha": "Quét đối thủ" },
+    { "ma": "luu-thu-vien", "ten": "Quét đối thủ · lưu Thư viện", "bat": true, "nha": "Quét đối thủ", "noi_bo": true },
+    { "ma": "lap-ke-hoach", "ten": "Lập kế hoạch", "bat": true, "nha": "Lập kế hoạch" },
+    { "ma": "tach-viec", "ten": "Lập kế hoạch · tạo việc", "bat": true, "nha": "Lập kế hoạch", "noi_bo": true },
     { "ma": "viet-content", "ten": "Viết content", "bat": true },
     { "ma": "design-anh", "ten": "Design ảnh", "bat": true },
     { "ma": "edit-video", "ten": "Edit video", "bat": true },
@@ -11,7 +13,7 @@
     { "ma": "phieu-base-xong", "ten": "Phiếu base · tạo / cập nhật", "bat": true, "nha": "Phiếu base" },
     { "ma": "dang-bai", "ten": "Đăng bài · lập phiếu", "bat": true, "nha": "Đăng bài" },
     { "ma": "dang-bai-lich", "ten": "Đăng bài · lên lịch", "bat": true, "nha": "Đăng bài" },
-    { "ma": "bao-cao", "ten": "Báo cáo hiệu quả", "bat": false },
+    { "ma": "bao-cao", "ten": "Báo cáo", "bat": true },
     { "ma": "nha-sep", "ten": "Nhà Sếp", "bat": true, "nguoi": true }
   ],
   "quy_trinh": [
@@ -24,7 +26,10 @@
     { "ma": "dang-co-san", "ten": "Đăng nội dung có sẵn", "buoc": ["dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] },
     { "ma": "phieu-base-tao", "ten": "Tạo phiếu base cho bài đã đăng", "buoc": ["phieu-base-xong"] },
     { "ma": "phieu-base-anh", "ten": "Phiếu base: bài + ảnh", "buoc": ["phieu-base", "viet-content", "nha-sep", "design-anh", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] },
-    { "ma": "phieu-base-video", "ten": "Phiếu base: video", "buoc": ["phieu-base", "edit-video", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] }
+    { "ma": "phieu-base-video", "ten": "Phiếu base: video", "buoc": ["phieu-base", "edit-video", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"] },
+    { "ma": "quet-doi-thu", "ten": "Quét đối thủ", "buoc": ["quet-doi-thu", "nha-sep", "luu-thu-vien"], "ke_hoach": false },
+    { "ma": "ke-hoach", "ten": "Lập kế hoạch nội dung", "buoc": ["lap-ke-hoach", "nha-sep", "tach-viec"], "ke_hoach": false },
+    { "ma": "bao-cao", "ten": "Báo cáo", "buoc": ["bao-cao"], "ke_hoach": false }
   ],
   "thuong_hieu": [
     { "ma": "HFP", "ten": "HT Fitness Private", "nhom": "HT" },
@@ -53,6 +58,7 @@
     { "ma": "quy-chuan", "ten": "Quy chuẩn (màu, font, văn phong)" },
     { "ma": "logo", "ten": "Logo & nhận diện" },
     { "ma": "tu-lieu", "ten": "Tư liệu (ảnh, video, tài liệu)" },
+    { "ma": "doi-thu", "ten": "Đối thủ (danh sách, báo cáo quét)" },
     { "ma": "ghi-chu", "ten": "Ghi chú khác" }
   ],
   "muc_khan": [

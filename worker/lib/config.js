@@ -41,12 +41,14 @@ function loadConfig(file = path.join(ROOT, "config.json")) {
 function loadRooms() {
   const j = JSON.parse(fs.readFileSync(path.join(ROOT, "..", "app", "rooms.json"), "utf8"));
   const rooms = {};
-  for (const r of j.phong) rooms[r.ma] = { name: r.ten, enabled: !!r.bat, human: !!r.nguoi };
+  for (const r of j.phong) rooms[r.ma] = { name: r.ten, enabled: !!r.bat, human: !!r.nguoi, internal: !!r.noi_bo };
   const brands = Object.fromEntries(j.thuong_hieu.map((b) => [b.ma, b.ten]));
   const urgency = Object.fromEntries(j.muc_khan.map((m) => [m.so, m.ten]));
   const docTypes = j.loai_tu_lieu || [];
   const brandGroup = Object.fromEntries(j.thuong_hieu.filter((b) => b.nhom).map((b) => [b.ma, b.nhom]));
-  return { rooms, brands, urgency, docTypes, brandGroup };
+  const pipelines = j.quy_trinh || [];
+  const pages = j.trang_dang || [];
+  return { rooms, brands, urgency, docTypes, brandGroup, pipelines, pages };
 }
 
 module.exports = { loadConfig, loadRooms, DEFAULTS, ROOT };

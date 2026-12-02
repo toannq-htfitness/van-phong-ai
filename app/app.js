@@ -5,6 +5,7 @@ const CFG = window.VP_CONFIG || {};
 const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 
 let META, ROOMS = {}, tasks = [], tab = "sep", openId = null, brandFilter = "";
+let dinhKy = []; // việc định kỳ
 let docs = [], libType = "", libOpen = null; // Thư viện: libOpen = id | "new" | { edit: id }
 try { brandFilter = localStorage.getItem("vp-brand") || ""; tab = localStorage.getItem("vp-tab") || "sep"; } catch {}
 
@@ -77,6 +78,13 @@ async function makeSupabase() {
       const { error } = await sb.from("tu_lieu").delete().eq("id", d.id); if (error) throw error;
       if (d.file_path) await sb.storage.from("thu-vien").remove([d.file_path]);
     },
+    async dkList() { const { data, error } = await sb.from("viec_dinh_ky").select("*").order("id"); if (error) throw error; return data; },
+    async dkSave(row) {
+      const { id, ...fields } = row;
+      const q = id ? sb.from("viec_dinh_ky").update(fields).eq("id", id) : sb.from("viec_dinh_ky").insert(fields);
+      const { data, error } = await q.select().single(); if (error) throw error; return data;
+    },
+    async dkDelete(id) { const { error } = await sb.from("viec_dinh_ky").delete().eq("id", id); if (error) throw error; },
     subscribe(cb) { sb.channel("tasks").on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, cb).subscribe(); },
   };
 }
@@ -129,6 +137,13 @@ function makeDemo() {
       try { localStorage.setItem("vp-demo-lib", JSON.stringify(all)); } catch {} return row;
     },
     async libDelete(d) { const all = (await this.libList()).filter((x) => x.id !== d.id); try { localStorage.setItem("vp-demo-lib", JSON.stringify(all)); } catch {} },
+    async dkList() { try { return JSON.parse(localStorage.getItem("vp-demo-dk")) || []; } catch { return []; } },
+    async dkSave(row) {
+      const all = await this.dkList();
+      if (row.id) Object.assign(all.find((d) => d.id === row.id), row); else { row = { ...row, id: Math.max(0, ...all.map((d) => d.id)) + 1 }; all.push(row); }
+      try { localStorage.setItem("vp-demo-dk", JSON.stringify(all)); } catch {} return row;
+    },
+    async dkDelete(id) { const all = (await this.dkList()).filter((x) => x.id !== id); try { localStorage.setItem("vp-demo-dk", JSON.stringify(all)); } catch {} },
     subscribe(cb) { listeners.push(cb); },
     reset() { rows = seed(); save(); },
   };
@@ -208,6 +223,22 @@ function renderXong() {
   const done = visible().filter((t) => ["xong", "huy"].includes(t.status)).sort((a, b) => Date.parse(b.updated_at || 0) - Date.parse(a.updated_at || 0));
   $("#view-xong").innerHTML = `<div class="sec-title"><h2>Đã xong (30 ngày)</h2><small>${done.length} việc</small></div>` +
     (done.length ? done.map((t) => card(t, t.status === "huy" ? "Đã hủy" : `Xong ${t.updated_at ? esc(ago(t.updated_at)) : ""}`)).join("") : `<p class="empty">Chưa có việc nào xong.</p>`);
+}
+
+// ---------- Việc định kỳ ----------
+const LL = window.LapLich;
+const flowName = (buoc) => META.quy_trinh.find((q) => q.buoc.join() === (buoc || []).join())?.ten || (buoc || []).map(roomName).join(" › ");
+const whenTxt = (iso) => new Date(iso).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", weekday: "short", day: "2-digit", month: "2-digit" });
+function renderDinhKy() {
+  const list = dinhKy.filter((d) => !brandFilter || d.brand === brandFilter);
+  const cards = list.map((d) => `<div class="dk ${d.bat ? "" : "off"}">
+    <span class="meta" style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted)"><span class="pill">${esc(d.brand)}</span><span>${esc(flowName(d.pipeline))}</span></span>
+    <span class="title">${esc(d.title)}</span>
+    <span class="what">${esc(LL.describe(d.lap))} · ${d.bat ? (d.lan_toi ? `lần tới ${esc(whenTxt(d.lan_toi))}` : "chờ worker tính lần tới") : "đang tạm dừng"}${d.viec_cuoi ? ` · gần nhất #${d.viec_cuoi}` : ""}</span>
+    <div class="toolbar"><button class="ghost small" data-dk="toggle" data-id="${d.id}">${d.bat ? "Tạm dừng" : "Bật lại"}</button>${d.bat ? `<button class="ghost small" data-dk="now" data-id="${d.id}">Giao ngay 1 lần</button>` : ""}<button class="ghost small" data-dk="del" data-id="${d.id}">Xóa</button></div>
+  </div>`).join("");
+  $("#dinhKy").innerHTML = `<div class="sec-title" style="margin-top:20px"><h2>Việc định kỳ</h2><small>${list.length}</small></div>` +
+    (cards || `<p class="empty">Chưa có việc định kỳ. Ở form trên, chọn "Lặp lại" để văn phòng tự giao việc đúng giờ (VD: thứ 2 hằng tuần lập kế hoạch, thứ 6 báo cáo).</p>`);
 }
 
 // ---------- Thư viện ----------
@@ -293,9 +324,11 @@ function renderSheet() {
 
   if (t.status === "cho-sep") {
     const k = kindOf(t);
-    const publish = t.pipeline[t.step + 1] === "dang-bai-lich";
+    const nx = t.pipeline[t.step + 1], publish = nx === "dang-bai-lich", plan = nx === "tach-viec";
     if (k === "duyet" && publish) h += `<div class="block ask"><h3>Đây là phiếu đăng</h3>Bấm duyệt nghĩa là cho phòng Đăng bài tự đăng / hẹn giờ ĐÚNG như phiếu trên Chrome của anh. Sai chỗ nào thì Yêu cầu sửa.</div>`;
-    if (k === "duyet") h += `<div class="actions"><button class="ok-btn" data-a="approve">${publish ? "Duyệt phiếu, cho đăng" : "Duyệt, chuyển khâu tiếp"}</button>
+    if (k === "duyet" && plan) h += `<div class="block ask"><h3>Đây là kế hoạch</h3>Bấm duyệt nghĩa là văn phòng tự tạo các việc trong bảng Lịch (mức khẩn thấp) và giao cho các phòng. Bài nào cần bỏ / đổi thì Yêu cầu sửa trước.</div>`;
+    if (k === "duyet" && nx === "luu-thu-vien") h += `<div class="block"><h3>Sau khi duyệt</h3>Báo cáo được lưu vào Thư viện (loại Đối thủ) để các phòng viết bài và lập kế hoạch tham khảo.</div>`;
+    if (k === "duyet") h += `<div class="actions"><button class="ok-btn" data-a="approve">${publish ? "Duyệt phiếu, cho đăng" : plan ? "Duyệt kế hoạch, tạo việc" : "Duyệt, chuyển khâu tiếp"}</button>
       <textarea id="note" rows="3" placeholder="Cần sửa gì? (VD: hook mạnh hơn, bỏ giá)"></textarea><button class="ghost" data-a="revise">Gửi yêu cầu sửa</button></div>`;
     else h += `<div class="actions"><textarea id="note" rows="3" placeholder="${k === "hoi" ? "Câu trả lời của anh" : "Link source, từ khóa, dữ liệu…"}"></textarea><button class="primary" data-a="answer">${k === "hoi" ? "Trả lời" : "Gửi dữ liệu"}</button></div>`;
   }
@@ -323,14 +356,14 @@ function renderSheet() {
 }
 
 function render() {
-  renderSep(); renderPhong(); renderXong(); renderThuVien();
+  renderSep(); renderPhong(); renderXong(); renderThuVien(); renderDinhKy();
   document.querySelectorAll(".view").forEach((v) => { v.hidden = v.dataset.view !== tab; });
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   if (openId) renderSheet();
 }
 
 async function reload() {
-  try { [tasks, docs] = await Promise.all([api.list(), api.libList().catch(() => docs)]); render(); }
+  try { [tasks, docs, dinhKy] = await Promise.all([api.list(), api.libList().catch(() => docs), api.dkList().catch(() => dinhKy)]); render(); }
   catch (e) { toast("Không tải được việc: " + (e.message || e)); }
 }
 
@@ -403,6 +436,24 @@ function wire() {
     if (s && t) act(boss.urgency, t, "Đã đổi mức khẩn", +s.value);
   });
 
+  $("#dinhKy").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-dk]"); if (!b) return;
+    const d = dinhKy.find((x) => x.id === +b.dataset.id); if (!d) return;
+    try {
+      if (b.dataset.dk === "toggle") {
+        const on = !d.bat;
+        await api.dkSave({ id: d.id, bat: on, lan_toi: on ? new Date(LL.nextRun(d.lap, Date.now())).toISOString() : d.lan_toi });
+        toast(on ? "Đã bật lại" : "Đã tạm dừng");
+      } else if (b.dataset.dk === "now") {
+        await api.dkSave({ id: d.id, lan_toi: new Date().toISOString() }); toast("Worker sẽ giao trong khoảng 1 phút");
+      } else if (b.dataset.dk === "del") {
+        if (!confirm(`Xóa việc định kỳ "${d.title}"? Các việc đã giao trước đó vẫn giữ nguyên.`)) return;
+        await api.dkDelete(d.id); toast("Đã xóa");
+      }
+      await reload();
+    } catch (err) { toast(err.message || "Có lỗi"); }
+  });
+
   $("#brandFilter").addEventListener("change", (e) => { brandFilter = e.target.value; try { localStorage.setItem("vp-brand", brandFilter); } catch {} render(); });
 
   const flowSel = $("#fFlow");
@@ -411,11 +462,27 @@ function wire() {
     const need = f.buoc[0] === "phieu-base" ? " — Dán link ticket Base vào Yêu cầu chi tiết."
       : f.buoc[0] === "phieu-base-xong" ? " — Dán link bài đã đăng vào Yêu cầu chi tiết (một hoặc nhiều Page)."
       : f.buoc.includes("edit-video") ? " — Dán link Drive / thư mục footage vào Yêu cầu chi tiết."
-      : f.buoc[0] === "dang-bai" ? " — Ghi nội dung / file cần đăng, trang và giờ nếu có." : "";
+      : f.buoc[0] === "dang-bai" ? " — Ghi nội dung / file cần đăng, trang và giờ nếu có."
+      : f.buoc[0] === "lap-ke-hoach" ? " — Ghi khoảng thời gian, số bài, trang, trọng tâm. Anh duyệt kế hoạch thì văn phòng tự tạo từng việc."
+      : f.buoc[0] === "quet-doi-thu" ? " — Ghi tên / link đối thủ; để trống thì dùng danh sách loại Đối thủ trong Thư viện. Chỉ đọc, không tương tác."
+      : f.buoc[0] === "bao-cao" ? " — Để trống: báo cáo 7 ngày qua của brand này, gửi qua Telegram. Ghi \"tất cả\" để gộp mọi brand." : "";
     $("#flowHint").textContent = f.buoc.map(roomName).join(" › ") + need;
     $("#fLich").hidden = !f.buoc.includes("dang-bai");
     if (!$("#fLich").hidden) renderTrang();
+    lapHint();
   };
+  // Lặp lại: hiện ô theo kiểu lặp; việc định kỳ không có hạn và giờ đăng cố định (phòng tự đề xuất giờ mỗi lần).
+  $("#fLapThu").innerHTML = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((x, i) => `<label class="check"><input type="checkbox" name="lap_thu" value="${i + 1}" ${i === 0 ? "checked" : ""}> ${x}</label>`).join("");
+  const lapHint = () => {
+    const k = $("#fLapKieu").value;
+    $("#fLapGioL").hidden = !k; $("#fLapThu").hidden = k !== "tuan"; $("#fLapNgayL").hidden = k !== "thang";
+    $("#fDueL").hidden = !!k; $("#fLichGio").closest("label").hidden = !!k;
+    $("#fSubmit").textContent = k ? "Đặt việc định kỳ" : "Giao việc";
+    const lap = readLap(); const nx = lap && LL.nextRun(lap, Date.now());
+    $("#fLapHint").hidden = !k;
+    $("#fLapHint").textContent = !k ? "" : nx ? `${LL.describe(lap)}. Lần đầu: ${whenTxt(new Date(nx).toISOString())}. Mỗi lần văn phòng tự tạo một việc mới (cần worker đang chạy).` : "Chọn ít nhất một thứ / ngày và giờ.";
+  };
+  $("#fLap").addEventListener("change", lapHint); $("#fLap").addEventListener("input", lapHint);
   $("#fBrand").addEventListener("change", () => { if (!$("#fLich").hidden) renderTrang(); });
   flowSel.addEventListener("change", hint); hint();
   $("#newTask").addEventListener("input", () => { $("#newErr").textContent = ""; });
@@ -424,6 +491,20 @@ function wire() {
     const f = new FormData(e.target), title = String(f.get("title") || "").trim();
     if (!title) { $("#newErr").textContent = "Nhập tên việc trước đã."; return; }
     const flow = META.quy_trinh.find((x) => x.ma === f.get("flow"));
+    if (f.get("lap")) {
+      const lap = readLap();
+      if (!lap || !LL.nextRun(lap, Date.now())) { $("#newErr").textContent = "Lịch lặp chưa đủ: chọn giờ và ít nhất một thứ / ngày."; return; }
+      const trang = flow.buoc.includes("dang-bai") ? f.getAll("trang").map(String) : [];
+      const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
+      try {
+        await api.dkSave({ title, brand: f.get("brand"), urgency: +f.get("urgency") || 3, pipeline: flow.buoc, brief: String(f.get("brief") || "").trim(),
+          lich_dang: trang.length ? { trang } : null, lap, bat: true, lan_toi: new Date(LL.nextRun(lap, Date.now())).toISOString() });
+        e.target.reset(); setUrgDefault(); hint(); toast(`Đã đặt việc định kỳ: ${LL.describe(lap)}`);
+        await reload(); $("#dinhKy").scrollIntoView({ behavior: "smooth" });
+      } catch (err) { $("#newErr").textContent = err.message || "Không lưu được"; }
+      finally { btn.disabled = false; }
+      return;
+    }
     const due = f.get("due") ? new Date(f.get("due")).toISOString() : null;
     let lich_dang = null;
     if (flow.buoc.includes("dang-bai")) {
@@ -470,6 +551,14 @@ const lichText = (t) => {
   const gio = l.gio ? new Date(l.gio).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }) : "phòng đề xuất (sau 24 giờ, khung giờ vàng)";
   return `<div class="block"><h3>Lịch đăng</h3><div class="md"><p><b>Trang:</b> ${esc(trang)}</p><p><b>Giờ:</b> ${esc(gio)}</p></div></div>`;
 };
+
+function readLap() {
+  const k = $("#fLapKieu").value; if (!k) return null;
+  const lap = { kieu: k, gio: $("#fLapGio").value };
+  if (k === "tuan") lap.thu = [...document.querySelectorAll('#fLapThu input:checked')].map((x) => +x.value);
+  if (k === "thang") lap.ngay = [...new Set(($("#fLapNgay").value.match(/\d+/g) || []).map(Number).filter((n) => n >= 1 && n <= 31))];
+  return LL.valid(lap) ? lap : null;
+}
 
 function setUrgDefault() { const r = document.querySelector('#fUrg input[value="3"]'); if (r) r.checked = true; }
 

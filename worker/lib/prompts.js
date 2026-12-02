@@ -15,6 +15,9 @@ const CHROME_RULES = `
 const RULE4_PUBLISH = `4. Bạn được phép đăng / hẹn giờ ĐÚNG các bài trong phiếu đăng Sếp đã duyệt, chỉ qua Chrome. Ngoài phiếu thì không đăng gì. Không gửi tin nhắn, email, bình luận; không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
 const RULE4_BASE = `4. Trên Base (qua Chrome) bạn chỉ được: tạo MỘT ticket mới trong dịch vụ "Sản xuất nội dung" cho bài của việc này (khi chưa có ticket), điền trường, sửa danh mục, và hoàn tất các bước giao cho toannq trên đúng ticket đó. Không đăng bài, không gửi tin nhắn hay bình luận; không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
 
+// Phòng chỉ đọc web (Chrome) — không tương tác gì.
+const RULE4_READONLY = `4. Trên web chỉ ĐỌC: không thích, bình luận, theo dõi, nhắn tin, đăng hay chia sẻ gì; không điền form; không bấm quảng cáo. Không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
+
 const ROOM_TASK = {
   "viet-content": {
     timeoutMin: 20,
@@ -74,6 +77,47 @@ const ROOM_TASK = {
 - Bấm "Lên lịch" / "Đăng" chỉ sau khi đã đối chiếu lại toàn bộ với phiếu.${CHROME_RULES}
 - ket-qua.md: từng bài — nền tảng, trang, giờ đã hẹn, link bài hoặc link danh sách bài đã lên lịch, ghi chú.`,
   },
+  "quet-doi-thu": {
+    timeoutMin: 60,
+    chrome: true,
+    rule4: RULE4_READONLY,
+    task: `Quét đối thủ cho thương hiệu của việc này theo skill competitor-branding (đọc SKILL.md của skill trước), rút ra cơ hội nội dung cho mình.
+- Đối thủ: lấy theo yêu cầu của Sếp; không ghi thì dùng tư liệu loại "Đối thủ" trong Thư viện (danh sách đối thủ, báo cáo quét lần trước); vẫn không có thì tự chọn 3–5 đối thủ cùng phân khúc, cùng khu vực từ hồ sơ thương hiệu và tìm kiếm web, ghi rõ ở "## Giả định".
+- Mỗi đối thủ đọc: Fanpage Facebook (bài 14 ngày gần nhất: chủ đề, định dạng, hook, ưu đãi / giá công khai, bài nổi bật nhất theo lượt tương tác hiển thị), website / landing, TikTok hoặc Instagram nếu có. Dùng WebSearch để tìm link khi cần.
+- Có báo cáo quét lần trước trong Thư viện → nêu cái gì MỚI so với lần đó.
+- Không bịa số liệu: chỉ ghi số thấy trên trang (lượt thích, bình luận, giá); không thấy thì ghi "không công khai".${CHROME_RULES}
+- ket-qua.md gồm: "## Tóm tắt nhanh" (5 dòng: điều đáng chú ý nhất), "## Từng đối thủ" (link, định vị / USP họ nói, nội dung 14 ngày, ưu đãi, điểm mạnh, điểm yếu), "## So với mình" (bảng: tiêu chí · mình · từng đối thủ), "## Cơ hội nội dung" (5–8 ý bài cụ thể cho thương hiệu mình: góc khai thác + USP nào trong Thư viện + định dạng), "## Giả định".`,
+  },
+  "lap-ke-hoach": {
+    timeoutMin: 40,
+    task: (ctx) => `Lập kế hoạch nội dung theo yêu cầu của Sếp (mặc định: 7 ngày tới, bắt đầu từ ngày mai; số bài theo nhịp đăng trong Thư viện hoặc 3–5 bài/tuần/brand).
+- Căn cứ: USP, hồ sơ, kế hoạch / lịch nội dung có sẵn trong Thư viện (tư liệu Ghim, USP & góc khai thác, kế hoạch branding nếu có), báo cáo quét đối thủ gần nhất (loại "Đối thủ"), và du-lieu-van-phong.json trong thư mục làm việc (việc đã giao 35 ngày qua: bài đã viết / đăng, việc đang làm) — KHÔNG lặp chủ đề đã làm hoặc đang làm.
+- Đan xen mục tiêu (nhận biết / tin / chuyển đổi) và định dạng (bài viết, ảnh, video) theo tỷ trọng trong Thư viện nếu có. Mỗi việc ghi rõ góc khai thác và USP dùng.
+- Nhịp đăng: không quá 1 bài/ngày/trang trừ khi Sếp nói khác; giờ đăng theo khung giờ vàng của skill post-scheduler (references/timing.md).
+- ket-qua.md: "## Mục tiêu & căn cứ", "## Lịch" (bảng: ngày · brand · trang · quy trình · tên việc · góc / USP · định dạng), "## Ghi chú cho Sếp" (cần footage, cần ảnh thật, cần duyệt ưu đãi…), "## Giả định".
+- BẮT BUỘC tạo thêm ke-hoach.json (UTF-8) — Sếp duyệt kế hoạch thì văn phòng tạo đúng các việc trong file này, nên file phải khớp bảng "## Lịch". Dạng: { "viec": [ { ... }, ... ] }, mỗi việc:
+  "title": tên việc ngắn (≤ 120 ký tự), "brand": mã brand (${Object.keys(ctx.brands).join(", ")}),
+  "quy_trinh": một mã trong danh sách dưới, "brief": yêu cầu chi tiết cho phòng (mục tiêu, góc, USP, ý chính, CTA, kích thước ảnh / độ dài video, nguồn footage nếu có),
+  "urgency": 3 (thường) hoặc 4 (thấp — mặc định), "han": hạn hoàn thành ISO 8601 có múi giờ +07:00 (nên trước giờ đăng ≥ 1 ngày),
+  với quy trình có đăng bài thêm "trang": [tên trang đúng y như danh sách dưới], "gio_dang": ISO 8601 +07:00 (sau bây giờ ít nhất 24 giờ, không quá 29 ngày).
+  Quy trình dùng được:
+${ctx.flows.map((f) => `    ${f.ma} — ${f.ten}: ${f.buoc.map((r) => (ctx.rooms[r] ? ctx.rooms[r].name : r)).join(" › ")}`).join("\n")}
+  Trang đăng:
+${ctx.pages.map((p) => `    "${p.ten}" (brand: ${p.brand.join(", ")}${p.ghi_chu ? "; " + Object.entries(p.ghi_chu).map(([b, g]) => `${b}: ${g}`).join("; ") : ""})`).join("\n")}
+  Video cần footage Sếp chưa đưa → vẫn đưa vào kế hoạch, brief ghi "Cần Sếp gửi link footage", quy trình video sẽ tự hỏi Sếp.
+- Tối đa 40 việc một kế hoạch.`,
+  },
+  "bao-cao": {
+    timeoutMin: 45,
+    chrome: true,
+    rule4: RULE4_READONLY,
+    task: `Lập báo cáo hoạt động và hiệu quả cho Sếp.
+- Khoảng thời gian: theo yêu cầu của Sếp; không ghi thì 7 ngày gần nhất tính tới hôm nay. Brand: theo việc này; Sếp ghi "tất cả" thì gộp mọi brand.
+- Dữ liệu văn phòng: du-lieu-van-phong.json trong thư mục làm việc (việc đã giao, trạng thái, thời gian và chi phí từng phòng, bài đã lên lịch / đăng và link, việc lỗi, việc định kỳ).
+- Hiệu quả bài đăng: với các bài đã đăng trong khoảng (link ở kết quả phòng "Đăng bài · lên lịch" / "Phiếu base"), mở Meta Business Suite (Thông tin chi tiết / Nội dung) hoặc chính bài viết trên Chrome để đọc lượt tiếp cận, tương tác, lượt xem video, tin nhắn nếu hiển thị. Chỉ đọc. Không vào được thì ghi rõ và vẫn làm phần còn lại.${CHROME_RULES}
+- Không bịa số: số nào không đọc được ghi "chưa có".
+- ket-qua.md (ngắn, đọc trên điện thoại): "## Tóm tắt" (3–5 dòng), "## Việc đã làm" (số việc theo phòng / brand, xong, đang chờ Sếp, lỗi), "## Bài đã đăng & hiệu quả" (bảng: ngày · trang · bài · tiếp cận · tương tác · ghi chú), "## Chi phí & thời gian" (tổng phút chạy, chi phí USD nếu có), "## Vướng & đề xuất" (việc tồn lâu, lỗi lặp lại, 3 việc nên làm tuần tới), "## Giả định".`,
+  },
   "phieu-base": {
     timeoutMin: 20,
     chrome: true,
@@ -116,8 +160,10 @@ ${pinned.length ? `Bắt buộc đọc (Ghim):\n${pinned.map((p) => `- ${slash(p
 `;
 }
 
-function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, library }) {
+function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, library, meta = {} }) {
   const def = ROOM_TASK[room];
+  const flows = (meta.pipelines || []).filter((p) => p.ke_hoach !== false && p.buoc.every((r) => rooms[r] && rooms[r].enabled));
+  const taskText = typeof def.task === "function" ? def.task({ brands, rooms, flows, pages: meta.pages || [] }) : def.task;
   const prev = Object.entries(task.outputs || {})
     .filter(([r, o]) => r !== room && o && o.text)
     .map(([r, o]) => {
@@ -145,7 +191,7 @@ Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin
 ${task.brief || "(không ghi thêm)"}
 ${task.boss_note ? `\n## Sếp vừa trả lời / yêu cầu sửa (ưu tiên làm theo)\n${task.boss_note}\n` : ""}${mine ? `\n## Bản lần trước của phòng bạn (sửa trên bản này)\n${clip(mine, 8000)}\n` : ""}${prev ? `\n## Kết quả các phòng trước\n${prev}\n` : ""}${libraryBlock(library)}
 ## Nhiệm vụ của phòng ${roomName}
-${def.task}
+${taskText}
 
 ## Quy tắc bắt buộc
 1. Thư mục làm việc: ${dir}. Chỉ tạo và sửa file trong thư mục này.

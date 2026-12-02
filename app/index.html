@@ -59,11 +59,22 @@
           <p class="hint">Không chọn trang: phòng chọn theo danh bạ Page. Để trống giờ: phòng đề xuất giờ đăng sau 24 giờ, trong khung giờ vàng. Facebook chỉ cho hẹn trước tối đa 29 ngày.</p>
         </fieldset>
         <fieldset class="seg" id="fUrg"><legend>Mức khẩn</legend></fieldset>
-        <label>Hạn (không bắt buộc)<input name="due" type="datetime-local"></label>
+        <fieldset class="lich" id="fLap">
+          <legend>Lặp lại</legend>
+          <div class="row2">
+            <label>Giao việc<select name="lap" id="fLapKieu"><option value="">Không lặp</option><option value="ngay">Hằng ngày</option><option value="tuan">Hằng tuần</option><option value="thang">Hằng tháng</option></select></label>
+            <label id="fLapGioL" hidden>Lúc<input name="lap_gio" id="fLapGio" type="time" value="08:00"></label>
+          </div>
+          <div id="fLapThu" class="checks inline" hidden></div>
+          <label id="fLapNgayL" hidden>Ngày trong tháng<input name="lap_ngay" id="fLapNgay" inputmode="numeric" placeholder="VD: 1, 15 (ngày 31 = ngày cuối tháng)"></label>
+          <p class="hint" id="fLapHint" hidden></p>
+        </fieldset>
+        <label id="fDueL">Hạn (không bắt buộc)<input name="due" type="datetime-local"></label>
         <label>Yêu cầu chi tiết<textarea name="brief" rows="6" placeholder="Mục tiêu, đối tượng, ý chính, giọng văn, kích thước ảnh, link tham khảo…"></textarea></label>
-        <button class="primary" type="submit">Giao việc</button>
+        <button class="primary" type="submit" id="fSubmit">Giao việc</button>
         <p id="newErr" class="err" role="alert"></p>
       </form>
+      <div id="dinhKy"></div>
     </section>
     <section id="view-xong" class="view" data-view="xong" hidden></section>
     <section id="view-thuvien" class="view" data-view="thuvien" hidden></section>
@@ -86,6 +97,7 @@
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
 
+  <script src="lap-lich.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
