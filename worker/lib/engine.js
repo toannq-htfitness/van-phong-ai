@@ -258,6 +258,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       log(`✓ ${roomName(room)} xong việc #${t.id} (${r.secs}s) → ${roomName(done.room)}`);
       await store.event(t.id, "xong", room, r.summary);
       if (done.status === "xong" && room === "danh-gia") { await evalAlert(done, dir).catch((e) => log(`[tony] đánh giá: ${e.message}`)); return; }
+      if (room === "dang-bai") { const split = await splitTickets(done, dir).catch((e) => { log(`  không tách được phiếu đăng: ${e.message}`); return false; }); if (split) return; }
       if (done.status === "xong") {
         const body = room === "bao-cao" ? `\n\n${esc(text.slice(0, 3300))}${text.length > 3300 ? "\n…(xem đủ trên app)" : ""}` : "";
         await tg.send(`Hoàn thành ${label(done)}\n${esc(r.summary)}${body}`, appBtn()).catch(() => {});
@@ -499,6 +500,35 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     await store.event(t.id, "tony", t.room, "Tony tạo việc đánh giá nội dung");
     return t;
   }
+  // Mỗi bài một phiếu đăng (Sếp chốt 03/12/2026): phòng Đăng bài để mỗi bài một file trong phieu/ →
+  // tách thành từng việc riêng, mỗi việc một phiếu chờ Sếp duyệt, lên lịch và làm phiếu Base riêng. Việc gốc đóng lại.
+  async function splitTickets(t, dir) {
+    const pd = path.join(dir, "phieu");
+    const files = fs.existsSync(pd) ? fs.readdirSync(pd).filter((n) => /\.md$/i.test(n)).sort() : [];
+    if (files.length < 2) return false;
+    const from = t.pipeline.indexOf("dang-bai");
+    const pipeline = t.pipeline.slice(from);
+    const prior = Object.fromEntries(Object.entries(t.outputs || {}).filter(([k]) => k !== "dang-bai"));
+    const made = [];
+    for (const [i, name] of files.entries()) {
+      const text = fs.readFileSync(path.join(pd, name), "utf8");
+      const head = (/^#\s*(.+)$/m.exec(text) || [])[1] || name.replace(/\.md$/i, "");
+      const title = `${t.title} · ${i + 1}/${files.length} ${head.replace(/^Phiếu đăng\s*\d*\s*[—-]?\s*/i, "")}`.slice(0, 200);
+      const row = await store.insert({
+        title, brand: t.brand, urgency: t.urgency, pipeline, step: 1, due_at: t.due_at || null, lich_dang: t.lich_dang || null,
+        brief: `${t.brief || ""}\n\n— Phiếu ${i + 1}/${files.length} tách từ việc #${t.id} (mỗi bài một phiếu).`.trim(),
+        outputs: { ...prior, "dang-bai": { text, summary: `Phiếu đăng ${i + 1}/${files.length}`, files: [{ name, local: path.join(pd, name) }], at: new Date(now()).toISOString() } },
+      });
+      await store.event(row.id, "tach-phieu", row.room, `Tách từ việc #${t.id}`);
+      made.push(row);
+    }
+    await store.patch(t.id, { step: t.pipeline.length, status: "xong" }, { status: t.status });
+    await store.event(t.id, "tach-phieu", "dang-bai", `Tách ${made.length} phiếu: ${made.map((r) => `#${r.id}`).join(", ")}`);
+    log(`✂ Việc #${t.id}: tách ${made.length} phiếu đăng → ${made.map((r) => `#${r.id}`).join(", ")}`);
+    await tg.send(`✂ ${label(t)}\nPhòng Đăng bài lập ${made.length} phiếu riêng (mỗi bài một phiếu). Anh duyệt từng phiếu:\n${made.map((r) => `- #${r.id} ${esc(r.title)}`).join("\n")}`, appBtn()).catch(() => {});
+    return true;
+  }
+
   async function evalAlert(t, dir) {
     let data = null;
     try { data = JSON.parse(fs.readFileSync(path.join(dir, "danh-gia.json"), "utf8").replace(/^\uFEFF/, "")); } catch { /* không có file */ }
