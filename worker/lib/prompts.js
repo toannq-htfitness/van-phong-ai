@@ -117,6 +117,7 @@ ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
     task: `Lập PHIẾU ĐĂNG theo skill post-scheduler, chỉ làm Bước 1–4 (xác định lô, chuẩn bị nội dung, soạn bản từng nền tảng, lập phiếu). KHÔNG mở trình duyệt để đăng ở bước này.
 - Nội dung đăng lấy từ "Kết quả các phòng trước" (bài đã duyệt, ảnh, video — đường dẫn file ở dòng "File:"), hoặc từ yêu cầu của Sếp.
 - Caption phải đúng giọng skill content của đúng thương hiệu / trang. Footer, hotline lấy từ Thư viện.
+- Một Reel lên nhiều Page — kể cả Page HFP cùng Page HFA (HT Fitness Active) — là MỘT lần "Đăng thước phim trên các trang" (video tải một lần, mỗi Page một caption), một khối trong phiếu ghi đủ các Page. KHÔNG tách HFP / HFA thành hai lần đăng (Sếp nhắc lại 03/12/2026: tài khoản Sếp đăng chung được).
   Video đã có "## Caption" Sếp duyệt cùng video (kết quả phòng Edit video) → dùng NGUYÊN VĂN caption đó, chỉ chỉnh định dạng / độ dài / hashtag theo từng nền tảng; không viết lại nội dung.
 - Trang đích và giờ đăng: làm ĐÚNG mục "Lịch đăng Sếp chọn" ở đầu việc.
   Sếp không chọn trang → chọn theo tư liệu Ghim "Danh bạ Page đăng bài" trong Thư viện (trùng skill post-scheduler, references/accounts.md). Không bao giờ chọn Page trong danh sách "KHÔNG dùng nữa".
@@ -134,6 +135,7 @@ ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
     rule4: RULE4_PUBLISH,
     task: `Thực hiện PHIẾU ĐĂNG Sếp đã duyệt (kết quả phòng "Đăng bài · lập phiếu" trong "Kết quả các phòng trước") theo skill post-scheduler Bước 5–6; đọc references của skill cho từng nền tảng trước khi làm.
 - Làm ĐÚNG phiếu: đúng trang, giờ, caption, file. Khác phiếu ở bất kỳ điểm nào (không thấy trang, giờ đã qua, thiếu file…) → dừng, ghi can-sep.md.
+- Reel nhiều Page (kể cả HFP + HFA): đăng MỘT lần qua "Đăng thước phim trên các trang", tick đủ các Page trong phiếu. Không thấy Page HFA / HFP trong ô "Đăng lên" → gõ tên tìm, hoặc đổi Page chính rồi mở lại (skill post-scheduler, references/platforms.md mục "Reels nhiều Page"). Không tự tách thành lần đăng riêng; thử hết mà vẫn không chọn được → dừng, ghi can-sep.md kèm danh sách Page thấy được.
 - Ảnh và file dưới 10 MB: tự tải lên bằng file_upload, dùng đúng đường dẫn đầy đủ trong phiếu (bạn được phép đọc thư mục kết quả các việc). Video từ 10 MB: điền mọi thứ khác, để sẵn đúng tab, ghi tien-do.md, rồi ghi can-sep.md: "Anh mở Chrome tab <tên tab>, bấm Thêm video, chọn <đường dẫn đầy đủ>, xong trả lời: xong". Lần chạy sau đọc tien-do.md, kiểm tra video đã gắn rồi làm tiếp.
 - Bấm "Lên lịch" / "Đăng" chỉ sau khi đã đối chiếu lại toàn bộ với phiếu.${CHROME_RULES}
 - Bài web: hẹn giờ / đăng trên WordPress (private.htfitness.vn/wp-admin) đúng phiếu và đủ quy chuẩn 15b của sổ tay SEO (danh mục mẹ + con, tag, ảnh 4:3 đủ 4 trường, chú thích căn giữa in nghiêng, video HT Fitness link dofollow, ô từ khóa Rank Math). Không đổi bài khác, không cài plugin. Lưu xong mở bản xem trước kiểm tra lại.
