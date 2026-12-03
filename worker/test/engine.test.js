@@ -226,7 +226,7 @@ async function run() {
   const q = store.insert({ title: "Phiếu cho bài đã đăng", brand: "TLG", urgency: 1, pipeline: ["phieu-base-xong"], brief: "https://facebook.com/thelegendgym1/posts/1" });
   await eng7.tick(); await eng7.idle();
   assert.equal(pb[0].chrome, true);
-  assert.match(pb[0].prompt, /tạo MỘT ticket mới/); assert.match(pb[0].prompt, /không tạo trùng/); assert.doesNotMatch(pb[0].prompt, /4\. Không đăng bài/);
+  assert.match(pb[0].prompt, /MỖI BÀI MỘT ticket/); assert.match(pb[0].prompt, /không tạo trùng/); assert.doesNotMatch(pb[0].prompt, /4\. Không đăng bài/);
   assert.equal(store.rows.get(q.id).status, "xong");
 
   // 14. Worker bật lại: việc "đang làm" bị bỏ dở được nhận lại ngay (giữ yêu cầu sửa của Sếp)

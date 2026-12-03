@@ -70,5 +70,6 @@ flowchart TD
 - **Thư viện** là trí nhớ chung: nghiên cứu, kế hoạch tháng, bài học nghề content, đối thủ — mọi phòng đọc trước khi làm.
 - **Kế hoạch tháng** là khung; **kế hoạch tuần** chọn việc từ khung, chừa 4–6 slot cho **xu hướng** Chủ nhật.
 - **Tony đánh giá** → WIN có nút làm biến thể; bài học WIN / FLOP vào báo cáo + kế hoạch tuần, và nghiên cứu tháng sau.
+- **Mỗi bài một ticket Base**: một bài = cùng nội dung / video / bộ ảnh; đăng 3 video → 3 ticket Base riêng, không gộp (cùng video nhiều Page vẫn 1 ticket).
 - **Video** luôn gửi duyệt kèm caption (skill content đúng brand / nhánh theo sổ tay); phòng Đăng bài dùng nguyên văn caption đã duyệt.
 - **Học kiến thức** → sửa skill → mọi phòng làm tốt hơn từ lượt sau.
