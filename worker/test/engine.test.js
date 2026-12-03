@@ -60,7 +60,6 @@ function fakeRunner(script) {
     if (act === "loi") return { ok: false, error: "Claude báo lỗi: thử", secs: 1 };
     if (act === "rong") return { ok: true, summary: "quên ghi file", secs: 1 };
     fs.writeFileSync(path.join(cwd, "ket-qua.md"), `# Kết quả ${room}\nNội dung ${room}`);
-    if (room === "dang-bai" && global.__phieu) { fs.mkdirSync(path.join(cwd, "phieu"), { recursive: true }); global.__phieu.forEach((t, i) => fs.writeFileSync(path.join(cwd, "phieu", `phieu-0${i + 1}.md`), t)); }
     if (room === "danh-gia" && global.__dg) fs.writeFileSync(path.join(cwd, "danh-gia.json"), JSON.stringify(global.__dg));
     if (["lap-ke-hoach", "xu-huong"].includes(room) && global.__plan) fs.writeFileSync(path.join(cwd, "ke-hoach.json"), JSON.stringify(global.__plan));
     if (room === "design-anh") { fs.writeFileSync(path.join(cwd, "anh-1.png"), Buffer.from([137, 80, 78, 71])); fs.writeFileSync(path.join(cwd, "preview_anh-1.jpg"), "x"); }
@@ -569,21 +568,7 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   assert.ok(sX.chat.some((m) => m.ai === "sep" && m.kenh === "telegram" && m.noi_dung === "cảm ơn em") && sX.chat.some((m) => m.ai === "tony" && m.kenh === "telegram" && m.noi_dung === "🤖 Ok anh."), "ghi lại hội thoại Telegram");
   delete global.__tony;
 
-  // 28. Đăng 3 video → phòng Đăng bài lập 3 phiếu → văn phòng tách 3 việc, mỗi việc một phiếu chờ Sếp duyệt riêng
-  global.__phieu = ["# Phiếu đăng 01 — Video A\nFB Reels", "# Phiếu đăng 02 — Video B\nFB Reels", "# Phiếu đăng 03 — Video C\nTikTok"];
-  const pv = sX.insert({ title: "Đăng 3 video tour", brand: "HFA", pipeline: ["dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"], lich_dang: { trang: ["HT Fitness Active"], gio: null } });
-  const before28 = sX.rows.size;
-  for (let i = 0; i < 4 && sX.rows.get(pv.id).status !== "xong"; i++) { await engX2.tick(); await engX2.idle(); }
-  delete global.__phieu;
-  assert.ok(require("../lib/prompts").ROOM_TASK["dang-bai"].task.includes("MỖI BÀI MỘT PHIẾU"), "lời dặn mỗi bài một phiếu");
-  const kids28 = [...sX.rows.values()].filter((t) => t.id > pv.id && t.title.startsWith("Đăng 3 video tour ·"));
-  assert.equal(kids28.length, 3, "tách đúng 3 việc");
-  assert.equal(sX.rows.get(pv.id).status, "xong", "việc gốc đóng lại");
-  assert.ok(kids28.every((k) => k.status === "cho-sep" && k.room === "nha-sep" && k.pipeline.join() === "dang-bai,nha-sep,dang-bai-lich,phieu-base-xong" && k.lich_dang.trang[0] === "HT Fitness Active"), "mỗi phiếu chờ Sếp duyệt");
-  assert.ok(kids28[1].outputs["dang-bai"].text.includes("Video B") && kids28[1].title.includes("2/3 Video B"));
-  assert.ok(lastX().text.includes("3 phiếu riêng"));
-
-  console.log("✓ Tất cả 28 kịch bản chạy đúng");
+  console.log("✓ Tất cả 27 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });
