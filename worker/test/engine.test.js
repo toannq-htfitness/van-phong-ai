@@ -24,6 +24,7 @@ function fakeStore() {
   const clone = (x) => JSON.parse(JSON.stringify(x));
   return {
     rows, events,
+    insertOnce(t, key) { const had = [...rows.values()].find((x) => (x.outputs || {})._k === key); if (had) return { row: clone(had), created: false }; const r = this.insert({ ...t, outputs: { ...(t.outputs || {}), _k: key } }); return { row: r, created: true }; },
     insert(t) { const r = norm({ id: ++seq, step: 0, status: "cho", urgency: 3, outputs: {}, attempts: 0, brief: "", created_at: new Date().toISOString(), ...t }); rows.set(r.id, r); return clone(r); },
     async nextTask(rooms) { return clone([...rows.values()].filter((t) => t.status === "cho" && rooms.includes(t.room)).sort((a, b) => a.urgency - b.urgency || a.id - b.id)[0] || null); },
     async claim(id) { const t = rows.get(id); if (!t || t.status !== "cho") return null; t.status = "dang-lam"; t.locked_at = new Date().toISOString(); return clone(t); },
@@ -56,6 +57,7 @@ function fakeRunner(script) {
     if (room === "chat") { const tx = typeof global.__tony === "function" ? global.__tony(prompt) : global.__tony || ""; return { ok: true, text: tx, summary: "", secs: 1, costUsd: 0.01, tokens: { in: 1000, out: 200 } }; } // Tony
     const act = script.shift() || "ok";
     fs.writeFileSync(path.join(cwd, "_prompt.txt"), prompt);
+    if (global.__thaotac && room === global.__thaotac.room) fs.writeFileSync(path.join(cwd, "thao-tac.json"), JSON.stringify(global.__thaotac.muc));
     if (act === "hoi") { fs.writeFileSync(path.join(cwd, "can-sep.md"), "Ảnh dọc hay vuông? a) 1080x1080 b) 1080x1350"); return { ok: true, summary: "Hỏi Sếp", secs: 1 }; }
     if (act === "loi") return { ok: false, error: "Claude báo lỗi: thử", secs: 1 };
     if (act === "rong") return { ok: true, summary: "quên ghi file", secs: 1 };
@@ -529,17 +531,39 @@ async function run() {
   assert.ok(JSON.parse(fs.readFileSync(memF, "utf8")).samples.includes("thái hà, ko giá"), "trí nhớ lưu file");
   delete global.__tony;
   // Đánh giá nội dung: tự tạo mỗi sáng khi có bài đã đăng, báo WIN / FLOP, nút làm biến thể
-  sX.insert({ title: "Bài đã đăng", brand: "HFA", urgency: 3, pipeline: ["dang-bai-lich"], step: 1, outputs: { "dang-bai-lich": { text: "đã đăng", at: new Date(clockX - 3 * 864e5).toISOString() } } });
-  await engX2.secretary(); await engX2.secretary();
+  // Giờ đăng thật lấy từ dang-bai.json (posts) — bài job xong hôm qua nhưng đăng 3 ngày trước vẫn đủ 48 giờ; bài mới hẹn 1 ngày thì chưa
+  sX.insert({ title: "Bài đã đăng", brand: "HFA", urgency: 3, pipeline: ["dang-bai-lich"], step: 1, outputs: { "dang-bai-lich": { text: "đã đăng", at: new Date(clockX - 1 * 864e5).toISOString(),
+    posts: [{ nen_tang: "facebook-reels", trang: "FB · HT Fitness Active", link: "https://fb.com/x", gio_dang: new Date(clockX - 3 * 864e5).toISOString(), trang_thai: "da-dang" }] } } });
+  sX.insert({ title: "Bài mới hẹn", brand: "HFA", urgency: 3, pipeline: ["dang-bai-lich"], step: 1, outputs: { "dang-bai-lich": { text: "đã hẹn", at: new Date(clockX - 5 * 864e5).toISOString(),
+    posts: [{ nen_tang: "facebook", trang: "FB · HT Fitness Active", link: "https://fb.com/y", gio_dang: new Date(clockX - 1 * 864e5).toISOString(), trang_thai: "da-hen" }] } } });
+  await Promise.all([engX2.secretary(), engX2.secretary()]); // hai lượt kiểm tra cùng lúc
+  const engX3 = createEngine({ store: sX, tg: tgX, runner: fakeRunner([]), cfg: cfgX, meta, log: () => {}, now: () => clockX });
+  await engX3.secretary(); // worker khởi động lại
   const dgT = [...sX.rows.values()].filter((t) => t.pipeline[0] === "danh-gia");
-  assert.equal(dgT.length, 1, "đánh giá tự tạo đúng một lần mỗi ngày");
+  assert.equal(dgT.length, 1, "đánh giá tự tạo đúng một lần mỗi ngày (kể cả chạy song song, khởi động lại)");
+  assert.deepEqual(dgT[0].outputs._bai.map((p) => p.link), ["https://fb.com/x"], "chỉ bài vừa đủ 48 giờ theo giờ đăng thật");
+  // Việc tự động bị lỗi / hủy trong ngày → không tự tạo lại; Sếp yêu cầu rõ thì vẫn chạy lại được
+  sX.rows.get(dgT[0].id).status = "loi";
+  await engX3.secretary();
+  assert.equal([...sX.rows.values()].filter((t) => t.pipeline[0] === "danh-gia").length, 1, "lỗi không sinh lại trong ngày");
+  const man = await engX3.createEvaluation(null, { manual: true });
+  assert.ok(man && /quét toàn bộ/.test(man.brief), "chạy lại thủ công vẫn được");
+  sX.rows.get(man.id).status = "huy"; sX.rows.get(dgT[0].id).status = "cho";
   global.__dg = { ky: "24/11–08/12", bai: [
     { ten: "Reel giờ cao điểm", brand: "HFA", trang: "FB · HT Fitness Active", link: "https://fb.com/x", dinh_dang: "reel", so_voi_trung_vi: "2,3× lượt xem", ket_luan: "WIN", de_xuat: "day-them", ly_do: "Hook giờ đông" },
     { ten: "Ảnh ưu đãi", brand: "HFA", ket_luan: "FLOP", de_xuat: "dung", ly_do: "0,3× tiếp cận" },
     { ten: "Bài mới", brand: "HFA", ket_luan: "THEO_DOI", de_xuat: "tiep-tuc-test" }] };
   for (let i = 0; i < 6 && sX.rows.get(dgT[0].id).status !== "xong"; i++) { await engX2.tick(); await engX2.idle(); }
   delete global.__dg;
-  const al = lastX();
+  // Bài đã đánh giá → ngày hôm sau không gọi Claude lại cho bài đó
+  const dgDir = path.join(cfgX.outputRoot, fs.readdirSync(cfgX.outputRoot).find((d) => d.endsWith(`_${dgT[0].id}`)), "danh-gia");
+  assert.ok(fs.existsSync(path.join(dgDir, "bai-can-danh-gia.json")), "phòng nhận đúng danh sách bài cần đánh giá");
+  clockX += 864e5; await engX3.secretary(); clockX -= 864e5;
+  const auto2 = [...sX.rows.values()].filter((t) => t.pipeline[0] === "danh-gia" && /tu-dong/.test((t.outputs || {})._k || ""));
+  assert.equal(auto2.length, 2, "hôm sau: bài thứ hai vừa đủ 48 giờ → một lượt mới");
+  assert.deepEqual(auto2[1].outputs._bai.map((p) => p.link), ["https://fb.com/y"], "bài đã đánh giá không gửi lại cho Claude");
+  sX.rows.get(auto2[1].id).status = "huy";
+  const al = [...tgX.sent].reverse().find((m) => (m.text || "").includes("Tony đánh giá"));
   assert.ok(al.text.includes("Tony đánh giá") && al.text.includes("WIN (1)") && al.text.includes("FLOP (1)") && al.text.includes("đẩy thêm") && al.text.includes("Theo dõi: 1"), "báo win / flop");
   const bt = JSON.stringify(al.buttons).match(/"(bt:[^"]+)"/)[1];
   await engX2.onTelegram({ kind: "callback", data: bt });
@@ -605,7 +629,30 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   assert.ok(tg29.sent.some((m) => (m.text || "").includes("đã có lại")));
   assert.match(Tony.explainError("máy hiện không có ổ G: (Google Drive for desktop chưa chạy"), /Google Drive trên máy chưa chạy/);
 
-  console.log("✓ Tất cả 29 kịch bản chạy đúng");
+  // 30. Lên lịch / Base dừng giữa lô: lượt sau biết mục nào đã xong (theo phiên bản phiếu), mục nào phải đối chiếu; đổi lịch sau khi duyệt → duyệt lại
+  const { phieuVersion } = require("../lib/prompts");
+  const s30 = fakeStore(), tg30 = fakeTg(); const run30 = fakeRunner(["hoi", "ok"]); const seen30 = [];
+  const e30 = createEngine({ store: s30, tg: tg30, runner: async (o) => { seen30.push(o.prompt); return run30(o); }, cfg: cfgX, meta, log: () => {}, now: () => clockX, driveExists: () => true });
+  const phieu = "# Phiếu đăng\n| FB Reels | HT Fitness Active | 10/12 19:30 |";
+  const p30 = s30.insert({ title: "Đăng 2 reel", brand: "HFA", pipeline: ["dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"], step: 2, lich_dang: { trang: ["HT Fitness Active"], gio: null },
+    outputs: { "dang-bai": { text: phieu, at: new Date(clockX).toISOString(), lich: { trang: ["HT Fitness Active"], gio: null } } } });
+  const ver = phieuVersion(s30.rows.get(p30.id));
+  global.__thaotac = { room: "dang-bai-lich", muc: [{ muc: "facebook-reels|HT Fitness Active|Reel 1", phieu_ver: ver, trang_thai: "xong", link: "https://fb.com/r1" }, { muc: "facebook-reels|HT Fitness Active|Reel 2", phieu_ver: ver, trang_thai: "bat-dau" }] };
+  await e30.tick(); await e30.idle(); // lượt 1 dừng giữa lô (hỏi Sếp)
+  delete global.__thaotac;
+  assert.ok(seen30[0].includes(`phiên bản phiếu ${ver}`) && seen30[0].includes("thao-tac.json"), "phòng biết phiên bản phiếu đã duyệt + quy tắc ghi tiến độ");
+  await e30.boss.answer(p30.id, "xong"); await e30.tick(); await e30.idle();
+  assert.ok(seen30[1].includes("ĐÃ XONG, KHÔNG làm lại: facebook-reels|HT Fitness Active|Reel 1 (https://fb.com/r1)") && seen30[1].includes("CẦN ĐỐI CHIẾU trên nền tảng trước") && seen30[1].includes("Reel 2"), "lượt chạy lại không lặp mục đã xong, đối chiếu mục dở");
+  // Đổi Page sau khi duyệt → không đăng, quay lại lập phiếu
+  s30.rows.get(p30.id).status = "huy";
+  const p31 = s30.insert({ title: "Đăng bài đổi Page", brand: "HFA", pipeline: ["dang-bai", "nha-sep", "dang-bai-lich"], step: 2, lich_dang: { trang: ["The Legend Gym"], gio: null },
+    outputs: { "dang-bai": { text: phieu, at: new Date(clockX).toISOString(), lich: { trang: ["HT Fitness Active"], gio: null } } } });
+  const n30 = seen30.length; await e30.tick(); await e30.idle();
+  assert.equal(seen30.length, n30, "không gọi Claude đăng theo phiếu cũ");
+  assert.equal(s30.rows.get(p31.id).room, "dang-bai", "đổi lịch sau duyệt → quay lại lập phiếu");
+  assert.match(s30.rows.get(p31.id).boss_note, /duyệt lại/);
+
+  console.log("✓ Tất cả 30 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

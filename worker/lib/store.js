@@ -58,6 +58,20 @@ function createStore({ url, key }) {
       const rows = await req("POST", "/rest/v1/tasks", row, { Prefer: "return=representation" });
       return rows[0];
     },
+    // Tạo việc đúng MỘT lần theo khóa (outputs._k): chạy lại / hai lượt cùng lúc / worker dừng giữa chừng không tạo trùng.
+    // Có chỉ mục unique của supabase/chong-trung.sql thì chặn được cả hai lượt chạy song song; chưa có thì vẫn kiểm tra trước khi tạo.
+    async insertOnce(row, key) {
+      const find = async () => (await req("GET", `/rest/v1/tasks?outputs->>_k=eq.${encodeURIComponent(key)}&limit=1`))[0] || null;
+      const had = await find();
+      if (had) return { row: had, created: false };
+      try {
+        const rows = await req("POST", "/rest/v1/tasks", { ...row, outputs: { ...(row.outputs || {}), _k: key } }, { Prefer: "return=representation" });
+        return { row: rows[0], created: true };
+      } catch (e) {
+        if (/23505|duplicate key/i.test(e.message)) { const again = await find(); if (again) return { row: again, created: false }; }
+        throw e;
+      }
+    },
     // Việc định kỳ đang bật mà tới giờ giao, hoặc chưa tính lần tới.
     async listRecurring() {
       return req("GET", `/rest/v1/viec_dinh_ky?${q({ bat: "eq.true", order: "id.asc" })}`);

@@ -4,7 +4,7 @@
 const fs = require("fs");
 const { AsyncLocalStorage } = require("async_hooks");
 const path = require("path");
-const { buildPrompt, ROOM_TASK } = require("./prompts");
+const { buildPrompt, ROOM_TASK, phieuVersion } = require("./prompts");
 const { esc } = require("./telegram");
 const { syncLibrary } = require("./library");
 const { parsePlan } = require("./plan");
@@ -92,7 +92,8 @@ const INTERNAL = {
     const made = fs.existsSync(prog) ? JSON.parse(fs.readFileSync(prog, "utf8")) : {};
     for (let i = 0; i < items.length; i++) {
       if (made[i]) continue;
-      const row = await store.insert(items[i]);
+      // Khóa theo việc kế hoạch + thứ tự: worker dừng sau khi Supabase đã tạo mà chưa kịp ghi tien-do.json → lần sau tìm lại, không tạo trùng.
+      const row = store.insertOnce ? (await store.insertOnce(items[i], `tach:${t.id}:${i}`)).row : await store.insert(items[i]);
       made[i] = { id: row.id, title: row.title, room: row.room };
       fs.writeFileSync(prog, JSON.stringify(made));
       await store.event(row.id, "tu-ke-hoach", row.room, `Tạo từ kế hoạch #${t.id}`);
@@ -211,12 +212,43 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     const dir = path.join(taskDir(cfg.outputRoot, t), room);
     fs.mkdirSync(dir, { recursive: true });
     const ask = path.join(dir, "can-sep.md"), res = path.join(dir, "ket-qua.md");
+    if (room === "danh-gia") {
+      if (Array.isArray((t.outputs || {})._bai)) fs.writeFileSync(path.join(dir, "bai-can-danh-gia.json"), JSON.stringify(t.outputs._bai, null, 1));
+      const med = readJ(medFile(), null);
+      if (med && !fs.existsSync(path.join(dir, "trung-vi.json"))) fs.writeFileSync(path.join(dir, "trung-vi.json"), JSON.stringify(med, null, 1));
+    }
     try { fs.unlinkSync(ask); } catch { /* chưa có */ }
     if (fs.existsSync(res)) fs.renameSync(res, path.join(dir, "ket-qua.lan-truoc.md")); // bản cũ vẫn nằm trong prompt
     const started = now();
     log(`→ ${roomName(room)} nhận việc #${t.id} "${t.title}"`);
     await store.event(t.id, "bat-dau", room, `${roomName(room)} nhận việc`);
     if (INTERNAL[room]) return internal(t, room, dir);
+    // Lên lịch: Page / giờ đổi SAU khi Sếp duyệt phiếu → không đăng theo phiếu cũ, quay lại lập phiếu để Sếp duyệt lại.
+    if (room === "dang-bai-lich") {
+      const ph = (t.outputs || {})["dang-bai"], from = t.pipeline.indexOf("dang-bai");
+      if (ph && "lich" in ph && from >= 0 && JSON.stringify(ph.lich || null) !== JSON.stringify(t.lich_dang || null)) {
+        const note = "Lịch đăng (Page / giờ) đã đổi sau khi Sếp duyệt phiếu. Lập lại phiếu theo lịch mới để Sếp duyệt lại trước khi lên lịch.";
+        await store.patch(t.id, { step: from, status: "cho", boss_note: note }, { status: "dang-lam" });
+        await store.event(t.id, "duyet-lai", room, note);
+        log(`↩ Việc #${t.id}: lịch đăng đổi sau khi duyệt → quay lại lập phiếu`);
+        return;
+      }
+    }
+    // Lượt chạy lại của phòng có thao tác thật: đọc thao-tac.json bằng code, báo rõ mục nào xong / cần đối chiếu.
+    let progress = "";
+    if (room === "dang-bai-lich" || room === "phieu-base-xong") {
+      const tt = readJ(path.join(dir, "thao-tac.json"), null), list = Array.isArray(tt) ? tt : tt && Array.isArray(tt.muc) ? tt.muc : [];
+      const ver = phieuVersion(t);
+      if (list.length) {
+        const done = list.filter((m) => m.trang_thai === "xong" && (!m.phieu_ver || m.phieu_ver === ver));
+        const check = list.filter((m) => m.trang_thai === "bat-dau" || m.trang_thai === "chua-xac-minh");
+        const stale = list.filter((m) => m.trang_thai === "xong" && m.phieu_ver && m.phieu_ver !== ver);
+        progress = ["\n## Tiến độ lượt trước (thao-tac.json — văn phòng đọc sẵn)",
+          done.length ? `- ĐÃ XONG, KHÔNG làm lại: ${done.map((m) => `${m.muc}${m.link ? ` (${m.link})` : ""}`).join("; ")}` : "",
+          check.length ? `- CẦN ĐỐI CHIẾU trên nền tảng trước, không bấm lại khi chưa xác minh: ${check.map((m) => m.muc).join("; ")}` : "",
+          stale.length ? `- Đã làm theo PHIẾU CŨ (phiên bản khác): ${stale.map((m) => m.muc).join("; ")} — không tự làm lại, hỏi Sếp.` : ""].filter(Boolean).join("\n");
+      }
+    }
     if (DATA_ROOMS.has(room)) {
       try { await officeData(dir, t); } catch (e) { log(`  không lấy được dữ liệu văn phòng: ${e.message}`); }
     }
@@ -227,7 +259,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       catch (e) { log(`  [thư viện] lỗi đồng bộ: ${e.message}`); }
     }
     const agentDocs = soTayFor(t, room);
-    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "", briefFolders: cfg.briefFolders || {} }, agentDocs });
+    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "", briefFolders: cfg.briefFolders || {} }, agentDocs }) + progress;
     const def = ROOM_TASK[room];
     // Phòng đọc được: thư mục cả việc (kết quả các phòng trước), Thư viện, sổ tay agent, và thư mục riêng của phòng (vd. kho kết quả, ổ Drive).
     const extraDirs = [path.dirname(dir), ...library.map((l) => l.dir), ...(agentDocs.length ? [cfg.agentDocsRoot] : []), ...(def.dirs || []).filter((d) => fs.existsSync(d))];
@@ -286,7 +318,9 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         try { exported = exportOutput(room, exRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export); log(`  thành phẩm → ${exported.dir}`); }
         catch (e) { log(`  không chép được thành phẩm vào ${exRoot}: ${e.message}`); }
       }
-      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}) } };
+      let posts = null;
+      if (room === "dang-bai-lich") { const p = readJ(path.join(dir, "dang-bai.json"), null); posts = Array.isArray(p) ? p : p && Array.isArray(p.bai) ? p.bai : null; }
+      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(posts ? { posts } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}) } };
       const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
       log(`✓ ${roomName(room)} xong việc #${t.id} (${r.secs}s) → ${roomName(done.room)}`);
@@ -361,10 +395,10 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       id: x.id, ten: x.title, brand: x.brand, muc_khan: urgency[x.urgency] || x.urgency, trang_thai: x.status, phong_hien_tai: roomName(x.room),
       quy_trinh: (x.pipeline || []).map(roomName).join(" › "), giao_luc: x.created_at, cap_nhat: x.updated_at, han: x.due_at || null,
       lich_dang: x.lich_dang || null, loi: x.last_error || null,
-      phong: Object.fromEntries(Object.entries(x.outputs || {}).map(([k, o]) => [roomName(k), {
+      phong: Object.fromEntries(Object.entries(x.outputs || {}).filter(([k, o]) => k[0] !== "_" && o && typeof o === "object").map(([k, o]) => [roomName(k), {
         xong_luc: o.at, phut: o.secs ? Math.round(o.secs / 60) : null, chi_phi_usd: o.costUsd ?? null, tom_tat: o.summary || null,
         ...(["dang-bai", "dang-bai-lich", "phieu-base-xong", "lap-ke-hoach"].includes(k) ? { ket_qua: clipT(o.text, 2500) } : {}),
-        ...(["bao-cao", "xu-huong", "ke-hoach-thang", "nghien-cuu-thang", "hoc-kien-thuc", "cap-nhat-skill", "danh-gia"].includes(k) ? { ket_qua: clipT(o.text, 6000) } : {}),
+        ...(["bao-cao", "xu-huong", "ke-hoach-thang", "nghien-cuu-thang", "hoc-kien-thuc", "cap-nhat-skill", "danh-gia", "kich-ban"].includes(k) ? { ket_qua: clipT(o.text, 6000) } : {}),
       }])),
     }));
     const dinhKy = store.listRecurring ? await store.listRecurring().catch(() => []) : [];
@@ -525,13 +559,61 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   }
 
   // ---- Tony: đánh giá nội dung (win / flop) ----
-  async function createEvaluation(brand) {
+  // ---- Đánh giá WIN / FLOP ----
+  // Tuổi bài tính theo giờ đăng thật: dang-bai.json của phòng Lên lịch (gio_dang, trạng thái đã hẹn / đã đăng),
+  // việc cũ thì giờ trong lịch đăng đã duyệt. KHÔNG dùng giờ worker chạy xong việc.
+  const evalFile = () => path.join(ledger.dir, "danh-gia-bai.json"), medFile = () => path.join(ledger.dir, "trung-vi.json");
+  const readJ = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
+  function postedPosts(tasks) {
+    const out = [];
+    for (const t of tasks) {
+      const o = (t.outputs || {})["dang-bai-lich"];
+      if (!o) continue;
+      if (Array.isArray(o.posts) && o.posts.length) {
+        for (const p of o.posts) {
+          const at = Date.parse(p.gio_dang || "");
+          if (!isNaN(at) && /da-hen|da-dang/.test(p.trang_thai || "da-hen")) out.push({ key: p.link || `${t.id}:${p.nen_tang || ""}:${p.trang || ""}`, viec_id: t.id, brand: t.brand, trang: p.trang || "", nen_tang: p.nen_tang || "", link: p.link || "", gio_dang: new Date(at).toISOString(), nguon: "dang-bai.json" });
+        }
+        continue;
+      }
+      const l = t.lich_dang || {}, at = Date.parse(l.gio || "");
+      if (isNaN(at)) continue; // việc cũ không có giờ đăng đã duyệt → không đoán tuổi bài
+      for (const tr of (l.trang && l.trang.length ? l.trang : [""])) out.push({ key: `${t.id}:${tr}`, viec_id: t.id, brand: t.brand, trang: tr, nen_tang: "", link: "", gio_dang: new Date(at).toISOString(), nguon: "lich-dang" });
+    }
+    return out;
+  }
+  // Bài vừa đủ 48 giờ (≤ 14 ngày), chưa đánh giá lần nào.
+  function postsDue(tasks) {
+    const done = readJ(evalFile(), {});
+    return postedPosts(tasks).filter((p) => { const age = now() - Date.parse(p.gio_dang); return age >= 48 * 3600e3 && age <= 14 * 864e5 && !done[p.key]; });
+  }
+  async function createEvaluation(brand, { manual = true, posts = null } = {}) {
     const today = ThuKy.dayKey(now());
-    const all = await store.list({ status: "in.(cho,dang-lam,cho-sep,xong)", updated_at: `gt.${iso(now() - 2 * 864e5)}` });
-    if (all.some((t) => (t.pipeline || [])[0] === "danh-gia" && ThuKy.dayKey(Date.parse(t.created_at || 0)) === today)) return null;
-    const t = await store.insert({ title: `Tony đánh giá nội dung · ${today.slice(8)}/${today.slice(5, 7)}`, brand: brand || tk().trendBrand, urgency: 3, pipeline: ["danh-gia"],
-      brief: "tất cả — mọi brand có bài đăng 14 ngày qua. Báo WIN / FLOP và đề xuất dừng / tiếp tục test / đẩy thêm." });
-    await store.event(t.id, "tony", t.room, "Tony tạo việc đánh giá nội dung");
+    const title = `Tony đánh giá nội dung · ${today.slice(8)}/${today.slice(5, 7)}`;
+    const row = {
+      title: manual ? title : `${title} (tự động)`, brand: brand || tk().trendBrand, urgency: 3, pipeline: ["danh-gia"],
+      brief: manual ? "tất cả — quét toàn bộ: mọi brand có bài đăng 14 ngày qua, đánh giá lại cả bài đã đánh giá. Báo WIN / FLOP và đề xuất dừng / tiếp tục test / đẩy thêm."
+        : "tự động — chỉ đánh giá các bài trong bai-can-danh-gia.json (vừa đủ 48 giờ, chưa đánh giá). Báo WIN / FLOP và đề xuất dừng / tiếp tục test / đẩy thêm.",
+      outputs: posts ? { _bai: posts } : {},
+    };
+    let t;
+    if (manual) {
+      // Sếp yêu cầu rõ: chạy lại được, chỉ chống bấm hai lần trong cùng một phút.
+      const key = `danh-gia:tay:${new Date(now() + 7 * 3600e3).toISOString().slice(0, 16)}`;
+      const r = store.insertOnce ? await store.insertOnce(row, key) : { row: await store.insert(row), created: true };
+      if (!r.created) return null;
+      t = r.row;
+    } else {
+      // Tự động: tối đa MỘT việc mỗi ngày (giờ VN), kể cả khi việc đó lỗi / bị hủy / worker khởi động lại / hai lượt kiểm tra cùng lúc.
+      const key = `danh-gia:tu-dong:${today}`;
+      if (store.insertOnce) { const r = await store.insertOnce(row, key); if (!r.created) return null; t = r.row; }
+      else {
+        const all = await store.list({ updated_at: `gt.${iso(now() - 2 * 864e5)}` });
+        if (all.some((x) => (x.pipeline || [])[0] === "danh-gia" && ThuKy.dayKey(Date.parse(x.created_at || 0)) === today)) return null;
+        t = await store.insert(row);
+      }
+    }
+    await store.event(t.id, "tony", t.room, manual ? "Sếp yêu cầu đánh giá nội dung (quét toàn bộ)" : `Tony tạo việc đánh giá tự động: ${(posts || []).length} bài vừa đủ 48 giờ`);
     return t;
   }
   // Phòng bị chặn công cụ (chưa có trong danh sách quyền của phòng): báo ngay, không để phòng lặng lẽ chuyển sang "gửi file cho Sếp tự làm".
@@ -548,6 +630,15 @@ ${esc(list)}
     let data = null;
     try { data = JSON.parse(fs.readFileSync(path.join(dir, "danh-gia.json"), "utf8").replace(/^\uFEFF/, "")); } catch { /* không có file */ }
     const bai = (data && Array.isArray(data.bai) ? data.bai : []);
+    try { // nhớ bài đã đánh giá (không gọi Claude lại cho bài đó) + trung vị theo Page / định dạng để lần sau dùng lại
+      fs.mkdirSync(ledger.dir, { recursive: true });
+      const done = readJ(evalFile(), {}), at = iso(now());
+      for (const p of (t.outputs || {})._bai || []) done[p.key] = { at, viec: t.id };
+      for (const b of bai) { const k = b.khoa || b.link || (b.viec_id ? `${b.viec_id}:${b.trang || ""}` : null); if (k) done[k] = { at, viec: t.id, ket_luan: b.ket_luan || null }; }
+      fs.writeFileSync(evalFile(), JSON.stringify(done));
+      const med = readJ(path.join(dir, "trung-vi.json"), null);
+      if (med && typeof med === "object") fs.writeFileSync(medFile(), JSON.stringify(med));
+    } catch (e) { log(`[tony] không lưu được sổ đánh giá: ${e.message}`); }
     const win = bai.filter((b) => b.ket_luan === "WIN"), flop = bai.filter((b) => b.ket_luan === "FLOP"), wait = bai.filter((b) => b.ket_luan !== "WIN" && b.ket_luan !== "FLOP");
     const DX = { "day-them": "đẩy thêm (ad thủ đưa vào ads / tăng ngân sách) + làm biến thể", "tiep-tuc-test": "tiếp tục test", sua: "sửa hook / thumbnail rồi đăng lại", dung: "dừng (không chạy / tắt ads), ghi bài học" };
     const item = (b) => `• ${b.link ? `<a href="${esc(b.link)}">${esc(b.ten)}</a>` : esc(b.ten)} · ${esc(b.brand || "")} ${b.so_voi_trung_vi ? `· ${esc(b.so_voi_trung_vi)}` : ""}\n  → ${esc(DX[b.de_xuat] || b.de_xuat || "")}${b.ly_do ? ` — ${esc(b.ly_do)}` : ""}`;
@@ -619,7 +710,7 @@ ${esc(list)}
     for (const id of [...ids].slice(0, 3)) {
       const t = live.find((x) => x.id === id) || await store.get(id).catch(() => null);
       if (!t) continue;
-      const outs = Object.entries(t.outputs || {}).sort((a, b) => Date.parse(b[1].at || 0) - Date.parse(a[1].at || 0));
+      const outs = Object.entries(t.outputs || {}).filter(([k, o]) => k[0] !== "_" && o && typeof o === "object").sort((a, b) => Date.parse(b[1].at || 0) - Date.parse(a[1].at || 0));
       focus.push({ id: t.id, title: t.title, brand: t.brand, status: t.status, room: roomName(t.room), flow: flowName(t.pipeline || []), brief: String(t.brief || "").slice(0, 500),
         outRoom: outs[0] ? roomName(outs[0][0]) : "", output: outs[0] ? String(outs[0][1].text || outs[0][1].summary || "").slice(0, 900) : "", error: t.last_error ? `${String(t.last_error).slice(0, 300)} (${Tony.explainError(t.last_error)})` : "" });
     }
@@ -649,7 +740,7 @@ ${esc(list)}
     else if (out.lenh === "token") await usageNow();
     else if (out.lenh === "ds") await listWaiting();
     else if (out.lenh === "danh_gia") {
-      const ev = await createEvaluation();
+      const ev = await createEvaluation(null, { manual: true });
       if (!out.tra_loi) out.tra_loi = ev ? `Em giao phòng đánh giá nội dung (việc #${ev.id}), xong em báo win / flop.` : "Hôm nay đã có việc đánh giá nội dung, xong em báo anh.";
     }
     if (!items.length && !acts.length && !retry.length) return out.tra_loi || notes.length ? tg.send(`🤖 ${esc(out.tra_loi || "")}${notes.length ? `\n<i>${esc(notes.join("; "))}</i>` : ""}`) : null;
@@ -718,8 +809,8 @@ ${esc(list)}
     // Đánh giá nội dung hằng ngày (khi có bài đã đăng 14 ngày qua).
     const dg = tk().danhGia, p0 = ThuKy.vn(n);
     if (tk().danhGiaTuDong && dg && p0.h * 60 + p0.mi >= dg.split(":").reduce((h, m) => +h * 60 + +m)) {
-      const posted = tasks.some((t) => t.outputs && t.outputs["dang-bai-lich"] && n - Date.parse(t.outputs["dang-bai-lich"].at || 0) < 14 * 864e5);
-      if (posted && meta.rooms["danh-gia"] && meta.rooms["danh-gia"].enabled) await createEvaluation();
+      const due = meta.rooms["danh-gia"] && meta.rooms["danh-gia"].enabled ? postsDue(tasks) : [];
+      if (due.length) await createEvaluation(null, { manual: false, posts: due });
     }
     if (!tg.enabled) return;
     let st = { sent: [] };
@@ -810,7 +901,7 @@ ${esc(list)}
     }
     if (/^\/(tony|thuky|tk)\b/.test(ev.text)) { await digestNow(); return; }
     if (/^\/token/.test(ev.text)) { await usageNow(); return; }
-    if (/^\/danhgia/.test(ev.text)) { const t = await createEvaluation(); return tg.send(t ? `Đã giao đánh giá nội dung (việc #${t.id}), xong Tony báo win / flop.` : "Hôm nay đã có việc đánh giá nội dung."); }
+    if (/^\/danhgia/.test(ev.text)) { const t = await createEvaluation(null, { manual: true }); return tg.send(t ? `Đã giao đánh giá nội dung (việc #${t.id}), xong Tony báo win / flop.` : "Hôm nay đã có việc đánh giá nội dung."); }
     if (/^\/ds/.test(ev.text)) return listWaiting();
     if (/^\/(start|help|giup)/.test(ev.text)) return tg.send("🤖 Em là Tony, thư ký của anh. Anh cứ nhắn tự nhiên: giao việc, sửa bài, hỏi tình hình, token, nội dung nào win / flop. Lệnh nhanh: /tony bản tin, /ds việc chờ anh, /token hạn mức, /danhgia đánh giá nội dung.");
     bg(viaTelegram(ev.text, () => tonyChat(ev.text)));

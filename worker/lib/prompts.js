@@ -20,6 +20,14 @@ const RULE4_BASE = `4. Trên Base (qua Chrome) bạn chỉ được: tạo ticke
 const RULE4_PLAN_EDIT = `4. Trên web chỉ ĐỌC (không thích, bình luận, nhắn tin, đăng, điền form). Google Sheets: được SỬA NỘI DUNG file kế hoạch "PLAN <BRAND> MM.YY" (trong thư mục PLAN trên Drive) hoặc file Google Sheet Sếp đưa link trong yêu cầu, khi việc là chỉnh / cập nhật / ghép vào kế hoạch. Không đổi tên, di chuyển, xóa, chia sẻ file; không sửa file khác; không xóa tab. Trước khi ghi đè một vùng có sẵn dữ liệu, lưu bản sao vùng đó (CSV) vào thư mục làm việc để khôi phục được. Không xóa hoặc sửa file máy tính ngoài thư mục làm việc; không cài phần mềm.`;
 const RULE4_READONLY = `4. Trên web chỉ ĐỌC: không thích, bình luận, theo dõi, nhắn tin, đăng hay chia sẻ gì; không điền form; không bấm quảng cáo. Không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
 
+// Thao tác có hậu quả thật (lên lịch / đăng / tạo ticket): ghi tiến độ TỪNG mục trước & sau khi bấm, chạy lại không làm trùng.
+const THAO_TAC = (ver) => `
+- CHỐNG LÀM TRÙNG (bắt buộc): mỗi mục (một bài trên một nền tảng / Page, hoặc một ticket Base) ghi vào thao-tac.json trong thư mục làm việc: { "muc": "<nền tảng>|<Page>|<tên bài ngắn>", "phieu_ver": "${ver || "?"}", "trang_thai": "bat-dau" | "xong" | "chua-xac-minh", "id": "<ID bài / ticket nếu có>", "link": "<link>", "luc": "<ISO>" }.
+  · Ghi "bat-dau" NGAY TRƯỚC khi bấm nút cuối (Lên lịch / Đăng / Chia sẻ / Gửi xử lý); bấm xong và nền tảng báo thành công → cập nhật "xong" kèm ID / link lấy được.
+  · Đầu mỗi lần chạy: đọc thao-tac.json. Mục "xong" cùng phieu_ver → bỏ qua, không làm lại. Mục "bat-dau" (lượt trước có thể đã bấm mà chưa kịp ghi) → ĐỐI CHIẾU trên nền tảng trước (Business Suite: Đã lên lịch / Đã đăng của đúng Page; TikTok / web: danh sách bài; Base: tìm trên kanban theo tên / link bài): thấy đúng bài → ghi "xong" kèm ID / link rồi bỏ qua; không xác minh được → ghi "chua-xac-minh", KHÔNG bấm lại, ghi can-sep.md để Sếp kiểm tra mục đó.
+  · Mục "xong" của phieu_ver KHÁC phiếu hiện tại (phiếu đã sửa sau khi đăng một phần) → không tự đăng lại, hỏi Sếp trong can-sep.md.
+  · Lô nhiều bài: làm tiếp từ mục còn thiếu. Reel nhiều Page vẫn là MỘT mục (một lần đăng nhiều Page).`;
+
 // Lịch các buổi quay và nhịp mới Sếp chốt (12/2026) — dùng chung cho các phòng lập kế hoạch.
 const NHIP = `Nhịp làm việc Sếp chốt từ 12/2026:
   · Ngày 25: nghiên cứu khách hàng + kế hoạch tháng sau (khung tháng).
@@ -140,11 +148,12 @@ ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
     dirs: [path.resolve(__dirname, "..", "..", "ket-qua"), "G:/Drive của tôi", path.join(os.homedir(), "Videos")],
     chrome: true,
     rule4: RULE4_PUBLISH,
-    task: `Thực hiện PHIẾU ĐĂNG Sếp đã duyệt (kết quả phòng "Đăng bài · lập phiếu" trong "Kết quả các phòng trước") theo skill post-scheduler Bước 5–6; đọc references của skill cho từng nền tảng trước khi làm.
+    task: (ctx) => `Thực hiện PHIẾU ĐĂNG Sếp đã duyệt (phiên bản phiếu ${ctx.phieuVer || "?"}) (kết quả phòng "Đăng bài · lập phiếu" trong "Kết quả các phòng trước" — dùng đúng phiếu này, không phiếu cũ) theo skill post-scheduler Bước 5–6; đọc references của skill cho từng nền tảng trước khi làm.
 - Làm ĐÚNG phiếu: đúng trang, giờ, caption, file. Khác phiếu ở bất kỳ điểm nào (không thấy trang, giờ đã qua, thiếu file…) → dừng, ghi can-sep.md.
 - Reel nhiều Page (kể cả HFP + HFA): đăng MỘT lần qua "Đăng thước phim trên các trang", tick đủ các Page trong phiếu. Không thấy Page HFA / HFP trong ô "Đăng lên" → gõ tên tìm, hoặc đổi Page chính rồi mở lại (skill post-scheduler, references/platforms.md mục "Reels nhiều Page"). Không tự tách thành lần đăng riêng; thử hết mà vẫn không chọn được → dừng, ghi can-sep.md kèm danh sách Page thấy được.
 - Ảnh và file dưới 10 MB: tự tải lên bằng file_upload, dùng đúng đường dẫn đầy đủ trong phiếu (bạn được phép đọc thư mục kết quả các việc). Video từ 10 MB: điền mọi thứ khác, để sẵn đúng tab, ghi tien-do.md, rồi ghi can-sep.md: "Anh mở Chrome tab <tên tab>, bấm Thêm video, chọn <đường dẫn đầy đủ>, xong trả lời: xong". Lần chạy sau đọc tien-do.md, kiểm tra video đã gắn rồi làm tiếp.
-- Bấm "Lên lịch" / "Đăng" chỉ sau khi đã đối chiếu lại toàn bộ với phiếu.${CHROME_RULES}
+- Bấm "Lên lịch" / "Đăng" chỉ sau khi đã đối chiếu lại toàn bộ với phiếu.${CHROME_RULES}${THAO_TAC(ctx.phieuVer)}
+- Ghi thêm dang-bai.json: [ { "nen_tang": "facebook-reels|facebook|instagram|tiktok|youtube|web", "trang": "tên Page / kênh đúng Danh bạ", "link": "link bài hoặc null", "id": "ID bài nếu có", "gio_dang": "giờ đăng THẬT trên nền tảng, ISO 8601 +07:00 (giờ đã hẹn hoặc giờ đã đăng)", "trang_thai": "da-hen|da-dang" } ] — Reel nhiều Page: mỗi Page một dòng. Tony dùng giờ này để đánh giá bài sau 48 giờ.
 - Bài web: hẹn giờ / đăng trên WordPress (private.htfitness.vn/wp-admin) đúng phiếu và đủ quy chuẩn 15b của sổ tay SEO (danh mục mẹ + con, tag, ảnh 4:3 đủ 4 trường, chú thích căn giữa in nghiêng, video HT Fitness link dofollow, ô từ khóa Rank Math). Không đổi bài khác, không cài plugin. Lưu xong mở bản xem trước kiểm tra lại.
 - ket-qua.md: từng bài — nền tảng, trang, giờ đã hẹn, link bài hoặc link danh sách bài đã lên lịch, ghi chú.`,
   },
@@ -188,7 +197,9 @@ ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
     rule4: RULE4_READONLY,
     tools: G_READ,
     task: `Bạn làm cho Tony (thư ký của Sếp): đánh giá hiệu quả nội dung đã đăng, phát hiện bài FLOP, bài WIN, đề xuất dừng / tiếp tục test / đẩy thêm.
-- Phạm vi: bài đăng 14 ngày gần nhất của thương hiệu việc này; yêu cầu ghi "tất cả" → mọi brand trong Danh bạ Page. Bài văn phòng đã đăng: du-lieu-van-phong.json (kết quả phòng "Đăng bài · lên lịch", link bài, số việc). Thêm các bài khác trên Page trong Meta Business Suite (Nội dung / Thông tin chi tiết) và TikTok Studio nếu có.
+- Phạm vi: có file bai-can-danh-gia.json trong thư mục làm việc (lượt TỰ ĐỘNG) → CHỈ đánh giá đúng các bài trong file (đã đủ 48 giờ, chưa đánh giá), không quét thêm. Không có file / yêu cầu ghi "quét toàn bộ" → bài đăng 14 ngày gần nhất của thương hiệu việc này; ghi "tất cả" → mọi brand trong Danh bạ Page.
+- Tuổi bài tính theo GIỜ ĐĂNG THẬT (gio_dang trong file, hoặc giờ hiển thị trên nền tảng), không theo giờ văn phòng lên lịch / chạy xong việc.
+- Trung vị: có trung-vi.json trong thư mục làm việc → dùng lại mục cùng Page + định dạng còn mới (cap_nhat trong 7 ngày), không đọc lại 30 bài. Thiếu / cũ → tính lại và GHI ĐÈ trung-vi.json dạng { "<Page>|<định dạng>": { "trung_vi": { "<chỉ số>": số }, "so_bai": n, "cap_nhat": "ISO", "nguon": "business-suite|tiktok-studio|sheet-ads" } }. so_bai < 5 → không đủ mẫu, bài đó giữ THEO_DOI. Bài văn phòng đã đăng: du-lieu-van-phong.json (kết quả phòng "Đăng bài · lên lịch", link bài, số việc). Thêm các bài khác trên Page trong Meta Business Suite (Nội dung / Thông tin chi tiết) và TikTok Studio nếu có.
 - Số liệu (chỉ đọc): Business Suite / TikTok Studio qua Chrome — tiếp cận, lượt xem (video: lượt xem 3 giây, thời gian xem trung bình nếu có), tương tác, chia sẻ, lưu, bình luận, tin nhắn bắt đầu. Ads: sheet Performance / lead trong sổ tay (công cụ Google Sheets) — CPM = tổng chi tiêu / tổng hiển thị × 1.000, CPL theo lead không trùng; giữ nguyên nhận xét Win / Tắt của ad thủ.
 - Ngưỡng: so với TRUNG VỊ của cùng Page, cùng định dạng, khoảng 30 bài gần nhất (không dùng ngưỡng tuyệt đối). Chỉ số chính theo nhánh: Mở phễu → tiếp cận / lượt xem, giữ xem, chia sẻ / lưu; Định hướng → tương tác có chất lượng, bình luận hỏi; Retargeting → tin nhắn / lead, CPL.
   · WIN: đăng ≥ 48 giờ và chỉ số chính ≥ 1,5 × trung vị (hoặc CPL ≤ 0,7 × trung vị kỳ trước).
@@ -196,7 +207,7 @@ ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
   · THEO_DOI: còn lại, mới đăng < 48 giờ, hoặc thiếu dữ liệu.
 - Đề xuất mỗi bài một trong: "day-them" (WIN: đề xuất ad thủ đưa vào ads / tăng ngân sách, làm biến thể), "tiep-tuc-test" (thêm thời gian, đổi giờ đăng, test hook khác), "sua" (nội dung tốt nhưng hook / thumbnail / caption yếu: nói rõ sửa gì), "dung" (FLOP: không chạy hoặc tắt ads, ghi bài học). CHỈ đề xuất: không bấm quảng bá, không sửa ads, không đổi ngân sách.
 - Không bịa số: không đọc được ghi null và kết luận THEO_DOI.
-- Tạo danh-gia.json (UTF-8): { "ky": "dd/mm–dd/mm", "bai": [ { "ten": "tên / dòng đầu bài", "brand": "mã brand", "trang": "tên trang đúng Danh bạ", "link": "…", "dang_luc": "ISO 8601", "dinh_dang": "anh|album|video|reel|web", "nhanh": "mo-pheu|dinh-huong|retargeting|chua-ro", "chi_so": { … }, "so_voi_trung_vi": "vd. 2,1× tiếp cận", "ket_luan": "WIN|FLOP|THEO_DOI", "de_xuat": "day-them|tiep-tuc-test|sua|dung", "ly_do": "1–2 câu", "viec_id": số việc văn phòng hoặc null } ] }.
+- Tạo danh-gia.json (UTF-8): { "ky": "dd/mm–dd/mm", "bai": [ { "khoa": "key của bài trong bai-can-danh-gia.json nếu có", "ten": "tên / dòng đầu bài", "brand": "mã brand", "trang": "tên trang đúng Danh bạ", "link": "…", "dang_luc": "ISO 8601", "dinh_dang": "anh|album|video|reel|web", "nhanh": "mo-pheu|dinh-huong|retargeting|chua-ro", "chi_so": { … }, "so_voi_trung_vi": "vd. 2,1× tiếp cận", "ket_luan": "WIN|FLOP|THEO_DOI", "de_xuat": "day-them|tiep-tuc-test|sua|dung", "ly_do": "1–2 câu", "viec_id": số việc văn phòng hoặc null } ] }.
 - ket-qua.md (ngắn, đọc trên điện thoại): "## Tóm tắt" (số bài WIN / FLOP / theo dõi, 3 việc nên làm), "## WIN", "## FLOP", "## Theo dõi", "## Bài học" (yếu tố chung của bài win / flop — cho phòng Lập kế hoạch), "## Giả định".`,
   },
   "xu-huong": {
@@ -314,7 +325,7 @@ ${planSpec(ctx)}`,
     timeoutMin: 30,
     chrome: true,
     rule4: RULE4_BASE,
-    task: `Tạo hoặc cập nhật ticket Base "Sản xuất nội dung" cho các bài của việc này, theo skill base-content-ticket.
+    task: (ctx) => `Tạo hoặc cập nhật ticket Base "Sản xuất nội dung" cho các bài của việc này, theo skill base-content-ticket.
 - MỖI BÀI MỘT TICKET (Sếp chốt 03/12/2026): một bài = cùng một nội dung (một video, hoặc một bộ ảnh / album, hoặc một bài viết). Việc có nhiều bài (vd. đăng 3 video) → 3 ticket riêng, KHÔNG gộp vào một ticket. Cùng một video đăng nhiều Page vẫn là một bài → một ticket (ô 13 ghi từng dòng "Tên page: link").
 - ĐÃ CÓ ticket (link ở kết quả phòng "Phiếu base · đọc order" hoặc trong yêu cầu của Sếp) → làm bước 5 (điền trường, đẩy phiếu) và bước 6 (danh mục) trên ticket đó.
 - Bài CHƯA CÓ ticket → làm bước 8 (cách B): tạo một phiếu mới cho bài đó, tên theo "Quy chuẩn đặt tên phiếu" (Định dạng + Brand + tháng.năm + Nội dung), người xử lý và Design/Editor nội bộ = @toannq, mô tả tóm tắt nội dung + Page đăng, gắn danh mục Ads theo bước 6; rồi điền trường và đẩy phiếu như bước 5.
@@ -323,10 +334,16 @@ ${planSpec(ctx)}`,
 - Bài đã lên → điền ô 13 Link bài đăng, hoàn tất tới khi gặp bước của người khác. Bài hẹn giờ chưa lên → đẩy tới bước 5 Duyệt rồi dừng ở bước 8 Đăng nội dung, ghi rõ giờ bài sẽ lên.
 - Ô 10 Link sản phẩm cần link Drive: không có sẵn link Drive thì để trống và ghi lại, không tự chia sẻ file công khai.
 - Trường không suy ra được (vd. mã Tên brand của Page chưa có trong skill) → ghi can-sep.md hỏi Sếp một lần, kèm lựa chọn nếu được.
-- Chỉ hoàn tất các bước giao cho toannq; tới bước của người khác thì dừng.${CHROME_RULES}
+- Chỉ hoàn tất các bước giao cho toannq; tới bước của người khác thì dừng.${CHROME_RULES}${THAO_TAC(ctx.phieuVer)}
 - ket-qua.md: bảng mỗi bài một dòng (bài · link ticket · tên phiếu · tạo mới / cập nhật), rồi từng ticket: các trường đã điền, danh mục, các bước đã hoàn tất, phiếu đang dừng ở bước nào / ai phụ trách, việc chưa làm được.`,
   },
 };
+
+// Phiên bản phiếu đăng = mã băm nội dung phiếu Sếp duyệt (đổi phiếu → đổi phiên bản → lượt đăng cũ không được tính là xong).
+function phieuVersion(task) {
+  const o = (task.outputs || {})["dang-bai"];
+  return o && o.text ? require("crypto").createHash("sha1").update(o.text).digest("hex").slice(0, 10) : "";
+}
 
 const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + "\n…(đã cắt bớt)" : s || "");
 
@@ -361,9 +378,10 @@ Sổ tay viết cho agent chạy riêng; trong văn phòng, đọc các mục li
 function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, library, meta = {}, agentDocs = [] }) {
   const def = ROOM_TASK[room];
   const flows = (meta.pipelines || []).filter((p) => p.ke_hoach !== false && p.buoc.every((r) => rooms[r] && rooms[r].enabled));
-  const taskText = typeof def.task === "function" ? def.task({ brands, rooms, flows, pages: meta.pages || [], planFolder: meta.planFolder || "", briefFolders: meta.briefFolders || {} }) : def.task;
+  const phieuVer = phieuVersion(task);
+  const taskText = typeof def.task === "function" ? def.task({ brands, rooms, flows, pages: meta.pages || [], planFolder: meta.planFolder || "", briefFolders: meta.briefFolders || {}, phieuVer }) : def.task;
   const prev = Object.entries(task.outputs || {})
-    .filter(([r, o]) => r !== room && o && o.text)
+    .filter(([r, o]) => r !== room && r[0] !== "_" && o && o.text)
     .map(([r, o]) => {
       const files = (o.files || []).map((f) => slash(f.local || f.name)).join("\n- File: ");
       return `### ${rooms[r] ? rooms[r].name : r}\n${clip(o.text, 8000)}${files ? `\n- File: ${files}` : ""}`;
@@ -403,4 +421,4 @@ ${def.rule4 || "4. Không đăng bài, không gửi tin nhắn hay email, không
 `;
 }
 
-module.exports = { buildPrompt, ROOM_TASK, NHIP };
+module.exports = { buildPrompt, ROOM_TASK, NHIP, phieuVersion };
