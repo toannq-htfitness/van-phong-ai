@@ -349,10 +349,37 @@ const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + "\n…(đã cắt b�
 
 const slash = (p) => String(p).split(path.sep).join("/");
 
-function libraryBlock(library) {
+// Bàn giao giữa các phòng: phòng → { phòng trước: "full" (nguyên văn) | [tên mục cần lấy nguyên văn] }.
+// Phòng trước không nêu → tóm tắt + đường dẫn toàn văn. Phòng không có trong bảng → nguyên văn phòng ngay trước, còn lại tóm tắt.
+const HANDOFF = {
+  "design-anh": { "viet-content": ["Tiêu đề / hook", "Gợi ý hình ảnh", "Chữ trên ảnh"] },
+  "dang-bai": { "viet-content": "full", "edit-video": "full", "design-anh": "full", "viet-web": "full", "kich-ban": ["Caption gợi ý"] },
+  "dang-bai-lich": { "dang-bai": "full" },
+  "phieu-base-xong": { "dang-bai-lich": "full", "dang-bai": "full", "phieu-base": "full" },
+  "edit-video": { "kich-ban": "full", "phieu-base": "full" },
+};
+// Lấy nguyên văn các mục "## <tên>" (khớp đầu tên, không phân biệt hoa thường); không thấy mục nào → null.
+function pickSections(text, names) {
+  const parts = String(text || "").split(/\n(?=## )/);
+  const hit = parts.filter((p) => { const h = (/^## (.+)/.exec(p.trim()) || [])[1]; return h && names.some((n) => h.toLowerCase().startsWith(n.toLowerCase())); });
+  return hit.length ? hit.map((p) => p.trim()).join("\n\n") : null;
+}
+
+// Tư liệu GHIM bắt buộc đọc theo phòng (theo loại tư liệu — tên file bắt đầu "<loại>__"). Phòng không có trong bảng: mọi tư liệu ghim.
+// Tư liệu khác vẫn tra được qua INDEX.md; thứ tự ưu tiên nguồn giữ nguyên.
+const PIN_TYPES = {
+  "design-anh": ["logo", "quy-chuan", "ho-so", "usp"],
+  "edit-video": ["logo", "quy-chuan", "ho-so"],
+  "viet-content": ["ho-so", "usp", "quy-chuan", "ke-hoach"], "viet-web": ["ho-so", "usp", "quy-chuan", "ke-hoach"],
+  "kich-ban": ["ho-so", "usp", "quy-chuan", "ke-hoach"], "brief-thang": ["ho-so", "usp", "quy-chuan", "ke-hoach"],
+  "dang-bai": ["quy-chuan", "ghi-chu", "usp", "ho-so"], "dang-bai-lich": ["quy-chuan", "ghi-chu"],
+  "phieu-base": ["quy-chuan", "ghi-chu"], "phieu-base-xong": ["quy-chuan", "ghi-chu"],
+};
+function libraryBlock(library, room) {
   const has = (library || []).filter((l) => l.count);
   if (!has.length) return "";
-  const pinned = has.flatMap((l) => l.pinned);
+  const types = PIN_TYPES[room];
+  const pinned = has.flatMap((l) => l.pinned).filter((p) => !types || types.some((x) => path.basename(String(p)).startsWith(`${x}__`)));
   return `
 ## Thư viện — đọc trước khi làm
 Tư liệu Sếp lưu cho thương hiệu này, nhóm thương hiệu của nó và mục Chung (hồ sơ, USP, quy chuẩn, logo, tư liệu). Mở INDEX.md để xem có gì, đọc những mục liên quan tới việc này:
@@ -380,11 +407,22 @@ function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, librar
   const flows = (meta.pipelines || []).filter((p) => p.ke_hoach !== false && p.buoc.every((r) => rooms[r] && rooms[r].enabled));
   const phieuVer = phieuVersion(task);
   const taskText = typeof def.task === "function" ? def.task({ brands, rooms, flows, pages: meta.pages || [], planFolder: meta.planFolder || "", briefFolders: meta.briefFolders || {}, phieuVer }) : def.task;
+  // Bàn giao theo phòng: phần phòng này CẦN dùng chính xác thì đưa nguyên văn (không cắt giữa chừng), phần còn lại
+  // chỉ tóm tắt + đường dẫn toàn văn (_dau-vao/<phòng>.md do văn phòng ghi sẵn) để đọc khi cần.
+  const want = HANDOFF[room] || {};
+  const before = (task.pipeline || []).slice(0, task.step).filter((r) => r !== "nha-sep" && !(rooms[r] && rooms[r].internal));
+  const nearest = before[before.length - 1];
   const prev = Object.entries(task.outputs || {})
     .filter(([r, o]) => r !== room && r[0] !== "_" && o && o.text)
     .map(([r, o]) => {
       const files = (o.files || []).map((f) => slash(f.local || f.name)).join("\n- File: ");
-      return `### ${rooms[r] ? rooms[r].name : r}\n${clip(o.text, 8000)}${files ? `\n- File: ${files}` : ""}`;
+      const name = rooms[r] ? rooms[r].name : r, full = slash(`${dir}/_dau-vao/${r}.md`);
+      const mode = want[r] || (!HANDOFF[room] && r === nearest ? "full" : null);
+      let body;
+      if (mode === "full") body = o.text;
+      else if (Array.isArray(mode)) body = pickSections(o.text, mode) || o.text;
+      else body = `(tóm tắt) ${String(o.summary || o.text).replace(/\s+/g, " ").slice(0, 400)}\n- Toàn văn: ${full}`;
+      return `### ${name}\n${body}${files ? `\n- File: ${files}` : ""}`;
     }).join("\n\n");
   const mine = task.outputs && task.outputs[room] && task.outputs[room].text;
   const vn = (iso) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
@@ -405,7 +443,7 @@ Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin
 
 ## Yêu cầu của Sếp
 ${task.brief || "(không ghi thêm)"}
-${task.boss_note ? `\n## Sếp vừa trả lời / yêu cầu sửa (ưu tiên làm theo)\n${task.boss_note}\n` : ""}${mine ? `\n## Bản lần trước của phòng bạn (sửa trên bản này)\n${clip(mine, 8000)}\n` : ""}${prev ? `\n## Kết quả các phòng trước\n${prev}\n` : ""}${libraryBlock(library)}${soTayBlock(agentDocs)}
+${task.boss_note ? `\n## Sếp vừa trả lời / yêu cầu sửa (ưu tiên làm theo)\n${task.boss_note}\n` : ""}${mine ? `\n## Bản lần trước của phòng bạn (sửa trên bản này)\n${clip(mine, 8000)}${mine.length > 8000 ? `\n(Bản đầy đủ: ${slash(dir)}/ket-qua.lan-truoc.md)` : ""}\n` : ""}${prev ? `\n## Kết quả các phòng trước\n${prev}\n` : ""}${libraryBlock(library, room)}${soTayBlock(agentDocs)}
 ## Nhiệm vụ của phòng ${roomName}
 ${taskText}
 
@@ -421,4 +459,4 @@ ${def.rule4 || "4. Không đăng bài, không gửi tin nhắn hay email, không
 `;
 }
 
-module.exports = { buildPrompt, ROOM_TASK, NHIP, phieuVersion };
+module.exports = { buildPrompt, ROOM_TASK, NHIP, phieuVersion, pickSections, HANDOFF };

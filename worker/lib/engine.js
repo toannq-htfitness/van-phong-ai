@@ -259,6 +259,15 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       catch (e) { log(`  [thư viện] lỗi đồng bộ: ${e.message}`); }
     }
     const agentDocs = soTayFor(t, room);
+    // Toàn văn kết quả các phòng trước nằm sẵn ở _dau-vao/ (lời dặn chỉ đưa nguyên văn phần phòng này cần, còn lại tóm tắt + đường dẫn).
+    try {
+      const inDir = path.join(dir, "_dau-vao");
+      for (const [r, o] of Object.entries(t.outputs || {})) {
+        if (r === room || r[0] === "_" || !o || !o.text) continue;
+        fs.mkdirSync(inDir, { recursive: true });
+        fs.writeFileSync(path.join(inDir, `${r}.md`), o.text, "utf8");
+      }
+    } catch (e) { log(`  không ghi được _dau-vao: ${e.message}`); }
     const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "", briefFolders: cfg.briefFolders || {} }, agentDocs }) + progress;
     const def = ROOM_TASK[room];
     // Phòng đọc được: thư mục cả việc (kết quả các phòng trước), Thư viện, sổ tay agent, và thư mục riêng của phòng (vd. kho kết quả, ổ Drive).

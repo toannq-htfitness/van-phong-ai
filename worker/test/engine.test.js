@@ -672,7 +672,21 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   await e30.tick(); await e30.idle();
   assert.equal(count31(), 2, "tách việc chạy lại không tạo trùng");
 
-  console.log("✓ Tất cả 31 kịch bản chạy đúng");
+  // 32. Bàn giao gọn: Design chỉ nhận mục cần dùng; Lên lịch nhận nguyên văn phiếu (caption dài không bị cắt), phòng khác chỉ tóm tắt + đường dẫn
+  const { buildPrompt: bp } = require("../lib/prompts");
+  const longCap = "Caption đã duyệt: " + "giữ nguyên từng chữ có dấu, link https://ht.vn/x?y=1. ".repeat(250);
+  const vc = ["# Bài", "## Tiêu đề / hook", "Hook ABC", "## Bài viết", "THÂN BÀI DÀI KHÔNG CẦN CHO DESIGN", "## Gợi ý hình ảnh", "Chữ lớn -30%"].join(String.fromCharCode(10));
+  const mk = (room, step, outputs) => bp({ task: { id: 99, title: "x", brand: "HFP", urgency: 3, pipeline: ["viet-content", "nha-sep", "design-anh", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich"], step, outputs, brief: "b" }, room, roomName: room, dir: "C:/tmp/99/" + room, rooms: meta.rooms, brands: meta.brands, urgency: meta.urgency, library: [], meta });
+  const pd = mk("design-anh", 2, { "viet-content": { text: vc, summary: "bài" } });
+  assert.ok(pd.includes("Hook ABC") && pd.includes("Chữ lớn -30%") && !pd.includes("THÂN BÀI DÀI"), "Design chỉ nhận headline + gợi ý hình ảnh");
+  const pl = mk("dang-bai-lich", 6, { "viet-content": { text: vc, summary: "bài viết xong" }, "design-anh": { text: "ảnh", summary: "1 ảnh", files: [{ local: "C:/tmp/99/design-anh/a.png" }] }, "dang-bai": { text: "# Phiếu" + String.fromCharCode(10) + longCap, summary: "phiếu" } });
+  assert.ok(pl.includes(longCap), "phiếu + caption dài giữ nguyên, không cắt");
+  assert.ok(!pl.includes("THÂN BÀI DÀI") && pl.includes("_dau-vao/viet-content.md") && pl.includes("C:/tmp/99/design-anh/a.png"), "phòng khác: tóm tắt + đường dẫn toàn văn, giữ đường dẫn file");
+  // Việc cũ chưa có dữ liệu bàn giao có cấu trúc vẫn chạy (không có mục ## → lấy nguyên văn)
+  const old = mk("design-anh", 2, { "viet-content": { text: "Bài cũ không có mục", summary: "" } });
+  assert.ok(old.includes("Bài cũ không có mục"));
+
+  console.log("✓ Tất cả 32 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });
