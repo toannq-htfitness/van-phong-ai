@@ -257,6 +257,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
       log(`✓ ${roomName(room)} xong việc #${t.id} (${r.secs}s) → ${roomName(done.room)}`);
       await store.event(t.id, "xong", room, r.summary);
+      if (r.denied && r.denied.length) await deniedAlert(done, room, r.denied).catch(() => {});
       if (done.status === "xong" && room === "danh-gia") { await evalAlert(done, dir).catch((e) => log(`[tony] đánh giá: ${e.message}`)); return; }
       if (done.status === "xong") {
         const body = room === "bao-cao" ? `\n\n${esc(text.slice(0, 3300))}${text.length > 3300 ? "\n…(xem đủ trên app)" : ""}` : "";
@@ -499,6 +500,16 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     await store.event(t.id, "tony", t.room, "Tony tạo việc đánh giá nội dung");
     return t;
   }
+  // Phòng bị chặn công cụ (chưa có trong danh sách quyền của phòng): báo ngay, không để phòng lặng lẽ chuyển sang "gửi file cho Sếp tự làm".
+  async function deniedAlert(t, room, tools) {
+    const list = tools.map((x) => x.replace(/^mcp__claude_ai_/, "").replace(/__/g, " · ")).join(", ");
+    log(`⚠ ${roomName(room)} bị chặn công cụ ở việc #${t.id}: ${tools.join(", ")}`);
+    await store.event(t.id, "bi-chan", room, `Bị chặn công cụ: ${tools.join(", ")}`);
+    await tg.send(`⚠️ Phòng ${esc(roomName(room))} bị chặn công cụ khi làm ${label(t)}:
+${esc(list)}
+💡 Tony: đây là thiếu quyền trong cấu hình văn phòng (worker/lib/prompts.js, mục tools của phòng), không phải quyền Google. Anh nhờ Claude thêm quyền cho phòng này rồi Giao lại việc.`, appBtn()).catch(() => {});
+  }
+
   async function evalAlert(t, dir) {
     let data = null;
     try { data = JSON.parse(fs.readFileSync(path.join(dir, "danh-gia.json"), "utf8").replace(/^\uFEFF/, "")); } catch { /* không có file */ }

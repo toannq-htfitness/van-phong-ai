@@ -100,7 +100,9 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
       }
       const u = j.usage || {};
       const tokens = { in: u.input_tokens || 0, out: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 };
-      resolve({ ok: true, summary: text.trim().slice(0, 1500), text, costUsd: j.total_cost_usd || 0, turns: j.num_turns || 0, secs, tokens, model: Object.keys(j.modelUsage || {})[0] || model || "" });
+      // Công cụ bị chặn vì chưa nằm trong --allowedTools của phòng (vd. ghi Google Sheets) → báo để sửa cấu hình, không im lặng.
+      const denied = [...new Set((j.permission_denials || []).map((d) => d.tool_name).filter(Boolean))];
+      resolve({ ok: true, denied, summary: text.trim().slice(0, 1500), text, costUsd: j.total_cost_usd || 0, turns: j.num_turns || 0, secs, tokens, model: Object.keys(j.modelUsage || {})[0] || model || "" });
     });
     child.stdin.end(prompt, "utf8");
   });

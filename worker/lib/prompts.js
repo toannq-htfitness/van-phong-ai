@@ -16,6 +16,8 @@ const RULE4_PUBLISH = `4. Bạn được phép đăng / hẹn giờ ĐÚNG các 
 const RULE4_BASE = `4. Trên Base (qua Chrome) bạn chỉ được: tạo ticket mới trong dịch vụ "Sản xuất nội dung" cho các bài của việc này — MỖI BÀI MỘT ticket (khi bài đó chưa có ticket), điền trường, sửa danh mục, và hoàn tất các bước giao cho toannq trên đúng các ticket đó. Không đăng bài, không gửi tin nhắn hay bình luận; không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
 
 // Phòng chỉ đọc web (Chrome) — không tương tác gì.
+// Phòng kế hoạch tuần: web chỉ đọc; được SỬA file kế hoạch PLAN trên Google Sheets khi Sếp yêu cầu chỉnh / cập nhật kế hoạch.
+const RULE4_PLAN_EDIT = `4. Trên web chỉ ĐỌC (không thích, bình luận, nhắn tin, đăng, điền form). Google Sheets: được SỬA NỘI DUNG file kế hoạch "PLAN <BRAND> MM.YY" (trong thư mục PLAN trên Drive) hoặc file Google Sheet Sếp đưa link trong yêu cầu, khi việc là chỉnh / cập nhật / ghép vào kế hoạch. Không đổi tên, di chuyển, xóa, chia sẻ file; không sửa file khác; không xóa tab. Trước khi ghi đè một vùng có sẵn dữ liệu, lưu bản sao vùng đó (CSV) vào thư mục làm việc để khôi phục được. Không xóa hoặc sửa file máy tính ngoài thư mục làm việc; không cài phần mềm.`;
 const RULE4_READONLY = `4. Trên web chỉ ĐỌC: không thích, bình luận, theo dõi, nhắn tin, đăng hay chia sẻ gì; không điền form; không bấm quảng cáo. Không xóa hoặc sửa file ngoài thư mục làm việc; không cài phần mềm.`;
 
 // Lịch các buổi quay và nhịp mới Sếp chốt (12/2026) — dùng chung cho các phòng lập kế hoạch.
@@ -50,6 +52,9 @@ ${ctx.pages.map((p) => `    "${p.ten}" (brand: ${p.brand.join(", ")}${p.ghi_chu 
 const G_READ = ["mcp__claude_ai_Google_Drive__search_files", "mcp__claude_ai_Google_Drive__get_file_metadata", "mcp__claude_ai_Google_Drive__read_file_content",
   "mcp__claude_ai_Google_Drive__download_file_content", "mcp__claude_ai_Google_Drive__list_recent_files",
   "mcp__claude_ai_Google_Sheets__get_spreadsheet", "mcp__claude_ai_Google_Sheets__get_values"];
+// Sửa nội dung Google Sheet đã có (file kế hoạch PLAN): không tạo / chép file mới.
+const G_EDIT = [...G_READ, "mcp__claude_ai_Google_Sheets__update_values", "mcp__claude_ai_Google_Sheets__append_values", "mcp__claude_ai_Google_Sheets__batch_clear_values",
+  "mcp__claude_ai_Google_Sheets__insert_dimension", "mcp__claude_ai_Google_Sheets__update_spreadsheet", "mcp__claude_ai_Google_Sheets__update_formulas"];
 const G_WRITE = [...G_READ, "mcp__claude_ai_Google_Drive__copy_file", "mcp__claude_ai_Google_Drive__create_file",
   "mcp__claude_ai_Google_Sheets__update_values", "mcp__claude_ai_Google_Sheets__append_values", "mcp__claude_ai_Google_Sheets__batch_clear_values",
   "mcp__claude_ai_Google_Sheets__insert_dimension", "mcp__claude_ai_Google_Sheets__update_spreadsheet", "mcp__claude_ai_Google_Sheets__update_formulas",
@@ -253,10 +258,12 @@ B. Đối thủ, KOL, KOC: các kênh ở phần "Đối thủ / KOL / KOC" củ
   "lap-ke-hoach": {
     timeoutMin: 60,
     chrome: true,
-    rule4: RULE4_READONLY,
-    tools: G_READ,
+    rule4: RULE4_PLAN_EDIT,
+    tools: G_EDIT,
     task: (ctx) => `Lập kế hoạch TUẦN cho buổi họp Marketing thứ 6: mặc định tuần kế tiếp (Thứ 2 → Chủ nhật); Sếp ghi khoảng khác hoặc số bài thì theo Sếp.
-- Căn cứ: báo cáo tuần (phòng Báo cáo ở "Kết quả các phòng trước" nếu chạy cùng việc, không thì trong du-lieu-van-phong.json); kế hoạch tháng đã duyệt (Thư viện loại "Kế hoạch tháng & lịch quay" — lấy các dòng calendar, buổi quay, bài web rơi vào tuần này); nghiên cứu tháng, xu hướng tuần; đánh giá WIN / FLOP gần nhất của Tony (phòng "Tony · đánh giá nội dung" trong du-lieu-van-phong.json, phần "Bài học"); việc đã giao 35 ngày trong du-lieu-van-phong.json — KHÔNG lặp chủ đề đã làm / đang làm. Chưa có kế hoạch tháng thì lập theo USP, nhịp đăng trong Thư viện (hoặc 3–5 bài / tuần / brand) và ghi ở Giả định. Kế hoạch tháng trên Drive (PLAN / <năm> / T<tháng> / "PLAN <BRAND> MM.YY") đọc bằng công cụ Google Sheets; số liệu Business Suite đọc qua Chrome; chỉ đọc.
+- Căn cứ: báo cáo tuần (phòng Báo cáo ở "Kết quả các phòng trước" nếu chạy cùng việc, không thì trong du-lieu-van-phong.json); kế hoạch tháng đã duyệt (Thư viện loại "Kế hoạch tháng & lịch quay" — lấy các dòng calendar, buổi quay, bài web rơi vào tuần này); nghiên cứu tháng, xu hướng tuần; đánh giá WIN / FLOP gần nhất của Tony (phòng "Tony · đánh giá nội dung" trong du-lieu-van-phong.json, phần "Bài học"); việc đã giao 35 ngày trong du-lieu-van-phong.json — KHÔNG lặp chủ đề đã làm / đang làm. Chưa có kế hoạch tháng thì lập theo USP, nhịp đăng trong Thư viện (hoặc 3–5 bài / tuần / brand) và ghi ở Giả định. Kế hoạch tháng trên Drive (PLAN / <năm> / T<tháng> / "PLAN <BRAND> MM.YY") đọc bằng công cụ Google Sheets; số liệu Business Suite đọc qua Chrome.
+- Sếp yêu cầu CHỈNH / CẬP NHẬT / GHÉP vào kế hoạch (file PLAN trên Google Sheets hoặc link Sếp đưa) → GHI THẲNG vào Google Sheet bằng công cụ Google Sheets (update_values / append_values / insert_dimension…), đúng tab, đúng cột live (đọc tiêu đề trước), rồi đọc lại vùng vừa ghi để kiểm tra. Không chuyển thành file CSV / TSV bắt Sếp tự dán. Chỉ khi công cụ báo lỗi mới dừng: ghi lỗi nguyên văn ở đầu ket-qua.md (văn phòng tự báo Sếp), kèm file CSV dự phòng.
+- Lập kế hoạch tuần mới (không phải chỉnh file) → không cần ghi vào Sheet, trừ khi Sếp yêu cầu.
 - Test nhanh: nêu 1–3 thử nghiệm trong tuần (hook, format, góc, giờ đăng) — giả thuyết, cách đo, ngưỡng giữ / bỏ — dựa trên kết quả tuần trước. Nội dung tốt thì làm tiếp biến thể; yếu thì sửa / thay.
 - Buổi quay: 2 buổi (mặc định Thứ 3 và Thứ 5 của tuần) — chọn cơ sở, xếp video vào buổi; kịch bản là việc riêng hoặc bước đầu của quy trình quay-dung-dang, hạn trước ngày quay ≥ 1 ngày. Brief video ghi "Source: buổi quay <thứ, ngày> tại <cơ sở>"; giờ đăng sau buổi quay ít nhất 2 ngày.
 - Bài web SEO: các bài web của tuần theo kế hoạch tháng (quy trình bai-web), rải trong tuần, không 2 bài web cùng ngày.

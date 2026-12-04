@@ -64,7 +64,7 @@ function fakeRunner(script) {
     if (["lap-ke-hoach", "xu-huong"].includes(room) && global.__plan) fs.writeFileSync(path.join(cwd, "ke-hoach.json"), JSON.stringify(global.__plan));
     if (room === "design-anh") { fs.writeFileSync(path.join(cwd, "anh-1.png"), Buffer.from([137, 80, 78, 71])); fs.writeFileSync(path.join(cwd, "preview_anh-1.jpg"), "x"); }
     if (room === "edit-video") { fs.writeFileSync(path.join(cwd, "clip.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_preview.mp4"), "x"); fs.writeFileSync(path.join(cwd, "clip_cover.jpg"), "x"); }
-    return { ok: true, summary: `${room} xong`, secs: 2, costUsd: 0.1 };
+    return { ok: true, summary: `${room} xong`, secs: 2, costUsd: 0.1, denied: global.__denied || [] };
   };
 }
 
@@ -568,7 +568,21 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   assert.ok(sX.chat.some((m) => m.ai === "sep" && m.kenh === "telegram" && m.noi_dung === "cảm ơn em") && sX.chat.some((m) => m.ai === "tony" && m.kenh === "telegram" && m.noi_dung === "🤖 Ok anh."), "ghi lại hội thoại Telegram");
   delete global.__tony;
 
-  console.log("✓ Tất cả 27 kịch bản chạy đúng");
+  // 28. File kế hoạch: phòng kế hoạch tuần có quyền SỬA Google Sheets; phòng nào bị chặn công cụ thì Sếp được báo ngay
+  const P = require("../lib/prompts");
+  const kh = P.ROOM_TASK["lap-ke-hoach"];
+  for (const tool of ["update_values", "append_values", "insert_dimension", "update_spreadsheet", "batch_clear_values"]) assert.ok(kh.tools.includes(`mcp__claude_ai_Google_Sheets__${tool}`), `kế hoạch tuần có quyền ${tool}`);
+  assert.ok(/SỬA NỘI DUNG file kế hoạch/.test(kh.rule4) && /không đổi tên, di chuyển, xóa, chia sẻ/i.test(kh.rule4), "quyền sửa có giới hạn");
+  assert.ok(P.ROOM_TASK["ke-hoach-thang"].tools.includes("mcp__claude_ai_Google_Sheets__update_values"), "kế hoạch tháng vẫn ghi được");
+  global.__denied = ["mcp__claude_ai_Google_Sheets__update_values"];
+  const kt = sX.insert({ title: "Chỉnh plan T12", brand: "HFP", pipeline: ["lap-ke-hoach", "nha-sep", "tach-viec"] });
+  for (let i = 0; i < 3 && sX.rows.get(kt.id).room === "lap-ke-hoach"; i++) { await engX2.tick(); await engX2.idle(); }
+  delete global.__denied;
+  assert.ok(tgX.sent.some((m) => (m.text || "").includes("bị chặn công cụ") && (m.text || "").includes("Google_Sheets · update_values")), "báo Sếp khi phòng bị chặn công cụ");
+  assert.ok(sX.events.some((e) => e.kind === "bi-chan" && e.id === kt.id));
+  assert.match(Tony.explainError("Claude requested permissions to use x, but you haven't granted it yet"), /thiếu quyền/);
+
+  console.log("✓ Tất cả 28 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });
