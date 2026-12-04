@@ -16,6 +16,8 @@ const DEFAULTS = {
   videoExportRoot: path.join(ROOT, "..", "..", "Video xuất ra"), // thành phẩm video: <YYYY-MM-DD>_<BRAND>_<chủ-đề>/
   imageExportRoot: path.join(require("os").homedir(), "Pictures", "CLAUDE DESIGN", "Ảnh final"), // thành phẩm ảnh: <YYMMDD>-<BRAND>-<chủ-đề>/
   agentDocsRoot: path.join(require("os").homedir(), "Documents", "AI Agent"), // sổ tay agent từng brand (rooms.json → so_tay)
+  driveRoot: "G:/Drive của tôi", // ổ Google Drive for desktop: phòng video / đăng bài chỉ nhận việc khi ổ này có
+  driveLauncher: "C:/Program Files/Google/Drive File Stream/launch.bat", // tự mở Google Drive khi ổ chưa có
   planDriveFolderId: "",      // ID thư mục PLAN trên Google Drive (PLAN/<năm>/T<tháng>/PLAN <BRAND> MM.YY)
   thuKy: { gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", danhGia: "10:00", danhGiaTuDong: true, model: "sonnet" }, // Tony: giờ bản tin, brand nhắc nhịp, giờ đánh giá nội dung, model khi đọc tin Sếp
   roomModels: {},             // model riêng từng phòng để tiết kiệm hạn mức, vd. { "viet-content": "sonnet" }

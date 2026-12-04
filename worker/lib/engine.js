@@ -122,7 +122,7 @@ const INTERNAL = {
   },
 };
 
-function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, now = () => Date.now() }) {
+function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, now = () => Date.now(), driveExists, launchDrive }) {
   // Tin Tony gửi đi theo kênh Sếp đang nhắn: Telegram, hoặc khung chat Tony trong app (bảng tony_chat).
   const channel = new AsyncLocalStorage();
   const tg = new Proxy(tgRaw, { get(o, k) { if (k === "send") { const c = channel.getStore(); if (c) return c.send; } const v = o[k]; return typeof v === "function" ? v.bind(o) : v; } });
@@ -156,13 +156,47 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     }
   }
 
+  // ---- Ổ Google Drive (G:): phòng cần footage / file trên Drive chỉ nhận việc khi ổ có ----
+  // Sáng 04/12/2026 Google Drive chưa chạy → phòng Edit chạy 3 lượt không có footage, hỏi Sếp 3 lần. Giờ: ổ chưa có thì
+  // giữ việc trong hàng chờ, tự mở Google Drive, báo Sếp MỘT lần; ổ có lại thì làm tiếp và báo.
+  const DRIVE = cfg.driveRoot || "G:/Drive của tôi";
+  const DRIVE_ROOMS = new Set(Object.entries(ROOM_TASK).filter(([, d]) => (d.dirs || []).some((x) => /^G:/i.test(String(x)))).map(([k]) => k));
+  const hasDrive = driveExists || (() => fs.existsSync(DRIVE));
+  const openDrive = launchDrive || (() => {
+    const bat = cfg.driveLauncher;
+    if (!bat || !fs.existsSync(bat)) return false;
+    require("child_process").spawn("cmd.exe", ["/c", "start", "", bat], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    return true;
+  });
+  const drv = { ok: true, checked: 0, launched: 0, warned: false };
+  async function driveGate(free) {
+    const need = free.filter((r) => DRIVE_ROOMS.has(r));
+    if (!need.length) return free;
+    if (now() - drv.checked > 30000) { drv.ok = !!hasDrive(); drv.checked = now(); }
+    if (drv.ok) {
+      if (drv.warned) { drv.warned = false; log("✓ Ổ Google Drive đã có lại"); await tg.send(`✅ Ổ Google Drive (${esc(DRIVE)}) đã có lại. Các phòng video / đăng bài làm tiếp việc đang chờ.`).catch(() => {}); }
+      return free;
+    }
+    const waiting = await store.nextTask(need);
+    if (waiting) {
+      if (now() - drv.launched > 10 * 60000) { drv.launched = now(); const ok = (() => { try { return openDrive(); } catch { return false; } })(); log(`⚠ Chưa có ổ ${DRIVE}: ${ok ? "đã thử mở Google Drive" : "không tìm thấy Google Drive để mở"}, giữ việc video / đăng bài trong hàng chờ`); }
+      if (!drv.warned) {
+        drv.warned = true;
+        await tg.send(`⚠️ Máy văn phòng chưa có ổ Google Drive (${esc(DRIVE)}), nên phòng ${esc([...new Set(need.map(roomName))].join(", "))} chưa lấy được footage / file.
+- Em đã tự mở Google Drive for desktop. Nếu Drive hỏi đăng nhập, anh đăng nhập giúp trên máy.
+- Việc #${waiting.id} và các việc cần Drive vẫn giữ trong hàng chờ, KHÔNG chạy thử rồi hỏi lại anh. Ổ có lại là tự làm tiếp, em báo.`).catch(() => {});
+      }
+    }
+    return free.filter((r) => !DRIVE_ROOMS.has(r));
+  }
+
   async function tick() {
     if (now() < pausedUntil) return false;
     if (running.size >= cfg.maxParallel) return false;
     const busy = new Set([...running.values()].map((r) => r.room));
     // Chỉ một phòng dùng Chrome chạy một lúc (cùng một trình duyệt của Sếp).
     const chromeBusy = [...busy].some(isChrome);
-    const free = workerRooms().filter((r) => !busy.has(r) && !(chromeBusy && isChrome(r)));
+    const free = await driveGate(workerRooms().filter((r) => !busy.has(r) && !(chromeBusy && isChrome(r))));
     const t = await store.nextTask(free);
     if (!t) return false;
     const claimed = await store.claim(t.id);

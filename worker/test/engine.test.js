@@ -70,7 +70,7 @@ function fakeRunner(script) {
 
 async function run() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-test-"));
-  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"), agentDocsRoot: path.join(tmp, "so-tay"), appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0] };
+  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"), agentDocsRoot: path.join(tmp, "so-tay"), driveRoot: tmp, appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0] };
   const meta = loadRooms();
   const store = fakeStore(), tg = fakeTg();
   const script = ["ok", "hoi", "ok", "ok"];
@@ -582,7 +582,24 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   assert.ok(sX.events.some((e) => e.kind === "bi-chan" && e.id === kt.id));
   assert.match(Tony.explainError("Claude requested permissions to use x, but you haven't granted it yet"), /thiếu quyền/);
 
-  console.log("✓ Tất cả 28 kịch bản chạy đúng");
+  // 29. Chưa có ổ Google Drive (G:): việc video giữ trong hàng chờ (không chạy thử rồi hỏi Sếp), tự mở Drive, báo Sếp một lần; ổ có lại thì làm tiếp
+  let drive = false, launches = 0, clock29 = clockX;
+  const tg29 = fakeTg(), s29 = fakeStore();
+  const e29 = createEngine({ store: s29, tg: tg29, runner: fakeRunner([]), cfg: cfgX, meta, log: () => {}, now: () => clock29, driveExists: () => drive, launchDrive: () => { launches++; return true; } });
+  const v29 = s29.insert({ title: "Dựng video buổi tập", brand: "HFP", pipeline: ["edit-video", "nha-sep"] });
+  const w29 = s29.insert({ title: "Bài viết", brand: "HFP", pipeline: ["viet-content", "nha-sep"] });
+  for (let i = 0; i < 3; i++) { await e29.tick(); await e29.idle(); clock29 += 60000; }
+  assert.equal(s29.rows.get(v29.id).status, "cho", "video không chạy khi chưa có ổ G:");
+  assert.notEqual(s29.rows.get(w29.id).room, "viet-content", "phòng không cần Drive vẫn làm");
+  assert.equal(launches, 1, "tự mở Google Drive (không mở liên tục)");
+  assert.equal(tg29.sent.filter((m) => (m.text || "").includes("chưa có ổ Google Drive")).length, 1, "báo Sếp đúng một lần");
+  drive = true; clock29 += 60000;
+  await e29.tick(); await e29.idle();
+  assert.notEqual(s29.rows.get(v29.id).room, "edit-video", "ổ có lại → phòng video làm tiếp");
+  assert.ok(tg29.sent.some((m) => (m.text || "").includes("đã có lại")));
+  assert.match(Tony.explainError("máy hiện không có ổ G: (Google Drive for desktop chưa chạy"), /Google Drive trên máy chưa chạy/);
+
+  console.log("✓ Tất cả 29 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

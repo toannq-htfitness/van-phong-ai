@@ -71,6 +71,7 @@ function usageText(rep, roomName = (k) => k) {
 
 // ---- Lỗi của phòng → lời dễ hiểu + cách xử lý ----
 const ERRORS = [
+  [/ổ G:|Google Drive for desktop|G:\/Drive|chưa gắn ổ/i, () => "Google Drive trên máy chưa chạy nên không có ổ G:. Văn phòng tự mở Drive và giữ việc trong hàng chờ; nếu Drive hỏi đăng nhập thì anh đăng nhập trên máy, ổ có lại là phòng tự làm tiếp."],
   [/haven't granted|chưa được cấp quyền|permission_denials|bị chặn công cụ/i, () => "Phòng thiếu quyền dùng một công cụ (cấu hình văn phòng, không phải quyền Google). Anh nhờ Claude thêm công cụ đó vào danh sách quyền của phòng, rồi Giao lại."],
   [/Quá thời gian (\d+)/, (m) => `Phòng làm quá ${m[1]} phút nên bị dừng. Thường do việc quá lớn hoặc trang web tải chậm. Đề xuất: chia nhỏ việc, hoặc Giao lại khi máy rảnh.`],
   [/chưa đăng nhập|\/login|not logged in/i, () => "Claude Code trên máy chưa đăng nhập. Anh mở terminal, gõ claude rồi /login, xong bấm Giao lại."],
