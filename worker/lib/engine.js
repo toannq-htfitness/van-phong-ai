@@ -692,13 +692,34 @@ ${esc(list)}
     return r.text || r.summary || "";
   }
   const orderFile = (key) => path.join(ledger.dir, `order-${key}.json`);
+  // Tin Sếp đủ rõ để trả lời bằng code (không tốn lượt Claude): hỏi tình trạng một việc theo mã, lệnh danh sách / hạn mức / bản tin.
+  const ST = { cho: "đang xếp hàng", "dang-lam": "phòng đang làm", "cho-sep": "chờ anh", xong: "đã xong", loi: "bị lỗi", huy: "đã hủy" };
+  async function tonyQuick(text) {
+    const q = String(text || "").trim().toLowerCase().replace(/[?.!]+$/, "").trim();
+    if (/^(ds|danh sách|việc chờ( anh)?|việc nào (đang )?chờ anh)$/.test(q)) { await listWaiting(); return true; }
+    if (/^(token|hạn mức|hạn mức claude)$/.test(q)) { await usageNow(); return true; }
+    if (/^(bản tin|tình hình|tình hình (chung|hôm nay))$/.test(q)) { await digestNow(); return true; }
+    const m = /^(?:việc\s*)?#?(\d{1,6})(?:\s+(?:sao rồi|tới đâu( rồi)?|đến đâu( rồi)?|thế nào( rồi)?|ra sao|đang ở đâu|tình hình|xong chưa))?$/.exec(q);
+    if (!m) return false;
+    const t = await store.get(+m[1]).catch(() => null);
+    if (!t) { await tg.send(`🤖 Không thấy việc #${m[1]}.`); return true; }
+    const k = t.status === "cho-sep" ? { duyet: "chờ anh duyệt", hoi: "phòng đang hỏi anh", nhap: "chờ anh gửi dữ liệu" }[kindOf(t)] : ST[t.status] || t.status;
+    const L = [`🤖 ${label(t)}`, `- Đang: ${esc(k)} · ${esc(roomName(t.room))}`, `- Quy trình: ${esc(flowName(t.pipeline || []))} (bước ${Math.min(t.step + 1, t.pipeline.length)}/${t.pipeline.length})`];
+    if (t.ask) L.push(`- Phòng hỏi: ${esc(String(t.ask).slice(0, 300))}`);
+    if (t.last_error) L.push(`- Lỗi: ${esc(String(t.last_error).slice(0, 200))}`, `💡 ${esc(Tony.explainError(t.last_error))}`);
+    const btn = t.status === "loi" ? [[{ text: `Giao lại #${t.id}`, callback_data: `lai:${t.id}` }]] : t.status === "cho-sep" ? [[{ text: "Xem để duyệt / trả lời", callback_data: `xem:${t.id}` }]] : [];
+    await tg.send(L.join("\n"), [...btn, ...appBtn()]);
+    return true;
+  }
+
   async function tonyChat(text) {
+    if (await tonyQuick(text)) { remember("Sếp", text); return; }
     const live = await store.list({ status: "in.(cho,dang-lam,cho-sep,loi)" });
     const ago = (t) => { const h = (now() - Date.parse(t.updated_at || t.created_at || now())) / 3600e3; return h < 1 ? "" : h < 48 ? `${Math.round(h)} giờ` : `${Math.round(h / 24)} ngày`; };
     const open = live.slice(0, 60).map((t) => ({ id: t.id, title: t.title, brand: t.brand, status: t.status, room: roomName(t.room), kind: t.status === "cho-sep" ? kindOf(t) : "", age: ago(t) }));
     const m = mem();
-    const history = m.history.filter((h) => now() - h.at < 6 * 3600e3).map((h) => `${h.who}: ${h.text}`);
-    const samples = m.samples.slice(-12);
+    const history = m.history.filter((h) => now() - h.at < 6 * 3600e3).map((h) => `${h.who}: ${h.text}`).slice(-4);
+    const samples = []; // bỏ đính kèm tin mẫu mặc định để bớt token
     const errors = live.filter((t) => t.status === "loi").slice(0, 10).map((t) => ({ id: t.id, room: roomName(t.room), error: String(t.last_error || "").slice(0, 200), hint: Tony.explainError(t.last_error) }));
     const cnt = (st) => live.filter((t) => t.status === st).length;
     const stats = `${cnt("dang-lam")} đang làm, ${cnt("cho")} xếp hàng, ${cnt("cho-sep")} chờ Sếp, ${cnt("loi")} lỗi${now() < pausedUntil ? "; Claude đang hết hạn mức, các phòng nghỉ tới lúc reset" : ""}`;
@@ -714,8 +735,12 @@ ${esc(list)}
       focus.push({ id: t.id, title: t.title, brand: t.brand, status: t.status, room: roomName(t.room), flow: flowName(t.pipeline || []), brief: String(t.brief || "").slice(0, 500),
         outRoom: outs[0] ? roomName(outs[0][0]) : "", output: outs[0] ? String(outs[0][1].text || outs[0][1].summary || "").slice(0, 900) : "", error: t.last_error ? `${String(t.last_error).slice(0, 300)} (${Tony.explainError(t.last_error)})` : "" });
     }
+    // Chỉ đưa việc liên quan (mã được nhắc, đúng brand được nhắc, đang chờ Sếp / lỗi), tối đa 12 — không đính kèm toàn bộ việc mở.
+    const brandsHit = Object.keys(brands).filter((b) => new RegExp(`(^|[^A-Za-z])${b}([^A-Za-z]|$)`, "i").test(text));
+    const rel = open.filter((o) => ids.has(o.id) || (brandsHit.length && brandsHit.includes(o.brand)) || o.status === "cho-sep" || o.status === "loi").slice(0, 12);
+    const pages = (meta.pages || []).filter((p) => !brandsHit.length || (p.brand || []).some((b) => brandsHit.includes(b)));
     let out;
-    try { out = Tony.parseJson(await tonyLLM(Tony.orderPrompt({ text, now: now(), meta: { ...meta, brands }, open, flows: planFlows(meta, true), history, samples, errors, focus, stats }))); }
+    try { out = Tony.parseJson(await tonyLLM(Tony.orderPrompt({ text, now: now(), meta: { ...meta, brands, pages }, open: rel, flows: planFlows(meta, true), history, samples, errors, focus, stats }))); }
     catch (e) { return tg.send(`🤖 ${esc(e.message)}`); }
     remember("Sếp", text);
     if (!out) { remember("Tony", "Em chưa rõ ý anh."); return tg.send("🤖 Em chưa rõ ý anh. Nói lại giúp em:\n- việc gì\n- brand / cơ sở nào\n- đăng đâu, khi nào"); }
@@ -782,16 +807,14 @@ ${esc(list)}
     return tg.send(`✅ Xong.${made.length ? `\nĐã giao:\n${made.map((x) => `- ${x}`).join("\n")}` : ""}${sent.length ? `\nĐã gửi phòng:\n${sent.map((x) => `- ${x}`).join("\n")}` : ""}`, appBtn());
   }
   // Yêu cầu sửa qua Telegram: Tony viết lại cho rõ rồi mới chuyển phòng (kèm nguyên văn Sếp).
+  // Nút "Yêu cầu sửa" của một việc xác định: chuyển NGUYÊN VĂN cho phòng phụ trách, không gọi Claude diễn giải lại
+  // (giữ đúng số liệu, link, dấu tiếng Việt, các yêu cầu kiểu "giữ nguyên mặt và body"; bớt một lượt Claude mỗi lần sửa).
   async function tonyRevise(id, note) {
     remember("Sếp", note);
     const t = await mustWait(id);
     const prev = t.pipeline[t.step - 1];
-    let clear = "";
-    try { clear = String(await tonyLLM(Tony.rewritePrompt({ task: t, roomName: roomName(prev), output: ((t.outputs || {})[prev] || {}).text, note }))).trim(); }
-    catch (e) { log(`[tony] không viết lại được, gửi nguyên văn: ${e.message}`); }
-    const msg = clear ? `${clear}\n\n(Nguyên văn Sếp: ${note})` : note;
-    await boss.revise(id, msg);
-    return tg.send(`🤖 Đã chuyển #${id} cho ${esc(roomName(prev))}${clear ? `, em viết lại cho phòng dễ làm:\n\n${esc(clear)}` : "."}`);
+    await boss.revise(id, note);
+    return tg.send(`🤖 Đã chuyển nguyên văn yêu cầu sửa #${id} cho phòng ${esc(roomName(prev))}.`);
   }
   async function secretary() {
     const n = now(), tasks = await officeTasks();

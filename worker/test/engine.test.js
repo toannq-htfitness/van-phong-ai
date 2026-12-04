@@ -511,12 +511,18 @@ async function run() {
   global.__tony = JSON.stringify({ tra_loi: "", lenh: "token", viec_moi: [], gui_phong: [] });
   await engX2.onTelegram({ kind: "message", text: "tuần này tốn token chưa" }); await engX2.idle();
   assert.ok(lastX().text.includes("Hạn mức Claude"));
-  // Yêu cầu sửa qua reply: Tony viết lại cho rõ + nguyên văn
+  // Yêu cầu sửa qua nút Sửa: chuyển NGUYÊN VĂN cho phòng, không gọi Claude (giữ số, link, dấu, "giữ nguyên mặt và body")
   await engX2.tick(); await engX2.idle(); // phòng viết làm lại v1
-  global.__tony = "Cần sửa:\n- Thêm số liệu giờ đông\nĐạt khi:\n- Có khung giờ cụ thể";
-  await engX2.onTelegram({ kind: "message", text: "thêm số giờ đông vào", replyTo: `Ghi chú sửa cho việc #${v1.id}` }); await engX2.idle();
-  assert.match(sX.rows.get(v1.id).boss_note, /^Cần sửa:[\s\S]*Nguyên văn Sếp: thêm số giờ đông vào/);
-  assert.ok(lastX().text.includes("em viết lại cho phòng"));
+  let tonyCalls = 0; global.__tony = () => { tonyCalls++; return "{}"; };
+  const longNote = "thêm số giờ đông vào: 17h–19h30 (theo https://ht.vn/a?b=1&c=2), giữ nguyên mặt và body, " + "chữ có dấu tiếng Việt ".repeat(120);
+  await engX2.onTelegram({ kind: "message", text: longNote, replyTo: `Ghi chú sửa cho việc #${v1.id}` }); await engX2.idle();
+  assert.equal(sX.rows.get(v1.id).boss_note, longNote, "ghi chú dài giữ nguyên từng ký tự");
+  assert.equal(tonyCalls, 0, "nút Sửa không gọi Claude");
+  assert.ok(lastX().text.includes("Đã chuyển nguyên văn"));
+  // Hỏi tình trạng theo mã việc → trả lời bằng code, không gọi Claude
+  await engX2.onTelegram({ kind: "message", text: `#${v1.id} sao rồi?` }); await engX2.idle();
+  assert.equal(tonyCalls, 0, "tra cứu mã việc bằng code");
+  assert.ok(lastX().text.includes(`#${v1.id}`) && lastX().text.includes("Quy trình:"));
   // Thiếu dữ kiện → Tony hỏi lại (không nút giao); câu trả lời sau được ghép với hội thoại; Tony học tin mẫu của Sếp
   let seen = "";
   global.__tony = (p) => { seen = p; return JSON.stringify({ tra_loi: "Cần thêm:\n1. Cơ sở nào: (a) Thái Hà / (b) Lê Văn Lương\n2. Có giá không?", viec_moi: [], gui_phong: [], lenh: null }); };
@@ -525,7 +531,7 @@ async function run() {
   assert.ok(lastX().text.includes("1. Cơ sở nào") && !lastX().buttons, "hỏi lại, không có nút giao");
   assert.equal(sX.rows.size, nQ);
   await engX2.onTelegram({ kind: "message", text: "thái hà, ko giá" }); await engX2.idle();
-  assert.ok(seen.includes("Sếp: làm cái video tour phòng HFA") && seen.includes("Tony: Cần thêm:") && seen.includes("Tin mẫu của Sếp") && seen.includes("- thêm số giờ đông vào"), "nhớ hội thoại + học tin mẫu");
+  assert.ok(seen.includes("Sếp: làm cái video tour phòng HFA") && seen.includes("Tony: Cần thêm:") && !seen.includes("Tin mẫu của Sếp"), "nhớ hội thoại, không đính kèm tin mẫu mặc định");
   assert.ok(seen.includes("cơ sở nào (Thái Hà") && seen.includes("NGẮN"), "lời dặn có dữ kiện bắt buộc + văn phong");
   const memF = path.join(cfgX.outputRoot, ".tony", "hoi-thoai.json");
   assert.ok(JSON.parse(fs.readFileSync(memF, "utf8")).samples.includes("thái hà, ko giá"), "trí nhớ lưu file");
@@ -652,7 +658,21 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   assert.equal(s30.rows.get(p31.id).room, "dang-bai", "đổi lịch sau duyệt → quay lại lập phiếu");
   assert.match(s30.rows.get(p31.id).boss_note, /duyệt lại/);
 
-  console.log("✓ Tất cả 30 kịch bản chạy đúng");
+  // 31. Tách việc: worker dừng sau khi Supabase đã tạo việc nhưng trước khi ghi tien-do.json → chạy lại không tạo trùng
+  const planF = path.join(cfgX.outputRoot, "ke-hoach-31.json");
+  fs.writeFileSync(planF, JSON.stringify({ viec: [{ title: "Bài A", brand: "HFP", quy_trinh: "bai-viet" }, { title: "Bài B", brand: "HFP", quy_trinh: "bai-viet" }] }));
+  const k31 = s30.insert({ title: "Kế hoạch tuần 31", brand: "HFP", pipeline: ["lap-ke-hoach", "nha-sep", "tach-viec"], step: 2, status: "cho", outputs: { "lap-ke-hoach": { text: "kh", files: [{ name: "ke-hoach.json", local: planF }] } } });
+  s30.rows.get(k31.id).status = "cho"; s30.rows.get(k31.id).room = "tach-viec"; s30.rows.get(p31.id).status = "huy";
+  await e30.tick(); await e30.idle();
+  const count31 = () => [...s30.rows.values()].filter((x) => /^Bài [AB]$/.test(x.title)).length;
+  assert.equal(count31(), 2);
+  const tachDir = path.join(cfgX.outputRoot, fs.readdirSync(cfgX.outputRoot).find((d) => d.endsWith(`_${k31.id}`)), "tach-viec");
+  fs.unlinkSync(path.join(tachDir, "tien-do.json")); // mất tiến độ trên máy
+  Object.assign(s30.rows.get(k31.id), { step: 2, status: "cho", room: "tach-viec" });
+  await e30.tick(); await e30.idle();
+  assert.equal(count31(), 2, "tách việc chạy lại không tạo trùng");
+
+  console.log("✓ Tất cả 31 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

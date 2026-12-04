@@ -152,7 +152,7 @@ Quy trình (mã — tên: các bước):
 ${flows.map((f) => `- ${f.ma} — ${f.ten}: ${f.buoc.map((r) => (meta.rooms[r] ? meta.rooms[r].name : r)).join(" › ")}`).join("\n")}
 Trang đăng: ${(meta.pages || []).map((p) => `"${p.ten}" (${p.brand.join("/")})`).join(", ")}
 Nhịp: kế hoạch tháng ngày 25; họp Marketing thứ 6 (báo cáo + kế hoạch tuần); Chủ nhật săn 2 topic xu hướng; quay tại cơ sở T3 và T5; bài web SEO rải đều.
-Việc đang mở (id · tên · brand · trạng thái · phòng):
+Việc liên quan (đã lọc: việc được nhắc, đúng brand được nhắc, đang chờ Sếp / lỗi — không phải toàn bộ; xem "Tình hình" cho tổng số):
 ${open.length ? open.map((t) => `- #${t.id} · ${t.title} · ${t.brand} · ${t.status}${t.kind ? ` (${t.kind})` : ""} · ${t.room}${t.age ? ` · ${t.age}` : ""}`).join("\n") : "(không có)"}
 ${contextBlock({ stats, errors, focus })}
 # Việc của bạn
