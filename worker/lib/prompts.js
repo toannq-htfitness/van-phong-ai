@@ -55,6 +55,8 @@ const G_READ = ["mcp__claude_ai_Google_Drive__search_files", "mcp__claude_ai_Goo
 // Sửa nội dung Google Sheet đã có (file kế hoạch PLAN): không tạo / chép file mới.
 const G_EDIT = [...G_READ, "mcp__claude_ai_Google_Sheets__update_values", "mcp__claude_ai_Google_Sheets__append_values", "mcp__claude_ai_Google_Sheets__batch_clear_values",
   "mcp__claude_ai_Google_Sheets__insert_dimension", "mcp__claude_ai_Google_Sheets__update_spreadsheet", "mcp__claude_ai_Google_Sheets__update_formulas"];
+// Tạo Google Docs (brief quay tháng): tạo file mới trong thư mục brief, sửa đúng file mình tạo.
+const G_DOC = [...G_READ, "mcp__claude_ai_Google_Drive__create_file", "mcp__claude_ai_Google_Drive__update_file", "mcp__claude_ai_Google_Docs__read_doc", "mcp__claude_ai_Google_Docs__update_doc"];
 const G_WRITE = [...G_READ, "mcp__claude_ai_Google_Drive__copy_file", "mcp__claude_ai_Google_Drive__create_file",
   "mcp__claude_ai_Google_Sheets__update_values", "mcp__claude_ai_Google_Sheets__append_values", "mcp__claude_ai_Google_Sheets__batch_clear_values",
   "mcp__claude_ai_Google_Sheets__insert_dimension", "mcp__claude_ai_Google_Sheets__update_spreadsheet", "mcp__claude_ai_Google_Sheets__update_formulas",
@@ -255,6 +257,21 @@ B. Đối thủ, KOL, KOC: các kênh ở phần "Đối thủ / KOL / KOC" củ
 - Rồi bản tóm tắt để Sếp duyệt trên điện thoại: "## Tổng quan" (kỳ, ngày chốt dữ liệu, mục tiêu — mục tiêu đề xuất ghi chờ Sếp duyệt, bài học, cơ hội, nguồn lực), "## Khách hàng", "## Tuyến nội dung" (Mở phễu / Định hướng / Retargeting), "## Chuyển đổi" (ưu đãi chỉ ghi khi có nguồn còn hiệu lực, không thì NEEDS CONFIRMATION), "## Content Calendar" (bảng rút gọn: ngày · nhánh · trang · định dạng · chủ đề — đủ mọi ngày), "## Lịch quay", "## Lịch bài web", "## Thay đổi chính so với tháng trước", "## Cần Sếp chốt", "## Giả định".
 - KHÔNG tạo ke-hoach.json: Sếp duyệt thì kế hoạch được lưu vào Thư viện; việc cụ thể do kế hoạch tuần tạo.`,
   },
+  "brief-thang": {
+    timeoutMin: 90,
+    rule4: `4. Google Drive / Docs: chỉ được TẠO một Google Doc brief quay của việc này trong đúng thư mục brief được nêu, và SỬA đúng file mình đã tạo (ID ghi trong tien-do.md). Không đổi tên / di chuyển / xóa / chia sẻ file nào; không sửa brief các tháng trước hay file người khác. Web chỉ đọc. Không xóa hoặc sửa file máy tính ngoài thư mục làm việc; không cài phần mềm.`,
+    tools: G_DOC,
+    task: (ctx) => `Tổng hợp BRIEF QUAY của cả tháng cho thương hiệu của việc này thành MỘT Google Doc rồi đưa lên Drive (mặc định tháng kế tiếp khi chạy sau ngày 20, không thì tháng này; Sếp ghi tháng khác thì theo Sếp).
+- Nguồn: kế hoạch tháng Sếp vừa duyệt ("Kết quả các phòng trước" — mục Lịch quay / Content Calendar; hoặc file PLAN <BRAND> MM.YY trên Drive), các kịch bản quay đã duyệt trong tháng (phòng "Kịch bản quay" trong du-lieu-van-phong.json), sổ tay brand, Thư viện (USP, nhân vật / nguồn lực được phép quay). Video nào đã có kịch bản duyệt thì dùng NGUYÊN VĂN thoại đã duyệt; chưa có thì viết theo skill brief video của brand (HFP → hpf-video-brief; HFA → hfa-service-topic-video-brief / chuẩn 10 hàng của sổ tay; TLG → tlg-branding-content; Step Up → stepup-content). Hook T = D + I + C + K. Không bịa giá, ưu đãi, claim, nhân vật.
+- Đọc mẫu brief cũ trên Drive trước để giữ đúng cách trình bày (đọc bằng công cụ Google Drive read_file_content):
+  · HT (HFP / HFA / TLG / HFI): BRIEF HPF 10.26 (ID 1BtYLi9WSWyx1SI8CkK6pDBGC8EgobrWzyFBeXThOTNY) và BRIEF HAF 10.26 (ID 1GiweV_PM1oMowNVCVrOmgqNwqteQj3MRuvnKlJmwcM4). Bố cục: tiêu đề "BRIEF VIDEO <BRAND> — THÁNG <M>"; mục "ĐỊNH HƯỚNG QUAY" (concept, video mẫu, nhân vật, mạch nội dung, cách quay, biểu cảm, điều không làm, dựng, định danh, kết); rồi mỗi video một mục "VIDEO n — <TÊN VIDEO>" gồm Mục tiêu, Đối tượng, Thông điệp, Thời lượng dự kiến, Ngày quay / cơ sở / nhân vật, rồi THOẠI đầy đủ (và shot list ngắn nếu có).
+  · Step Up: StepUp_Brief_7_Video_T11 (ID 1oIMn_GBsuSevRhNNirkFZB1A5uLc4CvGUQ4uih7xNnk). Bố cục: dòng tiêu đề "Brief video Step Up tháng <M> năm <YYYY>"; bảng tổng (ID · Video rút gọn · Mốc đăng · Thu tư liệu · Duyệt final); mỗi video một mục "<ID> <tên>" gồm Mục tiêu, Cần chuẩn bị, rồi bảng 3 cột (Thời gian · Hình ảnh · Lời thoại hoặc chỉ dẫn thu tiếng). Quy chuẩn an toàn trẻ em của stepup-content (không quay trẻ diễn, chỉ học sinh đã có đồng ý của phụ huynh).
+- Thư mục đích trên Drive: HT → ID ${(ctx.briefFolders || {}).HT || "(chưa cấu hình — can-sep.md hỏi Sếp)"}; Step Up → ID ${(ctx.briefFolders || {}).STEPUP || "(chưa cấu hình — can-sep.md hỏi Sếp)"}.
+- Tên file: HT → "BRIEF <BRAND> MM.YY" (mã mới HFP / HFA / TLG / HFI, vd. BRIEF HFP 01.27); Step Up → "StepUp_Brief_<số video>_Video_T<tháng>".
+- Cách tạo Google Doc (dùng connector, không viết script): soạn brief.html trong thư mục làm việc (h1 / h2 cho tiêu đề mục, <ul> cho danh sách, <table border="1"> cho bảng, thoại thành đoạn <p>) rồi gọi công cụ Google Drive create_file với title đúng tên file, parentId = thư mục đích, contentMimeType "text/html", textContent = nội dung HTML (Drive tự chuyển thành Google Doc). Ghi ngay ID + link vào tien-do.md. Sếp yêu cầu sửa → sửa trên đúng file đó (Google Docs update_doc, hoặc Drive update_file nội dung HTML mới); không tạo file trùng tên. Đã có file cùng tên không do việc này tạo → không ghi đè, can-sep.md hỏi Sếp.
+- Đọc lại Doc sau khi tạo (read_file_content) để chắc đủ mục, bảng không vỡ.
+- ket-qua.md: dòng đầu "Link brief: <link Google Doc>"; rồi "## Tóm tắt" (tháng, số video, ngày quay / cơ sở), bảng video (ID / tên · ngày quay · nhân vật · nguồn kịch bản: đã duyệt / mới viết), "## Cần Sếp chốt", "## Giả định".`,
+  },
   "lap-ke-hoach": {
     timeoutMin: 60,
     chrome: true,
@@ -344,7 +361,7 @@ Sổ tay viết cho agent chạy riêng; trong văn phòng, đọc các mục li
 function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, library, meta = {}, agentDocs = [] }) {
   const def = ROOM_TASK[room];
   const flows = (meta.pipelines || []).filter((p) => p.ke_hoach !== false && p.buoc.every((r) => rooms[r] && rooms[r].enabled));
-  const taskText = typeof def.task === "function" ? def.task({ brands, rooms, flows, pages: meta.pages || [], planFolder: meta.planFolder || "" }) : def.task;
+  const taskText = typeof def.task === "function" ? def.task({ brands, rooms, flows, pages: meta.pages || [], planFolder: meta.planFolder || "", briefFolders: meta.briefFolders || {} }) : def.task;
   const prev = Object.entries(task.outputs || {})
     .filter(([r, o]) => r !== room && o && o.text)
     .map(([r, o]) => {
@@ -382,6 +399,7 @@ ${taskText}
 ${def.rule4 || "4. Không đăng bài, không gửi tin nhắn hay email, không xóa hoặc sửa file ngoài thư mục làm việc, không cài phần mềm."}
 5. Nếu thư mục làm việc có tien-do.md (lần chạy trước để lại), đọc trước và làm tiếp từ đó, không làm lại từ đầu. Phải dừng giữa chừng để hỏi Sếp thì ghi đã làm tới đâu vào tien-do.md.
 6. Câu trả lời cuối cùng của bạn: 1–2 câu tóm tắt đã làm gì.
+7. Tiết kiệm hạn mức (Sếp chốt 04/12/2026): việc phụ đơn giản — liệt kê / tìm file, đọc và tóm tắt tài liệu dài, chép lời, kiểm tra định dạng, đối chiếu danh sách — giao sub-agent (công cụ Task / Agent) với model "haiku"; việc vừa (soạn bảng, rà lỗi) dùng "sonnet"; tự làm phần cần sáng tạo, quyết định, viết chính. Việc làm được bằng connector claude.ai (Google Drive / Sheets / Docs, Chrome) thì dùng connector, không tự viết script thay thế.
 `;
 }
 

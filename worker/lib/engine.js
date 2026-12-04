@@ -56,7 +56,7 @@ function exportOutput(room, root, t, dir, prev) {
 const exportVideo = (root, t, dir, prev) => exportOutput("edit-video", root, t, dir, prev);
 
 // Phòng nhận dữ liệu văn phòng (du-lieu-van-phong.json) trước khi làm.
-const DATA_ROOMS = new Set(["bao-cao", "lap-ke-hoach", "ke-hoach-thang", "xu-huong", "nghien-cuu-thang", "hoc-kien-thuc", "danh-gia"]);
+const DATA_ROOMS = new Set(["brief-thang", "bao-cao", "lap-ke-hoach", "ke-hoach-thang", "xu-huong", "nghien-cuu-thang", "hoc-kien-thuc", "danh-gia"]);
 // Phòng nhận thêm sổ tay SEO website (ngoài sổ tay của brand). Phòng Săn xu hướng nhận sổ tay mọi brand.
 const WEB_DOC_ROOMS = new Set(["viet-web", "lap-ke-hoach", "ke-hoach-thang", "nghien-cuu-thang", "bao-cao"]);
 // Kết quả được lưu vào Thư viện sau khi Sếp duyệt: phòng nguồn → loại tư liệu + tiền tố tên.
@@ -227,7 +227,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       catch (e) { log(`  [thư viện] lỗi đồng bộ: ${e.message}`); }
     }
     const agentDocs = soTayFor(t, room);
-    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "" }, agentDocs });
+    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "", briefFolders: cfg.briefFolders || {} }, agentDocs });
     const def = ROOM_TASK[room];
     // Phòng đọc được: thư mục cả việc (kết quả các phòng trước), Thư viện, sổ tay agent, và thư mục riêng của phòng (vd. kho kết quả, ổ Drive).
     const extraDirs = [path.dirname(dir), ...library.map((l) => l.dir), ...(agentDocs.length ? [cfg.agentDocsRoot] : []), ...(def.dirs || []).filter((d) => fs.existsSync(d))];

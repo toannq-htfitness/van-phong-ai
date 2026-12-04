@@ -52,7 +52,7 @@ function parseLimit(text, now = Date.now()) {
   return { resetAt: at + 60000 }; // thêm 1 phút cho chắc
 }
 
-const ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "WebSearch", "WebFetch", "TodoWrite"];
+const ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "WebSearch", "WebFetch", "TodoWrite", "Task", "Agent", "ToolSearch"];
 
 function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], chrome = false, tools = [], signal }) {
   return new Promise((resolve) => {

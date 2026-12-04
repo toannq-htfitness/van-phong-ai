@@ -87,6 +87,12 @@
       "nha": "Video"
     },
     {
+      "ma": "brief-thang",
+      "ten": "Brief quay tháng",
+      "bat": true,
+      "nha": "Video"
+    },
+    {
       "ma": "phieu-base",
       "ten": "Phiếu base · đọc order",
       "bat": true,
@@ -347,14 +353,25 @@
     },
     {
       "ma": "ke-hoach-thang",
-      "ten": "Nghiên cứu + kế hoạch tháng (ngày 25)",
+      "ten": "Nghiên cứu + kế hoạch tháng + brief quay (ngày 25)",
       "buoc": [
         "nghien-cuu-thang",
         "nha-sep",
         "luu-thu-vien",
         "ke-hoach-thang",
         "nha-sep",
-        "luu-thu-vien"
+        "luu-thu-vien",
+        "brief-thang",
+        "nha-sep"
+      ],
+      "ke_hoach": false
+    },
+    {
+      "ma": "brief-thang",
+      "ten": "Brief quay tháng (Google Docs theo brand)",
+      "buoc": [
+        "brief-thang",
+        "nha-sep"
       ],
       "ke_hoach": false
     }

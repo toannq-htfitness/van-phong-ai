@@ -18,9 +18,16 @@ const DEFAULTS = {
   agentDocsRoot: path.join(require("os").homedir(), "Documents", "AI Agent"), // sổ tay agent từng brand (rooms.json → so_tay)
   driveRoot: "G:/Drive của tôi", // ổ Google Drive for desktop: phòng video / đăng bài chỉ nhận việc khi ổ này có
   driveLauncher: "C:/Program Files/Google/Drive File Stream/launch.bat", // tự mở Google Drive khi ổ chưa có
+  // Thư mục Drive chứa brief quay tháng: HT (HFP / HFA / TLG / HFI) và Step Up (tài khoản riêng).
+  briefFolders: { HT: "18uvVXW1XJFO-yXIdNHVXopXw8OZwyRKH", STEPUP: "12ItmHQ4tO8YMRWrCAK2OGdqSyqDVeM-3" },
   planDriveFolderId: "",      // ID thư mục PLAN trên Google Drive (PLAN/<năm>/T<tháng>/PLAN <BRAND> MM.YY)
   thuKy: { gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", danhGia: "10:00", danhGiaTuDong: true, model: "sonnet" }, // Tony: giờ bản tin, brand nhắc nhịp, giờ đánh giá nội dung, model khi đọc tin Sếp
-  roomModels: {},             // model riêng từng phòng để tiết kiệm hạn mức, vd. { "viet-content": "sonnet" }
+  // Model theo độ khó (Sếp chốt 04/12/2026): phòng thao tác trình duyệt theo phiếu đã duyệt, đọc số liệu, tổng hợp → sonnet;
+  // phòng viết / sáng tạo / lập kế hoạch / dựng → model mặc định (mạnh nhất). Ghi đè trong config.json bằng "roomModels".
+  roomModels: {
+    "dang-bai-lich": "sonnet", "phieu-base": "sonnet", "phieu-base-xong": "sonnet", "bao-cao": "sonnet", "danh-gia": "sonnet",
+    "quet-doi-thu": "sonnet", "xu-huong": "sonnet", "cap-nhat-skill": "sonnet", "brief-thang": "sonnet",
+  },
   pollSeconds: 20,
   watchSeconds: 30,           // việc đang làm: bao lâu kiểm tra Sếp có hủy / sửa yêu cầu
   maxParallel: 1,             // số việc chạy cùng lúc (giữ 1–2 để không chạm giới hạn gói Claude)
@@ -35,7 +42,7 @@ const DEFAULTS = {
 function loadConfig(file = path.join(ROOT, "config.json")) {
   if (!fs.existsSync(file)) return null;
   const user = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
-  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) }, thuKy: { ...DEFAULTS.thuKy, ...(user.thuKy || {}) } };
+  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) }, thuKy: { ...DEFAULTS.thuKy, ...(user.thuKy || {}) }, roomModels: { ...DEFAULTS.roomModels, ...(user.roomModels || {}) }, briefFolders: { ...DEFAULTS.briefFolders, ...(user.briefFolders || {}) } };
   cfg.outputRoot = path.resolve(ROOT, cfg.outputRoot);
   cfg.libraryRoot = path.resolve(ROOT, cfg.libraryRoot);
   if (cfg.videoExportRoot) cfg.videoExportRoot = path.resolve(ROOT, cfg.videoExportRoot);

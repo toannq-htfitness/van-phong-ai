@@ -370,7 +370,13 @@ async function run() {
   const pkm = fs.readFileSync(path.join(kmDir, "ke-hoach-thang", "_prompt.txt"), "utf8");
   assert.ok(pkm.includes("Nội dung nghien-cuu-thang") && pkm.includes("Thứ 3") && pkm.includes("RẢI ĐỀU"), "kế hoạch tháng có nghiên cứu, buổi quay, bài web rải");
   assert.ok(fs.existsSync(path.join(kmDir, "ke-hoach-thang", "du-lieu-van-phong.json")));
-  await engM.boss.approve(km.id); await engM.tick(); await engM.idle();
+  await engM.boss.approve(km.id); await engM.tick(); await engM.idle(); // lưu kế hoạch
+  assert.equal(store.rows.get(km.id).room, "brief-thang", "sau kế hoạch tháng là brief quay tháng");
+  await engM.tick(); await engM.idle();
+  const pbr = fs.readFileSync(path.join(kmDir, "brief-thang", "_prompt.txt"), "utf8");
+  assert.ok(pbr.includes("18uvVXW1XJFO-yXIdNHVXopXw8OZwyRKH") && pbr.includes("BRIEF <BRAND> MM.YY") && pbr.includes("text/html"), "brief tháng: thư mục Drive, tên file, tạo Google Doc qua connector");
+  assert.ok(pbr.includes("sub-agent") && pbr.includes("haiku"), "lời dặn chung: việc phụ giao model nhỏ");
+  await engM.boss.approve(km.id);
   assert.equal(store.rows.get(km.id).status, "xong");
   assert.deepEqual(store.docs.slice(d0).map((d) => d.loai), ["nghien-cuu", "ke-hoach"]);
   assert.match(store.docs[d0 + 1].content, /ke-hoach-thang/);
