@@ -125,7 +125,8 @@ async function run() {
   assert.equal(ta.room, "nha-sep"); assert.equal(ta.outputs["design-anh"].files[0].name, "anh-1.png");
   assert.equal(ta.outputs["design-anh"].files[0].storage, `${a.id}/design-anh/anh-1.png`);
   const designPrompt = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${a.id}`)), "design-anh", "_prompt.txt"), "utf8");
-  assert.match(designPrompt, /Kết quả các phòng trước[\s\S]*Nội dung viet-content/, "design nhận bài viết đã duyệt");
+  assert.match(designPrompt, /Kết quả các phòng trước[\s\S]*_dau-vao\/viet-content\.md/, "design nhận bài viết đã duyệt (không có mục chữ lên ảnh → tóm tắt + đường dẫn toàn văn)");
+  assert.ok(fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${a.id}`)), "design-anh", "_dau-vao", "viet-content.md"), "utf8").includes("Nội dung viet-content"), "toàn văn nằm sẵn trong _dau-vao");
   await eng.remind();
   assert.ok(tg.sent.some((m) => m.photos && m.photos[0].endsWith("anh-1.png")), "gửi ảnh lên Telegram để duyệt");
   await eng.boss.approve(a.id);
@@ -724,7 +725,59 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   const tx0 = Tony.usageText(Tony.usageReport([{ at: clockX, task: 9, room: "x", result: "loi", tokens: null }], clockX, (k) => k, cfgX));
   assert.ok(tx0.includes("token: không đo được") && !tx0.includes("0 token"), "không đo được thì không hiện 0");
 
-  console.log("✓ Tất cả 33 kịch bản chạy đúng");
+  // 34. Đọc ít dữ liệu hơn: báo cáo tuần chỉ đúng brand + kỳ; đa brand vẫn đủ; Săn xu hướng không bắt đọc mọi sổ tay;
+  //     tư liệu ghim lọc theo phòng; sổ tay trích đúng mục và tự làm mới khi file gốc đổi
+  const st34 = path.join(cfgX.outputRoot, "so-tay-34"); fs.mkdirSync(st34, { recursive: true });
+  const hb = (b) => [`# ${b} agent`, "## 1. Nhiệm vụ và phạm vi", "phạm vi", "## 3. Thứ tự ưu tiên và cách đọc nguồn", "nguồn", "## 6. Báo cáo thứ Hai", `báo cáo ${b}`, "## 7. Sự thật thương mại", "giá, claim", "## 7b. Skill tích hợp", "### Chọn skill viết", "skill viết", "### Thiết kế ảnh", "thiết kế", "### Đăng và hẹn giờ", "đăng", "## 9. Lịch sử nội bộ dài", "x ".repeat(4000)].join("\n");
+  for (const b of ["HFA", "HFP", "TLG"]) fs.writeFileSync(path.join(st34, `${b}_AGENT.md`), hb(b));
+  const cfg34 = { ...cfgX, agentDocsRoot: st34, outputRoot: fs.mkdtempSync(path.join(os.tmpdir(), "vp-34-")) };
+  const meta34 = { ...meta, soTay: { HFA: "HFA_AGENT.md", HFP: "HFP_AGENT.md", TLG: "TLG_AGENT.md" } };
+  const s34 = fakeStore(); const seen34 = [];
+  const e34 = createEngine({ store: s34, tg: fakeTg(), runner: async (o) => { seen34.push({ prompt: o.prompt, cwd: o.cwd }); return fakeRunner([])(o); }, cfg: cfg34, meta: meta34, log: () => {}, now: () => clockX, driveExists: () => true });
+  const dayAgo = (n) => new Date(clockX - n * 864e5).toISOString();
+  const posted = (brand, n) => s34.insert({ title: `Bài ${brand} ${n} ngày trước`, brand, pipeline: ["dang-bai-lich"], step: 1, created_at: dayAgo(n + 1), updated_at: dayAgo(0),
+    lich_dang: { trang: ["FB"], gio: dayAgo(n) }, outputs: { "dang-bai-lich": { text: "x".repeat(3000), summary: "đã hẹn", at: dayAgo(n + 1), posts: [{ trang: "FB", link: `https://fb.com/${brand}${n}`, gio_dang: dayAgo(n), trang_thai: "da-dang" }] } } });
+  posted("HFA", 2); posted("HFA", 10); posted("HFA", 40); posted("HFP", 2); posted("TLG", 3);
+  s34.insert({ title: "Báo cáo tuần HFA", brand: "HFA", pipeline: ["bao-cao"] });
+  await e34.tick(); await e34.idle();
+  const data34 = JSON.parse(fs.readFileSync(path.join(seen34[0].cwd, "du-lieu-van-phong.json"), "utf8"));
+  const links = data34.viec.flatMap((v) => (v.bai_dang || []).map((p) => p.link));
+  assert.ok(data34.viec.every((v) => v.brand === "HFA"), "báo cáo HFA không lấy brand khác");
+  assert.deepEqual(links.sort(), ["https://fb.com/HFA10", "https://fb.com/HFA2"], "kỳ báo cáo 7 ngày + kỳ đối chiếu 7 ngày trước, theo giờ đăng; bỏ bài 40 ngày");
+  assert.ok(data34.ky.tu && data34.ky.doi_chieu && data34.pham_vi.brand[0] === "HFA" && /mặc định/.test(data34.ky.nguon), "ghi rõ kỳ + phạm vi được chọn");
+  assert.ok(!JSON.stringify(data34).includes("x".repeat(500)), "không xuất toàn văn kết quả phòng vào JSON");
+  assert.ok(data34.viec.every((v) => v.thu_muc), "có đường dẫn để mở toàn văn khi cần");
+  const pBc = seen34[0].prompt;
+  assert.ok(/HFA_AGENT/.test(pBc) && !/HFP_AGENT|TLG_AGENT/.test(pBc), "báo cáo HFA chỉ nhận sổ tay HFA");
+  const ex34 = /- HFA: (\S+--bao-cao\.md)/.exec(pBc);
+  assert.ok(ex34 && fs.readFileSync(ex34[1], "utf8").includes("báo cáo HFA") && !fs.readFileSync(ex34[1], "utf8").includes("x x x x x"), "sổ tay trích đúng mục báo cáo, bỏ phần không liên quan");
+  // file gốc đổi → bản trích tự làm mới
+  fs.writeFileSync(path.join(st34, "HFA_AGENT.md"), hb("HFA").replace("báo cáo HFA", "báo cáo HFA bản mới"));
+  const later = new Date(Date.now() + 5000); fs.utimesSync(path.join(st34, "HFA_AGENT.md"), later, later);
+  s34.insert({ title: "Báo cáo tuần HFA lần 2", brand: "HFA", pipeline: ["bao-cao"] });
+  await e34.tick(); await e34.idle();
+  assert.ok(fs.readFileSync(ex34[1], "utf8").includes("bản mới"), "bản trích tự làm mới khi sổ tay gốc đổi");
+  // Đa brand khi yêu cầu ghi "tất cả"
+  s34.insert({ title: "Báo cáo tuần chung", brand: "HFA", pipeline: ["bao-cao"], brief: "tất cả brand" });
+  await e34.tick(); await e34.idle();
+  const data34b = JSON.parse(fs.readFileSync(path.join(seen34[2].cwd, "du-lieu-van-phong.json"), "utf8"));
+  assert.deepEqual([...new Set(data34b.viec.map((v) => v.brand))].sort(), ["HFA", "HFP", "TLG"], "việc đa brand vẫn đủ dữ liệu");
+  // Săn xu hướng: không bắt đọc sổ tay từ đầu
+  s34.insert({ title: "Săn xu hướng", brand: "HFP", pipeline: ["xu-huong", "nha-sep", "tach-viec"] });
+  await e34.tick(); await e34.idle();
+  const pXh = seen34[3].prompt;
+  assert.ok(/KHÔNG đọc từ đầu/.test(pXh) && !/Sổ tay vận hành Sếp viết — đọc trước khi làm/.test(pXh), "Săn xu hướng không bắt đọc tất cả sổ tay");
+  // Ghim lọc theo phòng
+  const { pinnedFor } = require("../lib/prompts");
+  const lib34 = [{ count: 4, pinned: ["C:/tv/HFA/logo__logo_1.md", "C:/tv/HFA/ke-hoach__kh-t12_2.md", "C:/tv/HFA/usp__usp_3.md", "C:/tv/HFA/nguon__nguon_4.md"] }];
+  assert.deepEqual(pinnedFor(lib34, "design-anh").map((p) => path.basename(p)), ["logo__logo_1.md", "usp__usp_3.md"]);
+  assert.deepEqual(pinnedFor(lib34, "bao-cao").map((p) => path.basename(p)), ["ke-hoach__kh-t12_2.md"]);
+  assert.deepEqual(pinnedFor(lib34, "xu-huong").map((p) => path.basename(p)), ["nguon__nguon_4.md"]);
+  // Sổ đo: ghi độ dài lời dặn, kỳ + số bản ghi, sổ tay gợi ý
+  const row34 = e34.ledger.read(0).filter((r) => r.room === "bao-cao").pop();
+  assert.ok(row34.prompt_ky_tu > 0 && row34.du_lieu && row34.du_lieu.ban_ghi >= 1 && Array.isArray(row34.so_tay_goi_y), "sổ ghi số đo đầu vào");
+
+  console.log("✓ Tất cả 34 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

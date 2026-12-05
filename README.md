@@ -140,6 +140,16 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 - **Sổ token /token**: mỗi lượt ghi phòng, việc, quy trình, lần thử, kết quả (xong / lỗi / hủy / quá giờ / chạm hạn mức / không gọi Claude), thời gian, token đo được; CLI không trả số thì ghi "không đo được" (không thành 0). Báo cáo có token / việc hoàn thành theo phòng và quy trình; số $ chỉ là ước tính theo giá API. Sổ cũ vẫn đọc được.
 - **Tùy chọn — chặn trùng tuyệt đối**: chạy `supabase/chong-trung.sql` trong Supabase (SQL Editor → Run). Chưa chạy thì worker vẫn kiểm tra trước khi tạo; chạy rồi thì chặn được cả hai lượt tạo cùng lúc.
 
+## Đọc ít dữ liệu hơn mỗi việc (06/12/2026)
+
+- **Dữ liệu văn phòng theo brand + kỳ** (`du-lieu-van-phong.json` của các phòng Báo cáo, Kế hoạch, Nghiên cứu, Xu hướng, Đánh giá, Brief tháng, Học kiến thức): chỉ brand của việc (nhiều brand khi quy trình cần — Xu hướng, Học kiến thức — hoặc yêu cầu ghi "tất cả" / nêu nhiều brand), chỉ kỳ phòng dùng (Báo cáo: 7 ngày + 7 ngày đối chiếu; Kế hoạch tuần: 14 ngày + lịch 15 ngày tới; Kế hoạch / Nghiên cứu tháng: 35 ngày; Brief tháng: 45 ngày…), giờ Việt Nam, bài đăng tính theo giờ đăng. Yêu cầu ghi "dd/mm–dd/mm" thì theo Sếp. File ghi rõ `ky` + `pham_vi` đã chọn; mỗi việc chỉ còn trạng thái, bài đăng (link, giờ), tóm tắt và `thu_muc` để mở toàn văn khi cần; kết quả phòng khác chỉ kèm đúng loại phòng đó cần (`ket_qua_phong`).
+- **Sổ tay AI Agent theo phòng**: phòng đọc bản trích đúng các mục cần (vd. Design: thứ tự nguồn, sự thật thương mại, visual, mục Thiết kế ảnh; Lên lịch: mục Đăng và hẹn giờ), có mục lục + đường dẫn file gốc để mở thêm khi thiếu. Bản trích tự sinh trong `ket-qua/.so-tay/` và tự làm mới khi file gốc đổi — không sửa tay. Kế hoạch / Nghiên cứu tháng vẫn đọc cả sổ tay. Sổ tay SEO chỉ ở Viết bài web, Kế hoạch tháng và Đăng bài của việc có bài web. Săn xu hướng không bắt đọc sổ tay từ đầu: chọn topic xong mới mở sổ tay của brand liên quan.
+- **Tư liệu ghim theo phòng** cho cả Báo cáo, Kế hoạch, Nghiên cứu, Xu hướng, Quét đối thủ, Học kiến thức, Cập nhật skill, Đánh giá; INDEX.md vẫn để tra thêm.
+- **Design**: bài nguồn không có mục "Tiêu đề / hook", "Gợi ý hình ảnh", "Chữ trên ảnh" → tóm tắt + đường dẫn toàn văn `_dau-vao/viet-content.md` (có mục thì lấy nguyên văn).
+- **Sổ đo đầu vào** (`ket-qua/.tony/su-dung.jsonl`, không ghi nội dung tài liệu): mỗi lượt thêm brand, `prompt_ky_tu`, `du_lieu` (kỳ, brand, số bản ghi, byte), `so_tay_goi_y` (brand:trich/full:byte), `ghim_goi_y`, và `da_mo` = file Claude THẬT SỰ mở (runner dùng `--output-format stream-json` để thấy thao tác Read). `/token` giữ nguyên.
+- **Đo trên dữ liệu mẫu**: `node test/do-dau-vao.js [thư mục worker/lib khác]` in số lượt Claude, độ dài lời dặn, byte sổ tay bắt buộc, byte + số bản ghi dữ liệu cho 3 luồng (sửa caption HFA, bài Design + Lên lịch, báo cáo tuần HFA). Không gọi Claude thật.
+- Tony không chạy hai lượt kiểm tra chồng nhau trong cùng worker.
+
 ## Nhà Thư viện
 
 Tab **Thư viện** giữ tư liệu cho các phòng: hồ sơ thương hiệu, USP & dịch vụ, quy chuẩn (màu, font, văn phong), logo, tư liệu (ảnh, PDF…), ghi chú.

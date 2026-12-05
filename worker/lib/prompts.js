@@ -375,12 +375,20 @@ const PIN_TYPES = {
   "kich-ban": ["ho-so", "usp", "quy-chuan", "ke-hoach"], "brief-thang": ["ho-so", "usp", "quy-chuan", "ke-hoach"],
   "dang-bai": ["quy-chuan", "ghi-chu", "usp", "ho-so"], "dang-bai-lich": ["quy-chuan", "ghi-chu"],
   "phieu-base": ["quy-chuan", "ghi-chu"], "phieu-base-xong": ["quy-chuan", "ghi-chu"],
+  "bao-cao": ["quy-chuan", "ghi-chu", "ke-hoach"], "danh-gia": ["quy-chuan", "ghi-chu"],
+  "lap-ke-hoach": ["ke-hoach", "usp", "quy-chuan", "ghi-chu"], "ke-hoach-thang": ["ke-hoach", "nghien-cuu", "usp", "ho-so", "quy-chuan"],
+  "nghien-cuu-thang": ["nguon", "doi-thu", "nghien-cuu", "ho-so"], "xu-huong": ["nguon", "ho-so"], "quet-doi-thu": ["doi-thu", "nguon"],
+  "hoc-kien-thuc": ["nguon", "kien-thuc"], "cap-nhat-skill": ["kien-thuc"],
 };
+// Tư liệu ghim gợi ý cho phòng (dùng cả để ghi sổ đo đầu vào).
+function pinnedFor(library, room) {
+  const types = PIN_TYPES[room];
+  return (library || []).filter((l) => l.count).flatMap((l) => l.pinned || []).filter((p) => !types || types.some((x) => path.basename(String(p)).startsWith(`${x}__`)));
+}
 function libraryBlock(library, room) {
   const has = (library || []).filter((l) => l.count);
   if (!has.length) return "";
-  const types = PIN_TYPES[room];
-  const pinned = has.flatMap((l) => l.pinned).filter((p) => !types || types.some((x) => path.basename(String(p)).startsWith(`${x}__`)));
+  const pinned = pinnedFor(library, room);
   return `
 ## Thư viện — đọc trước khi làm
 Tư liệu Sếp lưu cho thương hiệu này, nhóm thương hiệu của nó và mục Chung (hồ sơ, USP, quy chuẩn, logo, tư liệu). Mở INDEX.md để xem có gì, đọc những mục liên quan tới việc này:
@@ -392,9 +400,11 @@ ${pinned.length ? `Bắt buộc đọc (Ghim):\n${pinned.map((p) => `- ${slash(p
 
 function soTayBlock(agentDocs) {
   if (!agentDocs || !agentDocs.length) return "";
+  const must = agentDocs.filter((d) => !d.optional), later = agentDocs.filter((d) => d.optional);
+  const name = (d) => (d.key === "WEB" ? "Website SEO" : d.key);
   return `
-## Sổ tay vận hành Sếp viết — đọc trước khi làm
-${agentDocs.map((d) => `- ${d.key === "WEB" ? "Website SEO" : d.key}: ${slash(d.file)}`).join("\n")}
+## Sổ tay vận hành Sếp viết${must.length ? " — đọc trước khi làm" : ""}
+${must.map((d) => `- ${name(d)}: ${slash(d.file)}${d.mode === "trich" ? ` (bản trích đúng các mục cho phòng này; file gốc: ${slash(d.source)} — chỉ mở mục cần khi thiếu dữ kiện)` : ""}`).join("\n")}${later.length ? `${must.length ? "\n" : ""}- KHÔNG đọc từ đầu. Sau khi đã chọn được chủ đề / thương hiệu phù hợp, chỉ mở sổ tay của đúng brand đó (mục liên quan): ${later.map((d) => `${name(d)}: ${slash(d.file)}`).join("; ")}` : ""}
 Sổ tay viết cho agent chạy riêng; trong văn phòng, đọc các mục liên quan tới phòng bạn và:
 - ÁP DỤNG ĐẦY ĐỦ: thứ tự nguồn sự thật, chọn skill, quy tắc claim / giá / ưu đãi / đúng cơ sở, nhận diện & logo, ảnh người thật, quy ước chỉ số, nguồn lực sản xuất, quy tắc đánh giá nội dung cũ trước khi đề xuất mới. "Toàn" trong sổ tay chính là Sếp.
 - THAY BẰNG quy định văn phòng: lịch chạy (09:30, thứ Hai, ngày 25…) — văn phòng tự giao việc theo nhịp riêng; đầu ra theo mục "Nhiệm vụ của phòng" (ket-qua.md, ke-hoach.json…); không tạo / sửa Google Sheet, ticket Base hay bài đăng ngoài đúng phạm vi phòng bạn.
@@ -421,7 +431,7 @@ function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, librar
       const mode = want[r] || (!HANDOFF[room] && r === nearest ? "full" : null);
       let body;
       if (mode === "full") body = o.text;
-      else if (Array.isArray(mode)) body = pickSections(o.text, mode) || o.text;
+      else if (Array.isArray(mode)) body = pickSections(o.text, mode) || `(tóm tắt — không thấy mục ${mode.join(" / ")}) ${String(o.summary || o.text).replace(/\s+/g, " ").slice(0, 400)}\n- Toàn văn: ${full}`;
       else body = `(tóm tắt) ${String(o.summary || o.text).replace(/\s+/g, " ").slice(0, 400)}\n- Toàn văn: ${full}`;
       return `### ${name}\n${body}${files ? `\n- File: ${files}` : ""}`;
     }).join("\n\n");
@@ -460,4 +470,4 @@ ${def.rule4 || "4. Không đăng bài, không gửi tin nhắn hay email, không
 `;
 }
 
-module.exports = { buildPrompt, ROOM_TASK, NHIP, phieuVersion, pickSections, HANDOFF };
+module.exports = { buildPrompt, ROOM_TASK, NHIP, phieuVersion, pickSections, HANDOFF, pinnedFor, PIN_TYPES };

@@ -56,7 +56,8 @@ const ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "WebS
 
 function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], chrome = false, tools = [], signal }) {
   return new Promise((resolve) => {
-    const args = ["-p", "--output-format", "json", "--no-session-persistence",
+    // stream-json: mỗi bước một dòng JSON → biết Claude thật sự mở file nào (chỉ ghi tên file, không ghi nội dung); dòng cuối là kết quả như json.
+    const args = ["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
       "--permission-mode", "acceptEdits", "--allowedTools", [...ALLOWED, ...(chrome ? ["mcp__claude-in-chrome"] : []), ...tools].join(","), "--add-dir", cwd];
     if (chrome) args.push("--chrome");
     for (const d of extraDirs) args.push("--add-dir", d);
@@ -76,7 +77,18 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
       else child.kill("SIGKILL");
     };
     if (signal) signal.addEventListener("abort", () => { cancelled = true; killTree(); }, { once: true });
-    child.stdout.on("data", (d) => { out += d; });
+    // Đọc từng dòng, chỉ giữ dòng kết quả + tên file đã mở (không giữ cả luồng để đỡ tốn bộ nhớ).
+    let buf = "", lastJson = null, resultJson = null; const opened = new Set();
+    const onLine = (line) => {
+      if (!line.trim()) return;
+      let j; try { j = JSON.parse(line); } catch { out = (out + line + "\n").slice(-4000); return; }
+      lastJson = j;
+      if (j.type === "result") resultJson = j;
+      if (j.type === "assistant" && j.message && Array.isArray(j.message.content)) for (const c of j.message.content) {
+        if (c.type === "tool_use" && /^(Read|NotebookRead)$/.test(c.name) && c.input && (c.input.file_path || c.input.path)) opened.add(String(c.input.file_path || c.input.path));
+      }
+    };
+    child.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); } });
     child.stderr.on("data", (d) => { err += d; if (err.length > 20000) err = err.slice(-20000); });
     const timer = setTimeout(() => {
       timedOut = true;
@@ -89,13 +101,14 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
       if (cancelled) return resolve({ ok: false, cancelled: true, error: "Dừng vì Sếp hủy hoặc sửa yêu cầu", secs });
       if (timedOut) return resolve({ ok: false, error: `Quá thời gian ${timeoutMin} phút`, secs });
       let j = null;
-      try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch { /* không phải JSON */ }
+      if (buf.trim()) onLine(buf);
+      j = resultJson || lastJson;
       if (!j) return resolve({ ok: false, error: `Claude thoát mã ${code}: ${(err || out).trim().slice(-400)}`, secs });
       const text = String(j.result || "");
       // Số token: chỉ ghi khi CLI có trả usage (cả lượt lỗi / chạm hạn mức); không có thì null = "không đo được", không ghi thành 0.
       const u = j.usage;
       const tokens = u ? { in: u.input_tokens ?? null, out: u.output_tokens ?? null, cacheRead: u.cache_read_input_tokens ?? null, cacheWrite: u.cache_creation_input_tokens ?? null } : null;
-      const meter = { tokens, costUsd: j.total_cost_usd ?? null, model: Object.keys(j.modelUsage || {})[0] || model || "" };
+      const meter = { tokens, costUsd: j.total_cost_usd ?? null, model: Object.keys(j.modelUsage || {})[0] || model || "", opened: [...opened] };
       if (j.is_error || /hit your .*limit/i.test(text)) {
         const lim = parseLimit(text);
         if (lim) return resolve({ ok: false, limited: true, resetAt: lim.resetAt, error: `Hết hạn mức Claude: ${text.slice(0, 200)}`, secs, ...meter });

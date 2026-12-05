@@ -4,7 +4,7 @@
 const fs = require("fs");
 const { AsyncLocalStorage } = require("async_hooks");
 const path = require("path");
-const { buildPrompt, ROOM_TASK, phieuVersion } = require("./prompts");
+const { buildPrompt, ROOM_TASK, phieuVersion, pinnedFor } = require("./prompts");
 const { esc } = require("./telegram");
 const { syncLibrary } = require("./library");
 const { parsePlan } = require("./plan");
@@ -12,6 +12,7 @@ const LapLich = require("../../app/lap-lich.js");
 const ThuKy = require("../../app/thu-ky.js");
 const Tony = require("./tony");
 const { buildTicket } = require("./phieu");
+const { excerpt } = require("./sotay");
 const { planFlows } = require("./plan");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
@@ -59,7 +60,7 @@ const exportVideo = (root, t, dir, prev) => exportOutput("edit-video", root, t, 
 // Phòng nhận dữ liệu văn phòng (du-lieu-van-phong.json) trước khi làm.
 const DATA_ROOMS = new Set(["brief-thang", "bao-cao", "lap-ke-hoach", "ke-hoach-thang", "xu-huong", "nghien-cuu-thang", "hoc-kien-thuc", "danh-gia"]);
 // Phòng nhận thêm sổ tay SEO website (ngoài sổ tay của brand). Phòng Săn xu hướng nhận sổ tay mọi brand.
-const WEB_DOC_ROOMS = new Set(["viet-web", "lap-ke-hoach", "ke-hoach-thang", "nghien-cuu-thang", "bao-cao"]);
+const WEB_DOC_ROOMS = new Set(["viet-web", "ke-hoach-thang"]); // + Đăng bài khi việc có bài web
 // Kết quả được lưu vào Thư viện sau khi Sếp duyệt: phòng nguồn → loại tư liệu + tiền tố tên.
 const SAVE_DOC = {
   "quet-doi-thu": { loai: "doi-thu", ten: "Quét đối thủ" },
@@ -137,10 +138,13 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   const bg = (p) => { const j = p.catch((e) => log(`[tony] ${e.message}`)).finally(() => jobs.delete(j)); jobs.add(j); return j; };
   // Sổ hạn mức: mỗi lượt một dòng — phòng, việc, quy trình, lần thử, kết quả, thời gian, token đo được (null = không đo được), ước tính $.
   const flowCode = (buoc) => { const f = (meta.pipelines || []).find((x) => JSON.stringify(x.buoc) === JSON.stringify(buoc || [])); return f ? f.ma : null; };
-  const record = (r, task, room, t) => {
+  const record = (r, task, room, t, extra = {}) => {
     const result = r.code ? "code" : r.ok ? "ok" : r.limited ? "het-han-muc" : r.cancelled ? "huy" : /Quá thời gian/.test(r.error || "") ? "timeout" : "loi";
     const tokens = r.tokens && typeof r.tokens === "object" ? r.tokens : null;
-    try { ledger.add({ at: now(), task, room, flow: t ? flowCode(t.pipeline) : null, attempt: t ? (t.attempts || 0) + 1 : null, result, ok: !!r.ok, limited: !!r.limited, cancelled: !!r.cancelled, secs: r.secs || 0, costUsd: r.costUsd ?? null, tokens, model: r.model || "" }); }
+    // Đo đầu vào (không ghi nội dung tài liệu): brand, kỳ dữ liệu, số bản ghi, độ dài lời dặn, nhóm tài liệu GỢI Ý và tài liệu Claude THẬT SỰ mở (nếu runner thấy).
+    const opened = Array.isArray(r.opened) ? [...new Set(r.opened.map((p) => String(p).split(/[\\/]/).slice(-2).join("/")))].slice(0, 40) : null;
+    try { ledger.add({ at: now(), task, room, flow: t ? flowCode(t.pipeline) : null, attempt: t ? (t.attempts || 0) + 1 : null, result, ok: !!r.ok, limited: !!r.limited, cancelled: !!r.cancelled, secs: r.secs || 0, costUsd: r.costUsd ?? null, tokens, model: r.model || "",
+      ...(t ? { brand: t.brand } : {}), ...extra, ...(opened ? { da_mo: opened } : {}) }); }
     catch (e) { log(`[tony] không ghi được sổ hạn mức: ${e.message}`); }
   };
 
@@ -254,8 +258,9 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
           stale.length ? `- Đã làm theo PHIẾU CŨ (phiên bản khác): ${stale.map((m) => m.muc).join("; ")} — không tự làm lại, hỏi Sếp.` : ""].filter(Boolean).join("\n");
       }
     }
+    let dataStat = null;
     if (DATA_ROOMS.has(room)) {
-      try { await officeData(dir, t); } catch (e) { log(`  không lấy được dữ liệu văn phòng: ${e.message}`); }
+      try { dataStat = await officeData(dir, t, room); } catch (e) { log(`  không lấy được dữ liệu văn phòng: ${e.message}`); }
     }
 
     let library = [];
@@ -303,7 +308,12 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     }
     try { if (!r) r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: (cfg.roomModels || {})[room] || cfg.model, extraDirs, chrome: !!def.chrome, tools: def.tools || [], signal: ctl.signal }); }
     finally { clearInterval(watch); }
-    record(r, t.id, room, t);
+    record(r, t.id, room, t, {
+      prompt_ky_tu: prompt.length,
+      ...(dataStat ? { du_lieu: { ky: dataStat.ky, brand: dataStat.brands, ban_ghi: dataStat.records, byte: dataStat.bytes } } : {}),
+      so_tay_goi_y: agentDocs.map((d) => `${d.key}:${d.mode}${d.bytes ? `:${d.bytes}` : ""}`),
+      ghim_goi_y: pinnedFor(library, room).length,
+    });
     if (r.cancelled) {
       if (changed) {
         await store.patch(t.id, { status: "cho" }, { status: "dang-lam" });
@@ -384,13 +394,21 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   }
 
   // Sổ tay agent Sếp viết cho brand (và sổ tay SEO website) mà phòng cần đọc. Chỉ đưa file có thật trên máy.
+  // Sổ tay: đúng brand + đúng mục cho phòng (bản trích tự sinh từ file gốc); SEO chỉ ở bước cần SEO.
+  // Săn xu hướng: không bắt đọc sổ tay từ đầu — chỉ nêu đường dẫn để mở sổ tay của brand hợp với topic đã chọn.
   function soTayFor(t, room) {
     const st = meta.soTay || {}, root = cfg.agentDocsRoot;
     if (!root || !fs.existsSync(root)) return [];
-    const keys = room === "xu-huong" ? Object.keys(st)
-      : [t.brand, ...(WEB_DOC_ROOMS.has(room) || (t.pipeline || []).includes("viet-web") ? ["WEB"] : [])];
-    return [...new Set(keys)].filter((k) => st[k] && fs.existsSync(path.join(root, st[k])))
-      .map((k) => ({ key: k, file: path.join(root, st[k]) }));
+    const web = WEB_DOC_ROOMS.has(room) || ((room === "dang-bai" || room === "dang-bai-lich") && (t.pipeline || []).includes("viet-web"));
+    const optional = room === "xu-huong";
+    const keys = optional ? Object.keys(st).filter((k) => k !== "WEB") : [t.brand, ...(web ? ["WEB"] : [])];
+    const cacheDir = path.join(cfg.outputRoot, ".so-tay");
+    return [...new Set(keys)].filter((k) => st[k] && fs.existsSync(path.join(root, st[k]))).map((k) => {
+      const file = path.join(root, st[k]);
+      if (optional) return { key: k, file, source: file, mode: "goi-y", sections: [], bytes: 0, optional: true };
+      try { return excerpt({ key: k, file, room, cacheDir }); }
+      catch (e) { log(`  [sổ tay] không trích được ${k}: ${e.message}`); return { key: k, file, source: file, mode: "full", sections: [], bytes: 0 }; }
+    });
   }
 
   // ---- Phòng nội bộ: worker tự làm, không gọi Claude ----
@@ -415,26 +433,88 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   }
 
   // Dữ liệu văn phòng 35 ngày cho phòng Báo cáo / Lập kế hoạch (việc đã giao, kết quả, chi phí, bài đã đăng).
-  async function officeData(dir, t) {
-    const since = iso(now() - 35 * 864e5);
-    const list = (await store.list({ updated_at: `gt.${since}` }, "created_at.asc")).filter((x) => x.id !== t.id);
-    const clipT = (s, n) => (s && s.length > n ? s.slice(0, n) + "…" : s || "");
-    const viec = list.map((x) => ({
-      id: x.id, ten: x.title, brand: x.brand, muc_khan: urgency[x.urgency] || x.urgency, trang_thai: x.status, phong_hien_tai: roomName(x.room),
-      quy_trinh: (x.pipeline || []).map(roomName).join(" › "), giao_luc: x.created_at, cap_nhat: x.updated_at, han: x.due_at || null,
-      lich_dang: x.lich_dang || null, loi: x.last_error || null,
-      phong: Object.fromEntries(Object.entries(x.outputs || {}).filter(([k, o]) => k[0] !== "_" && o && typeof o === "object").map(([k, o]) => [roomName(k), {
-        xong_luc: o.at, phut: o.secs ? Math.round(o.secs / 60) : null, chi_phi_usd: o.costUsd ?? null, tom_tat: o.summary || null,
-        ...(["dang-bai", "dang-bai-lich", "phieu-base-xong", "lap-ke-hoach"].includes(k) ? { ket_qua: clipT(o.text, 2500) } : {}),
-        ...(["bao-cao", "xu-huong", "ke-hoach-thang", "nghien-cuu-thang", "hoc-kien-thuc", "cap-nhat-skill", "danh-gia", "kich-ban"].includes(k) ? { ket_qua: clipT(o.text, 6000) } : {}),
-      }])),
-    }));
-    const dinhKy = store.listRecurring ? await store.listRecurring().catch(() => []) : [];
+  // ---- Dữ liệu văn phòng cho phòng báo cáo / kế hoạch / nghiên cứu: ĐÚNG brand, ĐÚNG kỳ, chỉ trường cần ----
+  // Kỳ tính theo giờ Việt Nam. Số liệu bài đăng theo GIỜ ĐĂNG (bài đã lên lịch / đã đăng), việc theo giờ giao; kết quả phòng theo giờ xong.
+  // Toàn văn không xuất vào JSON: mỗi việc có "thu_muc" để mở khi cần. Nhiều brand chỉ khi quy trình cần hoặc yêu cầu ghi rõ.
+  const VN_MS = 7 * 3600e3, D = 864e5;
+  const vnDay0 = (ms) => { const d = new Date(ms + VN_MS); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - VN_MS; }; // 00:00 giờ VN
+  const MULTI_BRAND_ROOMS = new Set(["xu-huong", "hoc-kien-thuc"]);
+  // Kết quả phòng khác cần đưa kèm (mới nhất trước): phòng → [phòng nguồn, số bản, số ký tự tối đa mỗi bản].
+  const DATA_NEEDS = {
+    "bao-cao": [["bao-cao", 1, 3000], ["danh-gia", 1, 3000]],
+    "danh-gia": [],
+    "lap-ke-hoach": [["bao-cao", 1, 6000], ["xu-huong", 1, 6000], ["danh-gia", 1, 3000], ["ke-hoach-thang", 1, 6000]],
+    "ke-hoach-thang": [["bao-cao", 4, 3000], ["xu-huong", 4, 2500], ["danh-gia", 2, 3000], ["nghien-cuu-thang", 1, 6000]],
+    "nghien-cuu-thang": [["bao-cao", 4, 2500], ["xu-huong", 4, 2500], ["nghien-cuu-thang", 1, 4000]],
+    "xu-huong": [["xu-huong", 4, 2500]],
+    "brief-thang": [["kich-ban", 40, 0]], // kịch bản đã duyệt: nguyên văn (0 = không cắt)
+    "hoc-kien-thuc": [["hoc-kien-thuc", 4, 2000], ["cap-nhat-skill", 4, 1500]],
+  };
+  // Kỳ mặc định theo quy trình; "dd/mm–dd/mm" trong yêu cầu thì theo Sếp.
+  function dataPeriod(t, room) {
+    const today = vnDay0(now()), m = /(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?\s*[–\-—]\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/.exec(t.brief || "");
+    if (m && (room === "bao-cao" || room === "danh-gia")) {
+      const y = +(m[3] || m[6] || new Date(now() + VN_MS).getUTCFullYear());
+      const from = Date.UTC(y, +m[2] - 1, +m[1]) - VN_MS, to = Date.UTC(+(m[6] || y), +m[5] - 1, +m[4]) - VN_MS + D - 1;
+      if (to > from) return { from, to, compare: [from - (to - from + 1), from - 1], nguon: "yêu cầu của Sếp" };
+    }
+    const span = { "bao-cao": 7, "danh-gia": 14, "lap-ke-hoach": 14, "xu-huong": 28, "ke-hoach-thang": 35, "nghien-cuu-thang": 35, "brief-thang": 45, "hoc-kien-thuc": 60 }[room] || 35;
+    const to = now(), from = today - (span - 1) * D;
+    return { from, to, compare: room === "bao-cao" ? [from - span * D, from - 1] : null, ahead: room === "lap-ke-hoach" || room === "xu-huong" ? today + 15 * D : null, nguon: `mặc định ${span} ngày của phòng` };
+  }
+  function dataBrands(t, room) {
+    const named = Object.keys(brands).filter((b) => new RegExp(`(^|[^A-Za-z])${b}([^A-Za-z]|$)`).test(t.brief || ""));
+    if (MULTI_BRAND_ROOMS.has(room) || /(^|[\s,.;:—-])tất cả($|[\s,.;:—-])|mọi brand|quét toàn bộ/i.test(t.brief || "")) return { list: null, nguon: MULTI_BRAND_ROOMS.has(room) ? "quy trình cần nhiều brand" : "yêu cầu ghi tất cả" };
+    if (named.length > 1) return { list: [...new Set([t.brand, ...named])], nguon: "yêu cầu nêu nhiều brand" };
+    return { list: [t.brand], nguon: "brand của việc" };
+  }
+  const postsOf = (x) => {
+    const o = (x.outputs || {})["dang-bai-lich"];
+    if (o && Array.isArray(o.posts) && o.posts.length) return o.posts.map((p) => ({ trang: p.trang || "", nen_tang: p.nen_tang || "", link: p.link || null, gio_dang: p.gio_dang || null, trang_thai: p.trang_thai || null }));
+    const l = x.lich_dang || {};
+    return o && l.gio ? (l.trang && l.trang.length ? l.trang : [""]).map((tr) => ({ trang: tr, link: null, gio_dang: l.gio, trang_thai: "da-hen (theo lịch đã duyệt)" })) : [];
+  };
+  async function officeData(dir, t, room = t.room) {
+    const ky = dataPeriod(t, room), sc = dataBrands(t, room);
+    const earliest = Math.min(ky.from, ky.compare ? ky.compare[0] : ky.from);
+    const filter = { updated_at: `gt.${iso(earliest)}` };
+    if (sc.list) filter.brand = sc.list.length === 1 ? `eq.${sc.list[0]}` : `in.(${sc.list.join(",")})`;
+    const inScope = (x) => x.id !== t.id && (!sc.list || sc.list.includes(x.brand));
+    const all = (await store.list(filter, "created_at.asc")).filter(inScope);
+    const inWin = (ms, a, b) => !isNaN(ms) && ms >= a && ms <= b;
+    const roomAt = (x) => Math.max(...Object.entries(x.outputs || {}).filter(([k, o]) => k[0] !== "_" && o && o.at).map(([, o]) => Date.parse(o.at)), Date.parse(x.created_at || 0));
+    const viec = [];
+    for (const x of all) {
+      const posts = postsOf(x);
+      const postIn = posts.filter((p) => inWin(Date.parse(p.gio_dang), ky.from, ky.ahead || ky.to) || (ky.compare && inWin(Date.parse(p.gio_dang), ky.compare[0], ky.compare[1])));
+      const active = inWin(Date.parse(x.created_at), ky.from, ky.to) || inWin(roomAt(x), ky.from, ky.to) || ["cho", "dang-lam", "cho-sep", "loi"].includes(x.status);
+      if (!postIn.length && !active) continue;
+      viec.push({
+        id: x.id, ten: x.title, brand: x.brand, trang_thai: x.status, phong_hien_tai: roomName(x.room), quy_trinh: flowCode(x.pipeline) || (x.pipeline || []).join(">"),
+        giao_luc: x.created_at, ...(x.due_at ? { han: x.due_at } : {}), ...(postIn.length ? { bai_dang: postIn } : {}), ...(x.last_error ? { loi: String(x.last_error).slice(0, 200) } : {}),
+        tom_tat: Object.fromEntries(Object.entries(x.outputs || {}).filter(([k, o]) => k[0] !== "_" && o && typeof o === "object" && o.summary).map(([k, o]) => [k, String(o.summary).slice(0, 200)])),
+        thu_muc: taskDir(cfg.outputRoot, x).split(path.sep).join("/"),
+      });
+    }
+    // Kết quả phòng khác cần dùng: mới nhất trước, đúng phạm vi brand.
+    const ket_qua = {};
+    for (const [src, n, max] of DATA_NEEDS[room] || []) {
+      const pool = all.filter((x) => (x.outputs || {})[src] && x.outputs[src].text && x.status !== "huy").sort((a, b) => Date.parse(b.outputs[src].at || 0) - Date.parse(a.outputs[src].at || 0)).slice(0, n);
+      if (pool.length) ket_qua[src] = pool.map((x) => ({ viec: x.id, brand: x.brand, ten: x.title, xong_luc: x.outputs[src].at || null, ket_qua: max ? (x.outputs[src].text.length > max ? x.outputs[src].text.slice(0, max) + `…(đủ: ${taskDir(cfg.outputRoot, x).split(path.sep).join("/")}/${src}/ket-qua.md)` : x.outputs[src].text) : x.outputs[src].text }));
+    }
+    const dinhKy = store.listRecurring ? (await store.listRecurring().catch(() => [])).filter((r) => !sc.list || sc.list.includes(r.brand)) : [];
+    const fmt = (ms) => new Date(ms + VN_MS).toISOString().slice(0, 10);
     const data = {
-      tao_luc: vnDate(now()), khoang: "35 ngày gần nhất (theo giờ cập nhật)", viec,
-      viec_dinh_ky: dinhKy.map((r) => ({ ten: r.title, brand: r.brand, quy_trinh: (r.pipeline || []).map(roomName).join(" › "), lich: LapLich.describe(r.lap), lan_toi: r.lan_toi })),
+      tao_luc: vnDate(now()),
+      ky: { tu: fmt(ky.from), den: fmt(ky.to), ...(ky.compare ? { doi_chieu: `${fmt(ky.compare[0])} → ${fmt(ky.compare[1])}` } : {}), ...(ky.ahead ? { lich_sap_toi_den: fmt(ky.ahead) } : {}), nguon: ky.nguon, gio: "giờ Việt Nam; bài đăng tính theo giờ đăng" },
+      pham_vi: { brand: sc.list || "tất cả", nguon: sc.nguon },
+      so_ban_ghi: viec.length, viec, ket_qua_phong: ket_qua,
+      viec_dinh_ky: dinhKy.map((r) => ({ ten: r.title, brand: r.brand, quy_trinh: flowCode(r.pipeline) || (r.pipeline || []).join(">"), lich: LapLich.describe(r.lap), lan_toi: r.lan_toi })),
+      ghi_chu: "Đã lọc đúng brand + kỳ cho việc này. Cần toàn văn kết quả một việc thì mở thu_muc/<phòng>/ket-qua.md.",
     };
-    fs.writeFileSync(path.join(dir, "du-lieu-van-phong.json"), JSON.stringify(data, null, 1), "utf8");
+    const body = JSON.stringify(data, null, 1);
+    fs.writeFileSync(path.join(dir, "du-lieu-van-phong.json"), body, "utf8");
+    return { records: viec.length, bytes: Buffer.byteLength(body), brands: sc.list || ["tất cả"], ky: `${data.ky.tu}→${data.ky.den}` };
   }
 
   // ---- Việc định kỳ: tới giờ thì tự giao một việc mới ----
@@ -844,7 +924,14 @@ ${esc(list)}
     await boss.revise(id, note);
     return tg.send(`🤖 Đã chuyển nguyên văn yêu cầu sửa #${id} cho phòng ${esc(roomName(prev))}.`);
   }
-  async function secretary() {
+  // Không cho hai lượt kiểm tra của Tony chạy chồng nhau trong cùng worker (lượt trước chậm hơn 5 phút): chặn tạo trùng trước cả khi có chỉ mục unique.
+  let secBusy = null;
+  function secretary() {
+    if (secBusy) return secBusy;
+    secBusy = secretaryRun().finally(() => { secBusy = null; });
+    return secBusy;
+  }
+  async function secretaryRun() {
     const n = now(), tasks = await officeTasks();
     // Đốc thúc các phòng: việc còn xếp hàng mà sắp tới hạn (24 giờ) hoặc sắp tới giờ đăng (48 giờ) → lên mức Cao để làm trước.
     for (const t of tasks) {
