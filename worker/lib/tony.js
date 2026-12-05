@@ -27,45 +27,80 @@ function ledger(root) {
     },
   };
 }
-const tokSum = (t) => (t ? (t.in || 0) + (t.out || 0) + (t.cacheWrite || 0) : 0); // không tính cache đọc (rẻ, không tốn nhiều hạn mức)
+// Token đo được của một lượt: null = CLI không trả số (lượt lỗi / ngắt) → "không đo được", không tính là 0.
+// Không cộng cache đọc (rẻ, ít tốn hạn mức).
+const tokSum = (t) => {
+  if (!t || typeof t !== "object") return null;
+  const v = [t.in, t.out, t.cacheWrite].filter((x) => typeof x === "number");
+  return v.length ? v.reduce((a, b) => a + b, 0) : null;
+};
+// Sổ cũ chưa có "result": suy ra từ các cờ cũ.
+const resultOf = (r) => r.result || (r.ok ? "ok" : r.limited ? "het-han-muc" : r.cancelled ? "huy" : /Quá thời gian/.test(r.error || "") ? "timeout" : "loi");
+const KQ = { ok: "xong", loi: "lỗi", huy: "hủy", timeout: "quá giờ", "het-han-muc": "chạm hạn mức", code: "không gọi Claude" };
 
-// Báo cáo hạn mức: hôm nay, 7 ngày, theo phòng; đề xuất cách tiết kiệm (luật đơn giản, không gọi Claude).
+// Báo cáo hạn mức: hôm nay, 7 ngày, theo phòng / quy trình; đề xuất cách tiết kiệm (luật đơn giản, không gọi Claude).
 function usageReport(rows, now, roomName = (k) => k, cfg = {}) {
   const today = rows.filter((r) => dayKey(r.at) === dayKey(now));
   const week = rows.filter((r) => now - r.at < 7 * D);
-  const agg = (list) => list.reduce((a, r) => ({ runs: a.runs + 1, secs: a.secs + (r.secs || 0), cost: a.cost + (r.costUsd || 0), tok: a.tok + tokSum(r.tokens) }), { runs: 0, secs: 0, cost: 0, tok: 0 });
+  const agg = (list) => {
+    const a = { runs: 0, secs: 0, cost: 0, costRuns: 0, tok: 0, tokRuns: 0, noTok: 0, kq: {}, redo: 0, code: 0 };
+    const seen = new Set();
+    for (const r of list) {
+      const k = resultOf(r);
+      if (k === "code") { a.code++; continue; } // phiếu lập bằng code: không phải lượt Claude
+      a.runs++; a.secs += r.secs || 0; a.kq[k] = (a.kq[k] || 0) + 1;
+      if (typeof r.costUsd === "number") { a.cost += r.costUsd; a.costRuns++; }
+      const t = tokSum(r.tokens);
+      if (t === null) a.noTok++; else { a.tok += t; a.tokRuns++; }
+      const key = r.task ? `${r.task}:${r.room}` : null;
+      if (key) { if (seen.has(key) || (r.attempt || 1) > 1) a.redo++; seen.add(key); }
+    }
+    return a;
+  };
   const by = {};
-  for (const r of week) (by[r.room] = by[r.room] || []).push(r);
-  const rooms = Object.entries(by).map(([room, l]) => ({ room, ...agg(l), fail: l.filter((r) => !r.ok).length, avgSecs: agg(l).secs / l.length }))
-    .sort((a, b) => b.cost - a.cost || b.tok - a.tok);
-  const limits = week.filter((r) => r.limited).length;
-  // Lượt làm lại: cùng việc + cùng phòng chạy nhiều lần.
-  const per = {};
-  for (const r of week) if (r.task) per[`${r.task}:${r.room}`] = (per[`${r.task}:${r.room}`] || 0) + 1;
-  const redo = Object.entries(per).filter(([, n]) => n > 1);
-  const redoRuns = redo.reduce((a, [, n]) => a + n - 1, 0);
+  for (const r of week) if (resultOf(r) !== "code") (by[r.room] = by[r.room] || []).push(r);
+  const rooms = Object.entries(by).map(([room, l]) => { const g = agg(l); return { room, ...g, fail: l.filter((r) => resultOf(r) !== "ok").length, avgSecs: g.runs ? g.secs / g.runs : 0 }; })
+    .sort((a, b) => b.tok - a.tok || b.cost - a.cost);
+  const limits = week.filter((r) => resultOf(r) === "het-han-muc").length;
+  // Token trên mỗi việc HOÀN THÀNH (gồm cả lượt lỗi / làm lại của việc đó), theo phòng và theo quy trình.
+  const perTask = {};
+  for (const r of week) {
+    if (!r.task || resultOf(r) === "code") continue;
+    const k = `${r.task}:${r.room}`, e = (perTask[k] = perTask[k] || { task: r.task, room: r.room, flow: r.flow || null, tok: 0, measured: false, done: false });
+    const t = tokSum(r.tokens);
+    if (t !== null) { e.tok += t; e.measured = true; }
+    if (resultOf(r) === "ok") e.done = true;
+    if (r.flow) e.flow = r.flow;
+  }
+  const doneList = Object.values(perTask).filter((e) => e.done && e.measured);
+  const group = (key) => {
+    const g = {};
+    for (const e of doneList) { const k = e[key]; if (!k) continue; const x = (g[k] = g[k] || { tok: 0, tasks: new Set() }); x.tok += e.tok; x.tasks.add(e.task); }
+    return Object.entries(g).map(([k, v]) => ({ key: k, viec: v.tasks.size, tokPerTask: Math.round(v.tok / v.tasks.size) })).sort((a, b) => b.tokPerTask - a.tokPerTask);
+  };
+  const W = agg(week), redoRuns = W.redo;
 
   const tips = [];
   if (limits) tips.push(`Tuần này chạm giới hạn ${limits} lần: để maxParallel = 1, giao việc nặng (Edit video, Nghiên cứu tháng) vào buổi tối hoặc cuối tuần, hạn chế chat dài với Claude trong giờ văn phòng chạy.`);
-  if (redoRuns >= 3) {
-    const top = redo.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => { const [id, room] = k.split(":"); return `#${id} ${roomName(room)} (${n} lượt)`; });
-    tips.push(`${redoRuns} lượt làm lại (${top.join(", ")}): ghi yêu cầu sửa cụ thể một lần (Tony sẽ viết lại cho phòng), thêm tư liệu thiếu vào Thư viện để lần sau phòng làm đúng ngay.`);
-  }
-  const fails = week.filter((r) => !r.ok && !r.limited && !r.cancelled).length;
-  if (fails >= 2) tips.push(`${fails} lượt lỗi tốn hạn mức mà không ra kết quả: xem mục lỗi trong bản tin Tony, sửa nguyên nhân trước khi giao lại.`);
-  const light = rooms.filter((r) => ["viet-content", "dang-bai", "kich-ban"].includes(r.room) && r.runs >= 3 && !(cfg.roomModels || {})[r.room]);
-  if (light.length && (limits || (rooms[0] && rooms[0].cost > 5))) tips.push(`Phòng việc nhẹ (${light.map((r) => roomName(r.room)).join(", ")}) có thể chạy model nhẹ hơn: thêm "roomModels": { "${light[0].room}": "sonnet" } vào worker/config.json.`);
+  if (redoRuns >= 3) tips.push(`${redoRuns} lượt chạy lại / làm lại: ghi yêu cầu sửa cụ thể một lần, thêm tư liệu thiếu vào Thư viện để lần sau phòng làm đúng ngay.`);
+  const fails = (W.kq.loi || 0) + (W.kq.timeout || 0);
+  if (fails >= 2) tips.push(`${fails} lượt lỗi / quá giờ tốn hạn mức mà không ra kết quả: xem mục lỗi trong bản tin Tony, sửa nguyên nhân trước khi giao lại.`);
   const heavy = rooms.find((r) => r.avgSecs > 40 * 60);
   if (heavy) tips.push(`${roomName(heavy.room)} trung bình ${Math.round(heavy.avgSecs / 60)} phút / lượt: chia việc nhỏ hơn (ít bài / video hơn mỗi việc).`);
-  return { today: agg(today), week: agg(week), rooms, limits, redoRuns, tips };
+  return { today: agg(today), week: W, rooms, limits, redoRuns, perRoom: group("room"), perFlow: group("flow"), tips };
 }
 
 function usageText(rep, roomName = (k) => k) {
-  const line = (a) => `${a.runs} lượt · ${Math.round(a.secs / 60)} phút · ${fmtK(a.tok)} token · ~$${a.cost.toFixed(2)}`;
-  const L = ["💠 <b>Hạn mức Claude</b>", `Hôm nay: ${line(rep.today)}`, `7 ngày: ${line(rep.week)}${rep.limits ? ` · chạm giới hạn ${rep.limits} lần` : ""}`];
-  if (rep.rooms.length) L.push("Tốn nhất 7 ngày: " + rep.rooms.slice(0, 4).map((r) => `${esc(roomName(r.room))} ${fmtK(r.tok)} (${r.runs} lượt${r.fail ? `, ${r.fail} lỗi` : ""})`).join(" · "));
+  const kq = (a) => Object.entries(a.kq).map(([k, n]) => `${KQ[k] || k} ${n}`).join(" · ");
+  const tok = (a) => `${a.tokRuns ? `${fmtK(a.tok)} token đo được` : "token: không đo được"}${a.noTok && a.tokRuns ? ` (+${a.noTok} lượt không đo được)` : ""}`;
+  const line = (a) => `${a.runs} lượt Claude${a.runs ? ` (${kq(a)})` : ""}${a.redo ? ` · chạy lại ${a.redo}` : ""} · ${tok(a)} · ${Math.round(a.secs / 60)} phút`;
+  const L = ["💠 <b>Hạn mức Claude</b>", `Hôm nay: ${line(rep.today)}`, `7 ngày: ${line(rep.week)}`];
+  if (rep.week.code) L.push(`Bớt được: ${rep.week.code} lượt không cần gọi Claude (phiếu đăng lập bằng code)`);
+  if (rep.rooms.length) L.push("Tốn nhất 7 ngày: " + rep.rooms.slice(0, 4).map((r) => `${esc(roomName(r.room))} ${r.tokRuns ? fmtK(r.tok) : "không đo được"} (${r.runs} lượt${r.fail ? `, ${r.fail} không xong` : ""})`).join(" · "));
+  if (rep.perRoom.length) L.push("Token / việc hoàn thành: " + rep.perRoom.slice(0, 5).map((x) => `${esc(roomName(x.key))} ~${fmtK(x.tokPerTask)} (${x.viec} việc)`).join(" · "));
+  if (rep.perFlow.length) L.push("Theo quy trình: " + rep.perFlow.slice(0, 4).map((x) => `${esc(x.key)} ~${fmtK(x.tokPerTask)} (${x.viec} việc)`).join(" · "));
   if (rep.tips.length) L.push("", "<b>Tony đề xuất</b>", ...rep.tips.map((t) => `• ${esc(t)}`));
-  L.push("<i>Số $ là quy đổi theo giá API, gói Claude không trừ tiền; dùng để so phòng nào tốn hạn mức hơn.</i>");
+  if (rep.week.costRuns) L.push(`<i>Ước tính theo giá API (không phải tiền gói Claude): ~$${rep.week.cost.toFixed(2)} / 7 ngày — chỉ để so phòng nào tốn hơn.</i>`);
   return L.join("\n");
 }
 

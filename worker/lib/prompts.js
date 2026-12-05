@@ -141,6 +141,7 @@ ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
 - ket-qua.md là PHIẾU ĐĂNG. Sếp duyệt phiếu = cho phép phòng "Đăng bài · lên lịch" làm đúng như phiếu, nên phiếu phải đủ và chính xác:
   bảng tóm tắt (nền tảng · trang đích tên + link · giờ đăng GMT+7 ngày cụ thể · file đính kèm · dòng đầu caption), rồi từng bài: caption đầy đủ, hashtag, file (đường dẫn đầy đủ + dung lượng), ảnh bìa / phụ đề nếu có.
   Ghi rõ bài nào có video từ 10 MB trở lên: lúc lên lịch Sếp phải tự bấm chọn file video.
+- Ghi thêm phieu.json (dữ liệu có cấu trúc cho bước lên lịch): { "bai": [ { "nen_tang": "…", "trang": ["tên Page đúng Danh bạ"], "gio": "ISO 8601 +07:00", "caption": "nguyên văn như trong phiếu", "files": ["đường dẫn đầy đủ"] } ] } — khớp đúng phiếu.
 - Bài web (từ phòng Viết bài web): lập phiếu theo phần Website của post-scheduler (references/web-checklist.md) và quy chuẩn 15b của sổ tay SEO; phiếu ghi URL / slug, giờ hẹn GMT+7, từ khóa chính, danh mục, tag, ảnh (file + 4 trường). Nhịp web: không 2 bài web cùng ngày.`,
   },
   "dang-bai-lich": {

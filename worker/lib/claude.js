@@ -92,17 +92,19 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
       try { j = JSON.parse(out.trim().split(/\r?\n/).filter(Boolean).pop()); } catch { /* không phải JSON */ }
       if (!j) return resolve({ ok: false, error: `Claude thoát mã ${code}: ${(err || out).trim().slice(-400)}`, secs });
       const text = String(j.result || "");
+      // Số token: chỉ ghi khi CLI có trả usage (cả lượt lỗi / chạm hạn mức); không có thì null = "không đo được", không ghi thành 0.
+      const u = j.usage;
+      const tokens = u ? { in: u.input_tokens ?? null, out: u.output_tokens ?? null, cacheRead: u.cache_read_input_tokens ?? null, cacheWrite: u.cache_creation_input_tokens ?? null } : null;
+      const meter = { tokens, costUsd: j.total_cost_usd ?? null, model: Object.keys(j.modelUsage || {})[0] || model || "" };
       if (j.is_error || /hit your .*limit/i.test(text)) {
         const lim = parseLimit(text);
-        if (lim) return resolve({ ok: false, limited: true, resetAt: lim.resetAt, error: `Hết hạn mức Claude: ${text.slice(0, 200)}`, secs });
+        if (lim) return resolve({ ok: false, limited: true, resetAt: lim.resetAt, error: `Hết hạn mức Claude: ${text.slice(0, 200)}`, secs, ...meter });
         const login = /not logged in|\/login|invalid api key|authentication/i.test(text);
-        return resolve({ ok: false, error: login ? "Claude Code chưa đăng nhập trên máy này (mở terminal, gõ: claude  rồi /login)" : `Claude báo lỗi: ${text.slice(0, 400)}`, needLogin: login, secs });
+        return resolve({ ok: false, error: login ? "Claude Code chưa đăng nhập trên máy này (mở terminal, gõ: claude  rồi /login)" : `Claude báo lỗi: ${text.slice(0, 400)}`, needLogin: login, secs, ...meter });
       }
-      const u = j.usage || {};
-      const tokens = { in: u.input_tokens || 0, out: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 };
       // Công cụ bị chặn vì chưa nằm trong --allowedTools của phòng (vd. ghi Google Sheets) → báo để sửa cấu hình, không im lặng.
       const denied = [...new Set((j.permission_denials || []).map((d) => d.tool_name).filter(Boolean))];
-      resolve({ ok: true, denied, summary: text.trim().slice(0, 1500), text, costUsd: j.total_cost_usd || 0, turns: j.num_turns || 0, secs, tokens, model: Object.keys(j.modelUsage || {})[0] || model || "" });
+      resolve({ ok: true, denied, summary: text.trim().slice(0, 1500), text, turns: j.num_turns || 0, secs, ...meter });
     });
     child.stdin.end(prompt, "utf8");
   });

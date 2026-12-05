@@ -543,6 +543,7 @@ function wire() {
       : f.buoc[0] === "xu-huong" ? " — Quét Threads / nhóm Facebook trong Thư viện (loại Nguồn quét), chọn 2 topic nóng, lên 2–3 bài mỗi topic cho tuần sau. Chỉ đọc, không tương tác."
       : f.buoc[0] === "nghien-cuu-thang" ? " — Ngày 25: đọc hội thoại khách trên Page, kênh đối thủ / KOL / KOC → anh duyệt → kế hoạch tháng sau ghi vào Google Sheet (PLAN / năm / tháng) → anh duyệt → lưu Thư viện."
       : f.buoc[0] === "hoc-kien-thuc" ? " — Đọc các kênh học content (Thư viện, loại Nguồn quét), rút bài học, đề xuất sửa skill. Anh duyệt → lưu Thư viện → tự sửa skill trên máy và đẩy lên GitHub; skill plugin claude.ai thì gửi anh đoạn cần dán."
+      : f.buoc[0] === "brief-thang" ? " — Gom brief quay cả tháng của brand thành 1 Google Doc (mẫu BRIEF <BRAND> MM.YY; Step Up theo mẫu riêng) và đưa vào thư mục Brief trên Drive. Ghi tháng nếu không phải tháng tới."
       : f.buoc[0] === "viet-web" ? " — Ghi từ khóa chính, chủ đề, dịch vụ / cơ sở cần dẫn về. Bài theo quy chuẩn web HFP (ảnh 4:3, video HT Fitness…)."
       : f.buoc[0] === "quet-doi-thu" ? " — Ghi tên / link đối thủ; để trống thì dùng danh sách loại Đối thủ trong Thư viện. Chỉ đọc, không tương tác."
       : f.buoc[0] === "danh-gia" ? " — Tony đọc số liệu bài 14 ngày qua (Business Suite, sheet ads), báo WIN / FLOP và đề xuất dừng / test tiếp / đẩy thêm. Ghi \"tất cả\" để xem mọi brand. Tony tự chạy mỗi sáng khi có bài mới đăng."

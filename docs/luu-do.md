@@ -20,6 +20,7 @@ flowchart TD
     BC[Báo cáo tuần · T5 chiều] --> KHW[Kế hoạch tuần] --> D4{Sếp duyệt} --> TACH
     XH[Săn xu hướng · CN 08:00] --> D5{Sếp duyệt} --> TACH
   end
+  TV3 --> BRQ[Brief quay tháng → Google Docs thư mục Brief] --> D6{Sếp duyệt}
   TV3 -. khung tháng .-> KHW
   TACH[Tách việc tự động · tối đa 40] --> SX
 
@@ -41,7 +42,8 @@ flowchart TD
 | Nhóm | Mã | Các bước |
 |---|---|---|
 | Chiến lược | `hoc-kien-thuc` | Học kiến thức → Sếp → Lưu Thư viện → Cập nhật skill |
-| | `ke-hoach-thang` | Nghiên cứu tháng → Sếp → Lưu Thư viện → Kế hoạch tháng (Sheet) → Sếp → Lưu Thư viện |
+| | `ke-hoach-thang` | Nghiên cứu tháng → Sếp → Lưu Thư viện → Kế hoạch tháng (Sheet) → Sếp → Lưu Thư viện → Brief quay tháng (Google Doc) → Sếp |
+| | `brief-thang` | Brief quay tháng → Sếp (giao lẻ) |
 | | `hop-tuan` | Báo cáo → Kế hoạch tuần → Sếp → Tách việc |
 | | `xu-huong` | Săn xu hướng → Sếp → Tách việc |
 | | `ke-hoach`, `bao-cao`, `quet-doi-thu`, `danh-gia` | Dùng lẻ khi cần |
@@ -73,3 +75,4 @@ flowchart TD
 - **Mỗi bài một ticket Base**: một bài = cùng nội dung / video / bộ ảnh; đăng 3 video → 3 ticket Base riêng, không gộp (cùng video nhiều Page vẫn 1 ticket).
 - **Video** luôn gửi duyệt kèm caption (skill content đúng brand / nhánh theo sổ tay); phòng Đăng bài dùng nguyên văn caption đã duyệt.
 - **Học kiến thức** → sửa skill → mọi phòng làm tốt hơn từ lượt sau.
+- **Chống làm trùng**: đánh giá tự động tối đa 1/ngày và chỉ khi có bài vừa đủ 48 giờ (giờ đăng thật); tách việc, lên lịch, phiếu Base ghi tiến độ từng mục theo phiên bản phiếu đã duyệt, chạy lại không làm lại mục đã xong; đổi Page / giờ sau duyệt → duyệt lại.

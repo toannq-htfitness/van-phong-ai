@@ -11,6 +11,7 @@ const { parsePlan } = require("./plan");
 const LapLich = require("../../app/lap-lich.js");
 const ThuKy = require("../../app/thu-ky.js");
 const Tony = require("./tony");
+const { buildTicket } = require("./phieu");
 const { planFlows } = require("./plan");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
@@ -134,8 +135,12 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   const ledger = Tony.ledger(cfg.outputRoot); // sổ hạn mức của Tony
   const jobs = new Set(); // việc Tony đang xử lý tin nhắn (chạy nền, không chặn Telegram)
   const bg = (p) => { const j = p.catch((e) => log(`[tony] ${e.message}`)).finally(() => jobs.delete(j)); jobs.add(j); return j; };
-  const record = (r, task, room) => {
-    try { ledger.add({ at: now(), task, room, ok: !!r.ok, limited: !!r.limited, cancelled: !!r.cancelled, secs: r.secs || 0, costUsd: r.costUsd || 0, tokens: r.tokens || null, model: r.model || "" }); }
+  // Sổ hạn mức: mỗi lượt một dòng — phòng, việc, quy trình, lần thử, kết quả, thời gian, token đo được (null = không đo được), ước tính $.
+  const flowCode = (buoc) => { const f = (meta.pipelines || []).find((x) => JSON.stringify(x.buoc) === JSON.stringify(buoc || [])); return f ? f.ma : null; };
+  const record = (r, task, room, t) => {
+    const result = r.code ? "code" : r.ok ? "ok" : r.limited ? "het-han-muc" : r.cancelled ? "huy" : /Quá thời gian/.test(r.error || "") ? "timeout" : "loi";
+    const tokens = r.tokens && typeof r.tokens === "object" ? r.tokens : null;
+    try { ledger.add({ at: now(), task, room, flow: t ? flowCode(t.pipeline) : null, attempt: t ? (t.attempts || 0) + 1 : null, result, ok: !!r.ok, limited: !!r.limited, cancelled: !!r.cancelled, secs: r.secs || 0, costUsd: r.costUsd ?? null, tokens, model: r.model || "" }); }
     catch (e) { log(`[tony] không ghi được sổ hạn mức: ${e.message}`); }
   };
 
@@ -282,10 +287,23 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         else if ((now.brief || "") !== (t.brief || "") || (now.boss_note || "") !== (t.boss_note || "")) { changed = true; ctl.abort(); }
       } catch { /* mất mạng: cứ làm tiếp */ }
     }, cfg.watchSeconds * 1000);
-    let r;
-    try { r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: (cfg.roomModels || {})[room] || cfg.model, extraDirs, chrome: !!def.chrome, tools: def.tools || [], signal: ctl.signal }); }
+    let r = null;
+    // Phiếu đăng: đủ caption đã duyệt + 1 Page + giờ hợp lệ + file có thật → văn phòng tự lập phiếu, không gọi Claude.
+    // Đang sửa theo ghi chú Sếp thì vẫn để phòng (Claude) làm.
+    if (room === "dang-bai" && !t.boss_note) {
+      try {
+        const tk = buildTicket(t, meta, now());
+        if (tk) {
+          fs.writeFileSync(res, tk.text, "utf8");
+          fs.writeFileSync(path.join(dir, "phieu.json"), JSON.stringify(tk.json, null, 1), "utf8");
+          r = { ok: true, summary: "Văn phòng tự lập phiếu đăng từ caption, Page, giờ và file đã duyệt (không gọi Claude).", text: tk.text, secs: 0, costUsd: 0, tokens: null, model: "", code: true };
+          log(`  ✎ phiếu đăng #${t.id} lập bằng code (bớt một lượt Claude)`);
+        }
+      } catch (e) { log(`  không tự lập được phiếu, để phòng làm: ${e.message}`); }
+    }
+    try { if (!r) r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: (cfg.roomModels || {})[room] || cfg.model, extraDirs, chrome: !!def.chrome, tools: def.tools || [], signal: ctl.signal }); }
     finally { clearInterval(watch); }
-    record(r, t.id, room);
+    record(r, t.id, room, t);
     if (r.cancelled) {
       if (changed) {
         await store.patch(t.id, { status: "cho" }, { status: "dang-lam" });
@@ -327,9 +345,10 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         try { exported = exportOutput(room, exRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export); log(`  thành phẩm → ${exported.dir}`); }
         catch (e) { log(`  không chép được thành phẩm vào ${exRoot}: ${e.message}`); }
       }
-      let posts = null;
+      let posts = null, phieu = null;
+      if (room === "dang-bai") phieu = readJ(path.join(dir, "phieu.json"), null);
       if (room === "dang-bai-lich") { const p = readJ(path.join(dir, "dang-bai.json"), null); posts = Array.isArray(p) ? p : p && Array.isArray(p.bai) ? p.bai : null; }
-      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(posts ? { posts } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}) } };
+      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(posts ? { posts } : {}), ...(phieu ? { phieu } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}) } };
       const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
       log(`✓ ${roomName(room)} xong việc #${t.id} (${r.secs}s) → ${roomName(done.room)}`);
@@ -549,7 +568,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   async function digestNow(slot = "") {
     const d = ThuKy.digest({ tasks: await officeTasks(), now: now(), meta: tkMeta(), slot });
     const rep = Tony.usageReport(ledger.read(now() - 7 * 864e5), now(), roomName, cfg);
-    const tok = `\n\n💠 Hạn mức hôm nay: ${rep.today.runs} lượt · ${Tony.fmtK(rep.today.tok)} token${rep.limits ? ` · tuần này chạm giới hạn ${rep.limits} lần` : ""}${rep.tips.length ? " · /token xem đề xuất" : ""}`;
+    const tok = `\n\n💠 Hạn mức hôm nay: ${rep.today.runs} lượt · ${rep.today.tokRuns ? `${Tony.fmtK(rep.today.tok)} token` : "token không đo được"}${rep.limits ? ` · tuần này chạm giới hạn ${rep.limits} lần` : ""}${rep.tips.length ? " · /token xem đề xuất" : ""}`;
     await tg.send(d.text + tok, [...d.buttons, ...appBtn()]);
     return d;
   }

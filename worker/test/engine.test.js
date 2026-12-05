@@ -686,7 +686,43 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   const old = mk("design-anh", 2, { "viet-content": { text: "Bài cũ không có mục", summary: "" } });
   assert.ok(old.includes("Bài cũ không có mục"));
 
-  console.log("✓ Tất cả 32 kịch bản chạy đúng");
+  // 33. Phiếu đăng lập bằng code khi đủ dữ liệu (không gọi Claude); thiếu Page / nhiều Page → vẫn để phòng làm
+  const s33 = fakeStore(), tg33 = fakeTg(); let calls33 = 0; const run33 = fakeRunner([]);
+  const e33 = createEngine({ store: s33, tg: tg33, runner: async (o) => { calls33++; return run33(o); }, cfg: cfgX, meta, log: () => {}, now: () => clockX, driveExists: () => true });
+  const img33 = path.join(cfgX.outputRoot, "anh-33.png"); fs.writeFileSync(img33, "x");
+  const cap33 = "Hook ưu đãi\n\nThân bài có dấu, link https://ht.vn/uu-dai?x=1 " + "nội dung dài ".repeat(300) + "\nHotline 0900 000 000";
+  const vc33 = ["# Bài", "## Tiêu đề / hook", "Hook", "## Bài viết", cap33, "## Hashtag", "#HTFitness #HFA", "## Gợi ý hình ảnh", "x"].join("\n");
+  const gio33 = new Date(clockX + 2 * 864e5).toISOString();
+  const t33 = s33.insert({ title: "Bài ưu đãi HFA", brand: "HFA", pipeline: ["viet-content", "nha-sep", "design-anh", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich"], step: 4,
+    lich_dang: { trang: ["FB · HT Fitness Active"], gio: gio33 },
+    outputs: { "viet-content": { text: vc33, at: gio33 }, "design-anh": { text: "ảnh", files: [{ name: "anh-33.png", local: img33 }], at: gio33 } } });
+  await e33.tick(); await e33.idle();
+  const ph33 = s33.rows.get(t33.id).outputs["dang-bai"];
+  assert.equal(calls33, 0, "đủ dữ liệu → không gọi Claude");
+  assert.ok(ph33 && ph33.lap_bang === "code" && ph33.text.includes(cap33) && ph33.text.includes("#HTFitness #HFA") && ph33.text.includes("FB · HT Fitness Active") && ph33.text.includes("anh-33.png"), "phiếu có caption nguyên văn, Page, file");
+  assert.equal(s33.rows.get(t33.id).room, "nha-sep", "phiếu tự lập vẫn chờ Sếp duyệt");
+  assert.deepEqual(ph33.lich, { trang: ["FB · HT Fitness Active"], gio: gio33 }, "lưu lịch lúc lập phiếu để đối chiếu khi đăng");
+  const t33b = s33.insert({ title: "Bài 2 Page", brand: "HFP", pipeline: ["viet-content", "nha-sep", "dang-bai", "nha-sep"], step: 2,
+    lich_dang: { trang: ["FB · HT Fitness Private", "FB · HFP Times"], gio: gio33 }, outputs: { "viet-content": { text: vc33, at: gio33 } } });
+  await e33.tick(); await e33.idle();
+  assert.equal(calls33, 1, "nhiều Page (cần caption riêng) → phòng Đăng bài (Claude) lập phiếu");
+  // Sổ token: lượt không có số liệu → "không đo được", không thành 0; sổ cũ vẫn đọc được; lượt code tính riêng
+  const rows33 = [
+    { at: clockX, task: 1, room: "viet-content", ok: true, secs: 60, costUsd: 0.2, tokens: { in: 1000, out: 500, cacheRead: 9000, cacheWrite: 200 } }, // dòng sổ cũ
+    { at: clockX, task: 2, room: "edit-video", result: "timeout", ok: false, secs: 600, costUsd: null, tokens: null, attempt: 1 },
+    { at: clockX, task: 2, room: "edit-video", result: "ok", ok: true, secs: 300, costUsd: 1, tokens: { in: 4000, out: 1000, cacheRead: null, cacheWrite: null }, attempt: 2, flow: "video" },
+    { at: clockX, task: 3, room: "dang-bai", result: "code", ok: true, secs: 0, tokens: null },
+  ];
+  const rp33 = Tony.usageReport(rows33, clockX, (k) => k, cfgX), tx33 = Tony.usageText(rp33, (k) => k);
+  assert.equal(rp33.today.runs, 3, "lượt code không tính là lượt Claude");
+  assert.equal(rp33.today.tok, 1700 + 5000, "chỉ cộng token đo được");
+  assert.ok(tx33.includes("+1 lượt không đo được") && tx33.includes("quá giờ 1") && tx33.includes("chạy lại 1") && tx33.includes("Bớt được: 1 lượt"), "báo cáo đúng kết quả từng lượt");
+  assert.ok(tx33.includes("Token / việc hoàn thành") && tx33.includes("edit-video ~5k (1 việc)") && tx33.includes("video ~5k"), "token / việc hoàn thành theo phòng và quy trình");
+  assert.ok(/Ước tính theo giá API \(không phải tiền gói Claude\)/.test(tx33));
+  const tx0 = Tony.usageText(Tony.usageReport([{ at: clockX, task: 9, room: "x", result: "loi", tokens: null }], clockX, (k) => k, cfgX));
+  assert.ok(tx0.includes("token: không đo được") && !tx0.includes("0 token"), "không đo được thì không hiện 0");
+
+  console.log("✓ Tất cả 33 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });
