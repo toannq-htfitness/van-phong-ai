@@ -546,7 +546,7 @@ function wire() {
       : f.buoc[0] === "brief-thang" ? " — Gom brief quay cả tháng của brand thành 1 Google Doc (mẫu BRIEF <BRAND> MM.YY; Step Up theo mẫu riêng) và đưa vào thư mục Brief trên Drive. Ghi tháng nếu không phải tháng tới."
       : f.buoc[0] === "viet-web" ? " — Ghi từ khóa chính, chủ đề, dịch vụ / cơ sở cần dẫn về. Bài theo quy chuẩn web HFP (ảnh 4:3, video HT Fitness…)."
       : f.buoc[0] === "quet-doi-thu" ? " — Ghi tên / link đối thủ; để trống thì dùng danh sách loại Đối thủ trong Thư viện. Chỉ đọc, không tương tác."
-      : f.buoc[0] === "danh-gia" ? " — Tony đọc số liệu bài 14 ngày qua (Business Suite, sheet ads), báo WIN / FLOP và đề xuất dừng / test tiếp / đẩy thêm. Ghi \"tất cả\" để xem mọi brand. Tony tự chạy mỗi sáng khi có bài mới đăng."
+      : f.buoc[0] === "danh-gia" ? " — Tony đọc số liệu bài 14 ngày qua (Business Suite, sheet ads), báo WIN / FLOP và đề xuất dừng / test tiếp / đẩy thêm. Ghi \"tất cả\" để xem mọi brand. Tony tự chạy 1 lần / tuần vào Thứ 7 cho các bài đủ 48 giờ chưa đánh giá."
       : f.buoc[0] === "bao-cao" ? " — Để trống: báo cáo 7 ngày qua của brand này, gửi qua Telegram. Ghi \"tất cả\" để gộp mọi brand." : "";
     $("#flowHint").textContent = f.buoc.map(roomName).join(" › ") + need;
     $("#fLich").hidden = !f.buoc.includes("dang-bai");

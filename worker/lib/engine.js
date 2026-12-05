@@ -557,7 +557,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   }
 
   // ---- Thư ký: bản tin sáng / chiều, đốc thúc việc sắp tới hạn, nhắc nhịp làm việc ----
-  const tk = () => ({ gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", danhGia: "10:00", danhGiaTuDong: true, model: "sonnet", ...(cfg.thuKy || {}) });
+  const tk = () => ({ gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", danhGia: "10:00", danhGiaThu: 6, danhGiaTuDong: true, model: "sonnet", ...(cfg.thuKy || {}) });
   const tkMeta = () => ({ rooms, thuKy: { brands: tk().brands, trendBrand: tk().trendBrand, pipelines: meta.pipelines } });
   const tkFile = () => path.join(cfg.outputRoot, ".thu-ky.json");
   async function officeTasks() {
@@ -857,9 +857,10 @@ ${esc(list)}
         log(`🗂 Tony đẩy việc #${t.id} lên mức Cao (${why})`);
       }
     }
-    // Đánh giá nội dung hằng ngày (khi có bài đã đăng 14 ngày qua).
+    // Đánh giá nội dung hằng tuần (khi có bài đã đăng đủ 48 giờ chưa đánh giá).
     const dg = tk().danhGia, p0 = ThuKy.vn(n);
-    if (tk().danhGiaTuDong && dg && p0.h * 60 + p0.mi >= dg.split(":").reduce((h, m) => +h * 60 + +m)) {
+    // Đánh giá WIN / FLOP tự động 1 lần / tuần (mặc định Thứ 7 từ 10:00, Sếp chốt 05/12/2026) cho đỡ tốn token; bài dồn trong tuần đánh giá một lượt.
+    if (tk().danhGiaTuDong && dg && p0.dow === (+tk().danhGiaThu || 6) && p0.h * 60 + p0.mi >= dg.split(":").reduce((h, m) => +h * 60 + +m)) {
       const due = meta.rooms["danh-gia"] && meta.rooms["danh-gia"].enabled ? postsDue(tasks) : [];
       if (due.length) await createEvaluation(null, { manual: false, posts: due });
     }

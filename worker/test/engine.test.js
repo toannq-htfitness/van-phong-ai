@@ -477,7 +477,7 @@ async function run() {
   let clockX = Date.parse("2026-12-08T03:05:00Z"); // T3 08/12 10:05 giờ VN
   const sX = fakeStore(), tgX = fakeTg();
   const insX = sX.insert.bind(sX); sX.insert = (t) => insX({ created_at: new Date(clockX).toISOString(), ...t });
-  const cfgX = { ...cfg, outputRoot: fs.mkdtempSync(path.join(os.tmpdir(), "vp-tony-")), maxAttempts: 1 };
+  const cfgX = { ...cfg, outputRoot: fs.mkdtempSync(path.join(os.tmpdir(), "vp-tony-")), maxAttempts: 1, thuKy: { ...cfg.thuKy, danhGiaThu: 2 } }; // đồng hồ thử là Thứ 3
   const engX2 = createEngine({ store: sX, tg: tgX, runner: fakeRunner(["ok", "loi"]), cfg: cfgX, meta, log: () => {}, now: () => clockX });
   const lastX = () => tgX.sent[tgX.sent.length - 1];
   const v1 = sX.insert({ title: "Bài HFA giờ cao điểm", brand: "HFA", urgency: 3, pipeline: ["viet-content", "nha-sep"] });
@@ -564,9 +564,11 @@ async function run() {
   // Bài đã đánh giá → ngày hôm sau không gọi Claude lại cho bài đó
   const dgDir = path.join(cfgX.outputRoot, fs.readdirSync(cfgX.outputRoot).find((d) => d.endsWith(`_${dgT[0].id}`)), "danh-gia");
   assert.ok(fs.existsSync(path.join(dgDir, "bai-can-danh-gia.json")), "phòng nhận đúng danh sách bài cần đánh giá");
-  clockX += 864e5; await engX3.secretary(); clockX -= 864e5;
+  clockX += 864e5; await engX3.secretary(); // hôm sau (không phải ngày đánh giá) → không chạy
+  assert.equal([...sX.rows.values()].filter((t) => t.pipeline[0] === "danh-gia" && /tu-dong/.test((t.outputs || {})._k || "")).length, 1, "đánh giá tự động chỉ 1 lần / tuần");
+  clockX += 6 * 864e5; await engX3.secretary(); clockX -= 7 * 864e5; // tuần sau đúng ngày đánh giá
   const auto2 = [...sX.rows.values()].filter((t) => t.pipeline[0] === "danh-gia" && /tu-dong/.test((t.outputs || {})._k || ""));
-  assert.equal(auto2.length, 2, "hôm sau: bài thứ hai vừa đủ 48 giờ → một lượt mới");
+  assert.equal(auto2.length, 2, "tuần sau: bài mới đủ 48 giờ → một lượt mới");
   assert.deepEqual(auto2[1].outputs._bai.map((p) => p.link), ["https://fb.com/y"], "bài đã đánh giá không gửi lại cho Claude");
   sX.rows.get(auto2[1].id).status = "huy";
   const al = [...tgX.sent].reverse().find((m) => (m.text || "").includes("Tony đánh giá"));

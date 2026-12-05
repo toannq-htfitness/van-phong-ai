@@ -21,7 +21,7 @@ const DEFAULTS = {
   // Thư mục Drive chứa brief quay tháng: HT (HFP / HFA / TLG / HFI) và Step Up (tài khoản riêng).
   briefFolders: { HT: "18uvVXW1XJFO-yXIdNHVXopXw8OZwyRKH", STEPUP: "12ItmHQ4tO8YMRWrCAK2OGdqSyqDVeM-3" },
   planDriveFolderId: "",      // ID thư mục PLAN trên Google Drive (PLAN/<năm>/T<tháng>/PLAN <BRAND> MM.YY)
-  thuKy: { gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", danhGia: "10:00", danhGiaTuDong: true, model: "sonnet" }, // Tony: giờ bản tin, brand nhắc nhịp, giờ đánh giá nội dung, model khi đọc tin Sếp
+  thuKy: { gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", danhGia: "10:00", danhGiaThu: 6, danhGiaTuDong: true, model: "sonnet" }, // Tony: giờ bản tin, brand nhắc nhịp, giờ + thứ đánh giá nội dung (6 = Thứ 7, 1 lần / tuần), model khi đọc tin Sếp
   // Model theo độ khó (Sếp chốt 04/12/2026): phòng thao tác trình duyệt theo phiếu đã duyệt, đọc số liệu, tổng hợp → sonnet;
   // phòng viết / sáng tạo / lập kế hoạch / dựng → model mặc định (mạnh nhất). Ghi đè trong config.json bằng "roomModels".
   roomModels: {

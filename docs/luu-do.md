@@ -31,7 +31,7 @@ flowchart TD
   end
   SX --> DS{Sếp duyệt bản làm · video duyệt kèm caption}
   DS --> PH[Đăng bài · lập phiếu] --> DP{Sếp duyệt phiếu} --> LL[Đăng bài · lên lịch] --> PB[Phiếu Base]
-  PB --> DG[Tony đánh giá · 10:00 mỗi ngày]
+  PB --> DG[Tony đánh giá · Thứ 7 hằng tuần]
   DG -->|WIN| BT[Nút Làm biến thể → việc mới]
   DG -->|FLOP / bài học| BC
   BT --> GIAO
@@ -60,7 +60,7 @@ flowchart TD
 | Khi nào | Việc | Kích hoạt |
 |---|---|---|
 | Hằng ngày 08:00, 17:30 | Bản tin Tony (việc chờ Sếp, quá hạn, nhịp) | Worker |
-| Hằng ngày 10:00 | Tony đánh giá bài 14 ngày (khi có bài mới) | Worker |
+| Thứ 7 10:00 | Tony đánh giá WIN / FLOP các bài đủ 48 giờ trong tuần (1 lần / tuần) | Worker |
 | T2 08:00 | Học kiến thức mới | Việc định kỳ #8 |
 | T3, T5 | Buổi quay (Tony nhắc số kịch bản đã duyệt) | Bản tin |
 | T5 13:00–14:00 | Họp thứ 6 · HFA / HFP / TLG | Việc định kỳ #1–3 |
@@ -75,4 +75,4 @@ flowchart TD
 - **Mỗi bài một ticket Base**: một bài = cùng nội dung / video / bộ ảnh; đăng 3 video → 3 ticket Base riêng, không gộp (cùng video nhiều Page vẫn 1 ticket).
 - **Video** luôn gửi duyệt kèm caption (skill content đúng brand / nhánh theo sổ tay); phòng Đăng bài dùng nguyên văn caption đã duyệt.
 - **Học kiến thức** → sửa skill → mọi phòng làm tốt hơn từ lượt sau.
-- **Chống làm trùng**: đánh giá tự động tối đa 1/ngày và chỉ khi có bài vừa đủ 48 giờ (giờ đăng thật); tách việc, lên lịch, phiếu Base ghi tiến độ từng mục theo phiên bản phiếu đã duyệt, chạy lại không làm lại mục đã xong; đổi Page / giờ sau duyệt → duyệt lại.
+- **Chống làm trùng**: đánh giá tự động 1 lần / tuần (Thứ 7) và chỉ khi có bài vừa đủ 48 giờ (giờ đăng thật); tách việc, lên lịch, phiếu Base ghi tiến độ từng mục theo phiên bản phiếu đã duyệt, chạy lại không làm lại mục đã xong; đổi Page / giờ sau duyệt → duyệt lại.
