@@ -93,3 +93,26 @@ test("bản tin không gọi Claude, không mang caption; link mở đúng việ
   assert.ok(!tg.sent.at(-1).buttons.flat().some((b) => b.callback_data?.startsWith("ok:")));
   assert.equal((await store.get(w.id)).status, "cho-sep");
 });
+
+test("bảng ưu tiên việc lỡ mốc, việc gấp, việc chờ anh và việc đến hạn; đã dời luôn cuối", () => {
+  const row = (id, urgency, hours, extra = {}) => ({
+    id, title: "Việc", brand: "HFA", step: 0, pipeline: ["viet-content"], room: "viet-content", status: "cho",
+    urgency, ...(hours === null ? {} : { due_at: new Date(now + hours * 3600000).toISOString() }), ...extra,
+  });
+  const rows = WF.rows([
+    row(1, 4, 30), row(2, 1, null), row(3, 3, -1),
+    row(4, 3, 10), row(5, 1, -2, { outputs: { _defer_until: new Date(now + 864e5).toISOString() } }),
+    WF.hold(row(6, 2, 20)), row(7, 4, 2),
+  ], now);
+  assert.deepEqual(rows.map((x) => [x.id, x.priority]), [[3, 1], [7, 1], [2, 1], [6, 2], [4, 2], [1, 4], [5, 5]]);
+});
+
+test("nút ngay ở dòng đúng bước, phiếu đăng và kế hoạch vẫn cần mở bản đầy đủ", () => {
+  const w = (id, pipeline, step = 0, outputs = {}) => ({ id, title: "X", brand: "HFA", pipeline, step, room: pipeline[step], status: "cho-sep", outputs });
+  const actions = (t) => WF.rowActions(t, WF.row(t, now)).map((x) => [x.action, x.label]);
+  assert.deepEqual(actions(WF.hold(w(1, ["viet-content"])))[0], ["approve", "Duyệt để làm"]);
+  assert.deepEqual(actions(w(2, ["viet-content", "nha-sep"], 1, { "viet-content": { text: "Bản nháp" } }))[0], ["approve", "Duyệt đầu ra"]);
+  assert.deepEqual(actions(w(3, ["dang-bai", "nha-sep", "dang-bai-lich"], 1, { "dang-bai": { text: "Phiếu đã lập" } })), [["open", "Xem phiếu để duyệt"]]);
+  assert.deepEqual(actions(w(4, ["lap-ke-hoach", "nha-sep", "tach-viec"], 1, { "lap-ke-hoach": { text: "Kế hoạch" } }))[0], ["open", "Xem để duyệt"]);
+  assert.deepEqual(actions(w(5, ["kich-ban", "nha-sep", "nha-sep", "edit-video"], 2))[0], ["note", "Gửi source"]);
+});
