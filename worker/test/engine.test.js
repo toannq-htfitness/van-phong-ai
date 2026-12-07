@@ -777,7 +777,28 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   const row34 = e34.ledger.read(0).filter((r) => r.room === "bao-cao").pop();
   assert.ok(row34.prompt_ky_tu > 0 && row34.du_lieu && row34.du_lieu.ban_ghi >= 1 && Array.isArray(row34.so_tay_goi_y), "sổ ghi số đo đầu vào");
 
-  console.log("✓ Tất cả 34 kịch bản chạy đúng");
+  // 35. Lỗi "kết nối Google Drive" 07/12/2026: phòng Design / Viết content nhận link Drive nhưng không có quyền đọc Google, không đọc được ổ G:.
+  // Giờ mọi phòng: công cụ ĐỌC Google (Drive, Docs, Sheets) + ổ Drive đồng bộ + quy tắc 8; quyền ghi vẫn chỉ phòng kế hoạch / brief.
+  const fs35 = require("fs"), os35 = require("os");
+  const drive35 = fs35.mkdtempSync(path.join(os35.tmpdir(), "vp-drive-"));
+  const hx35 = [];
+  const e35 = createEngine({ store, tg, runner: (o) => { hx35.push(o); return fakeRunner(["ok"])(o); }, cfg: { ...cfg, driveRoot: drive35 }, meta, log: () => {} });
+  store.insert({ title: "Album ảnh", brand: "HFP", urgency: 1, brief: "Ảnh ở https://drive.google.com/drive/folders/1L-IOo", pipeline: ["design-anh", "nha-sep"] });
+  await e35.tick(); await e35.idle();
+  const r35 = hx35[0];
+  for (const tool of ["Google_Drive__search_files", "Google_Drive__download_file_content", "Google_Docs__read_doc", "Google_Sheets__get_values"]) assert.ok(r35.tools.includes(`mcp__claude_ai_${tool}`), `design-anh đọc được ${tool}`);
+  assert.ok(!r35.tools.some((x) => /update|create|copy|append|trash|share|clear|insert/.test(x)), "design-anh chỉ đọc Google, không ghi");
+  assert.ok(r35.extraDirs.includes(drive35), "design-anh đọc được ổ Drive đồng bộ");
+  assert.ok(/8\. Link Google/.test(r35.prompt) && r35.prompt.includes("NGUYÊN VĂN") && r35.prompt.includes(drive35.split(path.sep).join("/")), "quy tắc 8: connector → ổ đồng bộ → mới hỏi Sếp");
+  const { parseMcpList } = require("../lib/claude");
+  const ok3 = "claude.ai Google Docs: u - √ Connected\nclaude.ai Google Sheets: u - √ Connected";
+  assert.equal(parseMcpList(`claude.ai Google Drive: u - √ Connected\n${ok3}`).ok, true);
+  assert.deepEqual(parseMcpList(`claude.ai Google Drive: u - ! Needs authentication\n${ok3}`).bad, ["Google Drive: ! Needs authentication"]);
+  assert.equal(parseMcpList(ok3).bad[0], "Google Drive: chưa kết nối trong claude.ai");
+  assert.match(Tony.explainError("Google Drive: invalid_grant, token expired"), /kết nối lại/);
+  assert.match(Tony.explainError("Drive trả 404 File not found"), /chia sẻ/);
+
+  console.log("✓ Tất cả 35 kịch bản chạy đúng");
 }
 
 run().catch((e) => { console.error("✗", e); process.exit(1); });

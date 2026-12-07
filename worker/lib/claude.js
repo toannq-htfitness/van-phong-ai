@@ -123,4 +123,32 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
   });
 }
 
-module.exports = { findClaude, runClaude, parseLimit };
+// Kiểm tra kết nối Google (claude.ai connectors) mà các phòng dùng: `claude mcp list`, không tốn hạn mức.
+// Trả { ok, bad: ["Google Drive: …"], checked: ["Google Drive", …] }; không chạy được lệnh → ok: null (không kết luận).
+const GOOGLE = ["Google Drive", "Google Docs", "Google Sheets"];
+function parseMcpList(text) {
+  const checked = [], bad = [];
+  for (const name of GOOGLE) {
+    const line = String(text).split(/\r?\n/).find((l) => l.includes(`claude.ai ${name}:`));
+    if (!line) { bad.push(`${name}: chưa kết nối trong claude.ai`); continue; }
+    checked.push(name);
+    if (!/Connected/i.test(line) || /fail|error|auth/i.test(line.replace(/^.*? - /, ""))) bad.push(`${name}: ${line.replace(/^.*? - /, "").replace(/[^\x20-\x7EÀ-ỹ]/g, "").trim()}`);
+  }
+  return { ok: bad.length === 0, bad, checked };
+}
+function checkConnectors(bin) {
+  return new Promise((resolve) => {
+    const env = { ...process.env };
+    for (const k of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"]) delete env[k];
+    let out = "", child;
+    try { child = spawn(bin, ["mcp", "list"], { env, windowsHide: true, shell: /\.cmd$/i.test(bin), cwd: os.tmpdir() }); }
+    catch { return resolve({ ok: null, bad: [], checked: [] }); }
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* đã thoát */ } }, 90000);
+    child.stdout.on("data", (d) => { out += d; });
+    child.stderr.on("data", (d) => { out += d; });
+    child.on("error", () => { clearTimeout(timer); resolve({ ok: null, bad: [], checked: [] }); });
+    child.on("close", () => { clearTimeout(timer); resolve(/claude\.ai /.test(out) || /No MCP servers/i.test(out) ? parseMcpList(out) : { ok: null, bad: [], checked: [] }); });
+  });
+}
+
+module.exports = { findClaude, runClaude, parseLimit, checkConnectors, parseMcpList };

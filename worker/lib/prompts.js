@@ -56,10 +56,12 @@ ${ctx.pages.map((p) => `    "${p.ten}" (brand: ${p.brand.join(", ")}${p.ghi_chu 
   Video cần footage chưa có → vẫn đưa vào kế hoạch, brief ghi buổi quay hoặc "Cần Sếp gửi link footage", phòng video sẽ tự hỏi Sếp.
 - Tối đa 40 việc một kế hoạch.`;
 
-// Công cụ Google (kết nối claude.ai của Sếp trong Claude Code). Đọc: phòng kế hoạch / báo cáo / nghiên cứu. Ghi: chỉ phòng Kế hoạch tháng.
+// Công cụ Google (kết nối claude.ai của Sếp trong Claude Code). ĐỌC: MỌI phòng (07/12/2026 — Sếp gửi link Drive / Docs / Sheets cho
+// cả phòng Design, Viết content, Kịch bản, Edit…; trước đó các phòng này không có quyền đọc nên báo "lỗi kết nối Google Drive").
+// Ghi: chỉ phòng kế hoạch / brief (G_EDIT, G_DOC, G_WRITE).
 const G_READ = ["mcp__claude_ai_Google_Drive__search_files", "mcp__claude_ai_Google_Drive__get_file_metadata", "mcp__claude_ai_Google_Drive__read_file_content",
   "mcp__claude_ai_Google_Drive__download_file_content", "mcp__claude_ai_Google_Drive__list_recent_files",
-  "mcp__claude_ai_Google_Sheets__get_spreadsheet", "mcp__claude_ai_Google_Sheets__get_values"];
+  "mcp__claude_ai_Google_Sheets__get_spreadsheet", "mcp__claude_ai_Google_Sheets__get_values", "mcp__claude_ai_Google_Docs__read_doc"];
 // Sửa nội dung Google Sheet đã có (file kế hoạch PLAN): không tạo / chép file mới.
 const G_EDIT = [...G_READ, "mcp__claude_ai_Google_Sheets__update_values", "mcp__claude_ai_Google_Sheets__append_values", "mcp__claude_ai_Google_Sheets__batch_clear_values",
   "mcp__claude_ai_Google_Sheets__insert_dimension", "mcp__claude_ai_Google_Sheets__update_spreadsheet", "mcp__claude_ai_Google_Sheets__update_formulas"];
@@ -468,7 +470,17 @@ ${def.rule4 || "4. Không đăng bài, không gửi tin nhắn hay email, không
 5. Nếu thư mục làm việc có tien-do.md (lần chạy trước để lại), đọc trước và làm tiếp từ đó, không làm lại từ đầu. Phải dừng giữa chừng để hỏi Sếp thì ghi đã làm tới đâu vào tien-do.md.
 6. Câu trả lời cuối cùng của bạn: 1–2 câu tóm tắt đã làm gì.
 7. Tiết kiệm hạn mức (Sếp chốt 04/12/2026): việc phụ đơn giản — liệt kê / tìm file, đọc và tóm tắt tài liệu dài, chép lời, kiểm tra định dạng, đối chiếu danh sách — giao sub-agent (công cụ Task / Agent) với model "haiku"; việc vừa (soạn bảng, rà lỗi) dùng "sonnet"; tự làm phần cần sáng tạo, quyết định, viết chính. Việc làm được bằng connector claude.ai (Google Drive / Sheets / Docs, Chrome) thì dùng connector, không tự viết script thay thế.
+${driveRule(meta.driveRoot)}
 `;
 }
 
-module.exports = { buildPrompt, ROOM_TASK, NHIP, phieuVersion, pickSections, HANDOFF, pinnedFor, PIN_TYPES };
+// Link Google Drive / Docs / Sheets: mọi phòng đều đọc được, theo thứ tự connector → ổ đồng bộ → mới hỏi Sếp.
+function driveRule(driveRoot) {
+  const g = slash(driveRoot || "G:/Drive của tôi");
+  return `8. Link Google (drive.google.com, docs.google.com) trong yêu cầu: phòng nào cũng ĐỌC được, tự mở, không hỏi lại Sếp.
+   - Lấy ID trong link (/d/<ID>/ hoặc /folders/<ID>). Nếu công cụ Google chưa hiện, gọi ToolSearch "Google Drive" để nạp. Thư mục: search_files với điều kiện '<ID>' in parents (mở tiếp thư mục con khi cần). Google Doc: read_doc (hoặc read_file_content). Sheet: get_spreadsheet rồi get_values vùng hữu hạn. Ảnh / video cần dùng: download_file_content về thư mục làm việc.
+   - Connector lỗi hoặc file quá lớn: tìm file / thư mục cùng tên trong ổ đồng bộ ${g}/ (kho Marketing: ${g}/[HT Fitness] Marketing/; có thể nằm trong "Được chia sẻ với tôi" / "Shared drives" cạnh đó), chép bản cần dùng về thư mục làm việc. Không sửa / xóa gì trên Drive.
+   - Chỉ khi cả hai cách đều không được mới ghi can-sep.md, kèm câu lỗi NGUYÊN VĂN của công cụ (để văn phòng biết là thiếu quyền chia sẻ, connector mất đăng nhập hay ổ chưa chạy).`;
+}
+
+module.exports = { buildPrompt, ROOM_TASK, NHIP, phieuVersion, pickSections, HANDOFF, pinnedFor, PIN_TYPES, G_READ, driveRule };

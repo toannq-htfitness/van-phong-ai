@@ -4,7 +4,7 @@
 const fs = require("fs");
 const { AsyncLocalStorage } = require("async_hooks");
 const path = require("path");
-const { buildPrompt, ROOM_TASK, phieuVersion, pinnedFor } = require("./prompts");
+const { buildPrompt, ROOM_TASK, phieuVersion, pinnedFor, G_READ } = require("./prompts");
 const { esc } = require("./telegram");
 const { syncLibrary } = require("./library");
 const { parsePlan } = require("./plan");
@@ -278,10 +278,15 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         fs.writeFileSync(path.join(inDir, `${r}.md`), o.text, "utf8");
       }
     } catch (e) { log(`  không ghi được _dau-vao: ${e.message}`); }
-    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "", briefFolders: cfg.briefFolders || {} }, agentDocs }) + progress;
+    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "", briefFolders: cfg.briefFolders || {}, driveRoot: cfg.driveRoot }, agentDocs }) + progress;
     const def = ROOM_TASK[room];
     // Phòng đọc được: thư mục cả việc (kết quả các phòng trước), Thư viện, sổ tay agent, và thư mục riêng của phòng (vd. kho kết quả, ổ Drive).
-    const extraDirs = [path.dirname(dir), ...library.map((l) => l.dir), ...(agentDocs.length ? [cfg.agentDocsRoot] : []), ...(def.dirs || []).filter((d) => fs.existsSync(d))];
+    // Ổ Google Drive đồng bộ: mọi phòng đọc được (Sếp gửi link Drive cho cả phòng Design / Viết content…), nhưng chỉ phòng có
+    // ổ trong def.dirs mới bị giữ việc khi ổ chưa có (driveGate) — phòng khác vẫn đọc qua connector.
+    const driveDir = cfg.driveRoot && fs.existsSync(cfg.driveRoot) ? [cfg.driveRoot] : [];
+    const extraDirs = [...new Set([path.dirname(dir), ...library.map((l) => l.dir), ...(agentDocs.length ? [cfg.agentDocsRoot] : []), ...(def.dirs || []).filter((d) => fs.existsSync(d)), ...driveDir])];
+    // Mọi phòng được ĐỌC Google Drive / Docs / Sheets; quyền ghi vẫn chỉ phòng có trong def.tools.
+    const roomTools = [...new Set([...G_READ, ...(def.tools || [])])];
     // Trong lúc phòng làm: Sếp hủy việc hoặc sửa yêu cầu → dừng ngay (không đợi làm xong mới bỏ).
     const ctl = new AbortController();
     let changed = false;
@@ -306,7 +311,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         }
       } catch (e) { log(`  không tự lập được phiếu, để phòng làm: ${e.message}`); }
     }
-    try { if (!r) r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: (cfg.roomModels || {})[room] || cfg.model, extraDirs, chrome: !!def.chrome, tools: def.tools || [], signal: ctl.signal }); }
+    try { if (!r) r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: (cfg.roomModels || {})[room] || cfg.model, extraDirs, chrome: !!def.chrome, tools: roomTools, signal: ctl.signal }); }
     finally { clearInterval(watch); }
     record(r, t.id, room, t, {
       prompt_ky_tu: prompt.length,
@@ -794,7 +799,7 @@ ${esc(list)}
     if (now() < pausedUntil) throw new Error("Claude đang hết hạn mức, Tony chưa đọc được tin. Anh dùng nút / lệnh /ds, /tony trong lúc chờ.");
     const dir = path.join(ledger.dir, "chat");
     fs.mkdirSync(dir, { recursive: true });
-    const r = await runner({ prompt, cwd: dir, timeoutMin: 4, model: tk().model || cfg.model, extraDirs: [], chrome: false, tools: [] });
+    const r = await runner({ prompt, cwd: dir, timeoutMin: 4, model: tk().model || cfg.model, extraDirs: [], chrome: false, tools: G_READ });
     record(r, null, "tony");
     if (!r.ok) throw new Error(r.limited ? "Claude đang hết hạn mức, Tony chưa đọc được tin." : r.error || "Tony không trả lời được");
     return r.text || r.summary || "";

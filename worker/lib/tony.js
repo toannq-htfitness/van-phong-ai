@@ -116,7 +116,9 @@ const ERRORS = [
   [/Chrome|trình duyệt|claude-in-chrome/i, () => "Phòng không điều khiển được Chrome. Anh mở Chrome trên máy (đã cài Claude in Chrome), rồi Giao lại."],
   [/Supabase|fetch failed|ECONN|ENOTFOUND/i, () => "Mất mạng hoặc Supabase không trả lời. Kiểm tra mạng máy chạy worker; việc sẽ chạy lại khi Giao lại."],
   [/ket-qua\.md|không có ket-qua|quên ghi/i, () => "Phòng chạy xong mà không ghi kết quả. Bấm Giao lại; lặp lại thì yêu cầu cụ thể hơn hoặc chia nhỏ việc."],
-  [/Google|Drive|Sheets/i, () => "Lỗi khi đọc / ghi Google Drive hoặc Sheets (quyền hoặc kết nối claude.ai). Anh kiểm tra quyền thư mục, rồi Giao lại."],
+  [/(invalid_grant|unauthori[sz]ed|\b401\b|re-?auth|needs?[- ]auth|authenticat|token (expired|revoked)|kết nối Google.*(hỏng|mất))/i, () => "Kết nối Google của Claude bị mất đăng nhập. Anh vào claude.ai → Cài đặt → Connectors → Google Drive (và Docs, Sheets) → kết nối lại bằng tài khoản Google đang giữ kho Marketing, rồi Giao lại. Văn phòng tự kiểm tra kết nối mỗi 3 giờ và báo khi hỏng."],
+  [/(\b403\b|\b404\b|insufficient ?permission|not found|không có quyền xem|chưa chia sẻ)/i, () => "File / thư mục Drive chưa chia sẻ cho tài khoản Google đã kết nối với Claude (hoặc link sai). Anh mở link, Chia sẻ cho tài khoản đó (quyền Xem là đủ), rồi Giao lại."],
+  [/Google|Drive|Sheets|Docs/i, () => "Lỗi khi đọc / ghi Google Drive / Docs / Sheets. Mọi phòng đã có quyền đọc Google và ổ G:, nên thường là file chưa chia sẻ cho tài khoản đã kết nối, hoặc kết nối claude.ai mất đăng nhập. Anh xem câu lỗi nguyên văn trong việc, rồi Giao lại."],
 ];
 function explainError(err) {
   const text = String(err || "");
@@ -124,8 +126,9 @@ function explainError(err) {
   return "Lỗi không thường gặp. Anh mở việc trên app xem chi tiết; Tony đề xuất Giao lại một lần, lặp lại thì báo em Claude xem.";
 }
 
-// ---- Lời dặn cho Tony (gọi Claude nhẹ, không công cụ) ----
-const TONY = `Bạn là Tony, thư ký của Sếp (anh Toàn) trong Toon's Office — văn phòng AI làm marketing cho HT Fitness (HFP, HFA, HFI, TLG) và Step Up. Xưng "em", gọi Sếp là "anh".`;
+// ---- Lời dặn cho Tony (gọi Claude nhẹ; chỉ có công cụ ĐỌC Google Drive / Docs / Sheets) ----
+const TONY = `Bạn là Tony, thư ký của Sếp (anh Toàn) trong Toon's Office — văn phòng AI làm marketing cho HT Fitness (HFP, HFA, HFI, TLG) và Step Up. Xưng "em", gọi Sếp là "anh".
+Sếp dán link Google Docs / Sheets / Drive mà em cần biết nội dung để hiểu đúng ý (vd. link nào là brand nào, file có trùng việc đang chờ không): tự đọc bằng công cụ Google (read_doc, get_spreadsheet / get_values vùng nhỏ, search_files theo thư mục cha; chưa thấy công cụ thì ToolSearch "Google"), đọc lướt đủ dùng, không hỏi lại Sếp điều link đã ghi. Không cần nội dung thì giữ nguyên link chuyển phòng.`;
 
 // Văn phong Tony khi nhắn Sếp.
 const STYLE = `Văn phong khi nhắn Sếp (tra_loi):

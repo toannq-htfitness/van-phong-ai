@@ -8,7 +8,7 @@
 const { loadConfig, loadRooms } = require("./lib/config");
 const { createStore } = require("./lib/store");
 const { createTelegram } = require("./lib/telegram");
-const { findClaude, runClaude } = require("./lib/claude");
+const { findClaude, runClaude, checkConnectors } = require("./lib/claude");
 const { createEngine } = require("./lib/engine");
 
 const args = process.argv.slice(2);
@@ -49,6 +49,10 @@ async function main() {
       const r = await runClaude({ bin, prompt: "Trả lời đúng một chữ: OK", cwd: dir, timeoutMin: 3, model: cfg.model });
       if (r.ok) console.log(`✓ Claude Code: chạy được (${bin})`);
       else { ok = false; console.log(`✗ Claude Code (${bin}): ${r.error}`); }
+      const g = await checkConnectors(bin);
+      if (g.ok) console.log(`✓ Google (claude.ai): ${g.checked.join(", ")} đều Connected`);
+      else if (g.ok === null) console.log("– Google (claude.ai): không chạy được 'claude mcp list' để kiểm tra");
+      else { ok = false; console.log(`✗ Google (claude.ai): ${g.bad.join("; ")}`); }
     }
     process.exit(ok ? 0 : 1);
   }
@@ -95,6 +99,25 @@ async function main() {
     try { await engine.appChat(); }
     catch (e) { chatOffUntil = Date.now() + 10 * 60000; log(`[chat Tony] ${/tony_chat|PGRST205|404/.test(e.message) ? "chưa có bảng tony_chat: chạy supabase/tony-chat.sql trong Supabase" : e.message}`); }
   }, 4000);
+  // Kết nối Google (claude.ai) của các phòng: kiểm tra lúc mở và mỗi 3 giờ. Hỏng → báo Sếp MỘT lần kèm cách sửa; có lại → báo.
+  let gBad = false;
+  const gCheck = safe("kết nối Google", async () => {
+    const g = await checkConnectors(bin);
+    if (g.ok === null) return;
+    if (!g.ok && !gBad) {
+      gBad = true;
+      log(`⚠ Kết nối Google hỏng: ${g.bad.join("; ")}`);
+      if (tg.enabled) await tg.send(`⚠️ Kết nối Google của các phòng đang hỏng:
+- ${g.bad.join("\n- ")}
+Cách sửa: mở claude.ai → Cài đặt → Connectors → Google Drive / Docs / Sheets → Connect lại (đúng tài khoản Google giữ kho Marketing). Em tự kiểm tra lại mỗi 3 giờ.`).catch(() => {});
+    } else if (g.ok && gBad) {
+      gBad = false;
+      log("✓ Kết nối Google đã có lại");
+      if (tg.enabled) await tg.send("✅ Kết nối Google Drive / Docs / Sheets đã có lại. Việc nào báo lỗi Drive trước đó anh bấm Giao lại.").catch(() => {});
+    } else if (g.ok) log(`✓ Kết nối Google: ${g.checked.join(", ")}`);
+  });
+  gCheck();
+  setInterval(gCheck, 3 * 3600e3);
   const rem = safe("nhắc việc", engine.remind);
   await rem();
   setInterval(rem, 60000);
