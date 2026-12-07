@@ -86,6 +86,31 @@
     return { post: iso(post), due: iso(due), next: iso(next), shoot: iso(shoot), proposed, noTime, waitingShoot, owner };
   }
   const words = { lam: "Duyệt để làm", duyet: "Duyệt đầu ra", dang: "Duyệt phiếu đăng", hoi: "Trả lời", nhap: "Gửi dữ liệu", source: "Chờ gửi source" };
+  const priorities = { 1: "Gấp", 2: "Cao", 3: "Thường", 4: "Thấp", 5: "Đã dời" };
+  function priorityOf(t, date, now, alert) {
+    if (deferred(t, now)) return 5;
+    const manual = Math.max(1, Math.min(4, Number(t.urgency) || 3));
+    const hours = (ts(date.next) - now) / HR;
+    if (alert || manual === 1 || hours <= 6) return 1;
+    if (manual === 2 || hours <= 24) return 2;
+    return manual;
+  }
+  // Hành động ở bảng chỉ đi thẳng đối với duyệt để làm hoặc đầu ra thông thường.
+  // Phiếu đăng và kế hoạch mở bản đầy đủ; không cho duyệt nhầm khi chưa thấy phiếu.
+  function rowActions(t, r) {
+    if (t.status === "loi") return [{ action: "open", label: "Xem lỗi" }];
+    if (t.status !== "cho-sep") return [];
+    if (r.deferred) return [{ action: "undodefer", label: "Hiện lại" }];
+    if (r.kind === "dang") return [{ action: "open", label: "Xem phiếu để duyệt", primary: true }];
+    const defer = { action: "defer", label: "Dời nhắc" };
+    if (r.kind === "lam") return [{ action: "approve", label: "Duyệt để làm", primary: true }, defer];
+    if (r.kind === "duyet") {
+      const plan = ["tach-viec", "luu-thu-vien"].includes(pipe(t)[t.step + 1]);
+      return [{ action: plan ? "open" : "approve", label: plan ? "Xem để duyệt" : "Duyệt đầu ra", primary: true },
+        { action: "note", label: "Yêu cầu sửa" }, defer];
+    }
+    return [{ action: "note", label: ({ hoi: "Trả lời", source: "Gửi source", nhap: "Gửi dữ liệu" })[r.kind], primary: true }, defer];
+  }
   function row(t, now, config) {
     const date = timeline(t, now, config), k = kind(t), prep = t.outputs?._prep || {}, stage = pipe(t)[t.step] || "";
     const sourceNeeded = k === "source" || (k === "hoi" && stage === "edit-video");
@@ -101,13 +126,14 @@
     if (deferred(t, now)) action = "Xem lại " + stamp(t.outputs._defer_until);
     const alert = date.noTime && t.status !== "dang-lam" ? "Nguy cơ lỡ mốc: chọn dời lịch đăng hoặc chỉnh đầu ra." : "";
     const early = (date.post && ts(date.post) >= now + DAY && (stage === "kich-ban" || k === "source" || sourceAt(t) >= t.step && sourceAt(t) >= 0 || ts(date.next) <= now + 2 * DAY)) || alert;
-    return { ...date, deferred: deferred(t, now), urgency: t.urgency, status: t.status, id: t.id, code: "#" + t.id, brand: t.brand, title: short(t.title, 115), action, alert, early: !!early, kind: k, gate: gate(t), canApprove: readyApproval(t, now) };
+    const priority = priorityOf(t, date, now, alert);
+    return { ...date, priority, priorityLabel: priorities[priority], deferred: deferred(t, now), urgency: t.urgency, status: t.status, id: t.id, code: "#" + t.id, brand: t.brand, title: short(t.title, 115), action, alert, early: !!early, kind: k, gate: gate(t), canApprove: readyApproval(t, now) };
   }
   function rows(tasks, now, config) {
     return tasks.filter(open).map((t) => row(t, now, config)).sort((a, b) =>
-      Number(a.deferred) - Number(b.deferred) ||
-      Number(!a.alert) - Number(!b.alert) || (ts(a.next) || Infinity) - (ts(b.next) || Infinity) ||
+      a.priority - b.priority ||
+      Number(!a.alert) - Number(!b.alert) || Number(a.status !== "cho-sep") - Number(b.status !== "cho-sep") || (ts(a.next) || Infinity) - (ts(b.next) || Infinity) ||
       (ts(a.post) || Infinity) - (ts(b.post) || Infinity) || (a.urgency || 3) - (b.urgency || 3) || a.id - b.id);
   }
-  return { hold, initial, kind, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words };
+  return { hold, initial, kind, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions };
 });
