@@ -4,6 +4,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const CFG = window.VP_CONFIG || {};
 const WF = window.VPWorkflow;
 const selectedWork = new Map();
+let workFilter = "all";
 const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey || new URLSearchParams(location.search).has("demo");
 
 let META, ROOMS = {}, tasks = [], tab = "sep", openId = null, brandFilter = "";
@@ -240,19 +241,30 @@ function renderSep() {
   for (const [id, token] of selectedWork) if (!rows.some((r) => r.id === id && r.kind === "lam" && r.canApprove && r.gate === token)) selectedWork.delete(id);
   $("#badge").hidden = !count; $("#badge").textContent = count;
   const columns = ["Mã việc", "Brand", "Đầu ra", "Việc cần tôi làm", "Hạn bước tới", "Ngày đăng"];
-  const table = (name, rs) => `<section class="work-section"><div class="sec-title"><h2>${name}</h2><small>${rs.length} việc</small></div>${
-    rs.length ? `<div class="work-scroll"><table class="work-table" aria-label="${name}"><thead><tr>${columns.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${
-      rs.map((r) => {
-        const pick = r.kind === "lam" && r.canApprove ? `<input type="checkbox" aria-label="Chọn ${r.code}" data-pick-work="${r.id}" ${selectedWork.has(r.id) ? "checked" : ""}>` : "";
-        const action = r.kind === "lam" && r.canApprove ? ` <button class="ghost small" data-work-do="${r.id}">Duyệt để làm</button>` : "";
-        const cells = [`${pick}<button class="ghost small" data-open="${r.id}">${r.code}</button>`, esc(r.brand), `<button class="work-title" data-open="${r.id}">${esc(r.title)}</button>`,
-          `${action || esc(r.action)}${r.alert ? `<small class="work-alert">${esc(r.alert)}</small>` : ""}`, `${esc(WF.stamp(r.next))}${r.proposed ? "<small>Đề xuất</small>" : ""}`, esc(WF.stamp(r.post))];
-        return `<tr>${cells.map((v, i) => `<td data-label="${columns[i]}">${v}</td>`).join("")}</tr>`;
-      }).join("")}</tbody></table></div>` : '<p class="empty">Không có việc.</p>'}</section>`;
+  const byId = new Map(vis.map((t) => [t.id, t]));
+  const groups = [
+    { id: "all", label: "Tất cả", rows },
+    { id: "early", label: "Cần xử lý sớm", rows: rows.filter((r) => r.early) },
+    { id: "today", label: "Có thể hoàn thành hôm nay", rows: rows.filter((r) => !r.early) },
+  ];
+  const shown = groups.find((g) => g.id === workFilter) || groups[0];
+  const table = (rs) => rs.length ? `<div class="work-scroll"><table class="work-table" aria-label="Việc theo thứ tự ưu tiên"><thead><tr>${columns.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${
+    rs.map((r) => {
+      const pick = r.kind === "lam" && r.canApprove ? `<input type="checkbox" aria-label="Chọn ${r.code}" data-pick-work="${r.id}" ${selectedWork.has(r.id) ? "checked" : ""}>` : "";
+      const actions = WF.rowActions(byId.get(r.id), r);
+      const buttons = actions.map((a) =>
+        `<button type="button" class="${a.primary ? "primary" : "ghost"} small" data-work-action="${a.action}" data-id="${r.id}" data-gate="${r.gate}" aria-label="${esc(a.label)} ${r.code}">${esc(a.label)}</button>`).join("");
+      const marker = r.early ? '<small>Cần xử lý sớm</small>' : "";
+      const cells = [`${pick}<button class="ghost small" data-open="${r.id}">${r.code}</button><small class="work-priority wp${r.priority}">${r.priority <= 4 ? `P${r.priority} · ` : ""}${esc(r.priorityLabel)}</small>`,
+        esc(r.brand), `<button class="work-title" data-open="${r.id}">${esc(r.title)}</button>${marker}`,
+        `${actions.some((a) => a.label === r.action) ? "" : esc(r.action)}${r.alert ? `<small class="work-alert">${esc(r.alert)}</small>` : ""}${buttons ? `<div class="work-row-actions">${buttons}</div>` : ""}`,
+        `${esc(WF.stamp(r.next))}${r.proposed ? "<small>Đề xuất</small>" : ""}`, esc(WF.stamp(r.post))];
+      return `<tr>${cells.map((v, i) => `<td data-label="${columns[i]}">${v}</td>`).join("")}</tr>`;
+    }).join("")}</tbody></table></div>` : '<p class="empty">Không có việc.</p>';
   $("#view-sep").innerHTML = `<div class="sec-title"><h2>Nhà Sếp</h2><small>${count} việc chờ anh</small></div>
-    <div class="work-toolbar"><button class="primary small" data-work-batch ${selectedWork.size ? "" : "disabled"}>Duyệt để làm (${selectedWork.size})</button><small>Duyệt nhiều việc, mỗi việc vào hàng chờ riêng.</small></div>
-    ${table("Cần xử lý sớm", rows.filter((r) => r.early))}${table("Có thể hoàn thành hôm nay", rows.filter((r) => !r.early))}
-    ${renderThuKy(vis, now)}`;
+    <div class="work-toolbar"><button class="primary small" data-work-batch ${selectedWork.size ? "" : "disabled"}>Duyệt để làm (${selectedWork.size})</button><small>Thứ tự: Gấp → Cao → Thường → Thấp → Đã dời</small></div>
+    <div class="work-filters" role="group" aria-label="Lọc nhóm việc">${groups.map((g) => `<button type="button" class="${g.id === shown.id ? "primary" : "ghost"} small" data-work-filter="${g.id}" aria-pressed="${g.id === shown.id}">${g.label} (${g.rows.length})</button>`).join("")}</div>
+    <section class="work-section">${table(shown.rows)}</section>${renderThuKy(vis, now)}`;
 }
 
 function renderPhong() {
@@ -510,16 +522,40 @@ function wire() {
     const btn = $("#view-sep [data-work-batch]"); btn.disabled = !selectedWork.size; btn.textContent = `Duyệt để làm (${selectedWork.size})`;
   });
   $("#view-sep").addEventListener("click", async (e) => {
-    const btn = e.target.closest("[data-work-do], [data-work-batch]"); if (!btn) return;
-    const id = +btn.dataset.workDo;
-    const one = tasks.find((t) => t.id === id);
-    const ids = id ? (one ? [[id, WF.gate(one)]] : []) : [...selectedWork];
+    const filter = e.target.closest("[data-work-filter]");
+    if (filter) { workFilter = filter.dataset.workFilter; renderSep(); return; }
+    const rowBtn = e.target.closest("[data-work-action]");
+    if (rowBtn) {
+      const t = taskById(+rowBtn.dataset.id);
+      const what = rowBtn.dataset.workAction;
+      if (!t || WF.gate(t) !== rowBtn.dataset.gate) { toast("Việc vừa thay đổi. Đang tải lại."); return reload(); }
+      const r = WF.row(t, Date.now(), META.thoi_gian_chuan_bi_gio);
+      if (!WF.rowActions(t, r).some((a) => a.action === what)) { toast("Việc không còn ở bước này."); return reload(); }
+      if (what === "open" || what === "note") { await openTask(t.id); if (what === "note") $("#note")?.focus(); return; }
+      rowBtn.disabled = true;
+      try {
+        if (what === "approve") {
+          await boss.approve(t);
+          selectedWork.delete(t.id);
+          api.event?.(t.id, "sep-duyet", t.room, r.kind === "lam" ? "Duyệt để làm" : "Duyệt đầu ra").catch?.(() => {});
+          toast(r.kind === "lam" ? "Đã duyệt để làm." : "Đã duyệt đầu ra.");
+        } else {
+          const delay = what === "defer";
+          await api.update(t.id, { outputs: { ...t.outputs, _defer_until: delay ? new Date(Date.now() + 864e5).toISOString() : null } }, cas(t));
+          toast(delay ? "Đã dời nhắc 24 giờ, không đổi lịch." : "Đã hiện lại.");
+        }
+      } catch (err) { toast(err.message || "Không cập nhật được việc."); }
+      finally { await reload(); rowBtn.disabled = false; }
+      return;
+    }
+    const btn = e.target.closest("[data-work-batch]"); if (!btn) return;
+    const ids = [...selectedWork];
     btn.disabled = true;
     let ok = 0;
     for (const [id, token] of ids) {
-      const t = tasks.find((x) => x.id === id);
+      const t = taskById(id);
       if (!t || !WF.initial(t) || WF.gate(t) !== token) continue;
-      try { await boss.approve(t); ok++; selectedWork.delete(id); api.event?.(t.id, "sep-duyet", t.room, "Duyệt để làm").catch?.(() => {}); } catch { /* hàng này đã đổi, không duyệt nhầm bước khác */ }
+      try { await boss.approve(t); ok++; selectedWork.delete(id); api.event?.(t.id, "sep-duyet", t.room, "Duyệt để làm").catch?.(() => {}); } catch { /* hàng đã đổi */ }
     }
     toast(`Đã duyệt để làm ${ok}/${ids.length} việc.`); await reload(); btn.disabled = false;
   });

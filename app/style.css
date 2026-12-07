@@ -270,3 +270,12 @@ button:disabled { opacity: .5; cursor: default; }
   .work-table td::before { content:attr(data-label); display:block; margin-bottom:2px; font-size:.73rem; opacity:.75; }
   .work-table button { white-space:normal; }
 }
+
+.work-filters,.work-row-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.work-filters { margin:0 0 10px; }
+.work-row-actions { margin-top:6px; }
+.work-table .work-priority { display:table; padding:2px 7px; border-radius:12px; font-weight:700; }
+.work-table .wp1 { color:var(--u1); background:var(--u1-bg); }
+.work-table .wp2 { color:var(--u2); background:var(--u2-bg); }
+.work-table .wp3 { color:var(--u3); background:var(--u3-bg); }
+.work-table .wp4,.work-table .wp5 { color:var(--u4); background:var(--u4-bg); }
