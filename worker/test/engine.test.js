@@ -377,7 +377,7 @@ async function run() {
   assert.equal(store.rows.get(km.id).room, "brief-thang", "sau kế hoạch tháng là brief quay tháng");
   await engM.tick(); await engM.idle();
   const pbr = fs.readFileSync(path.join(kmDir, "brief-thang", "_prompt.txt"), "utf8");
-  assert.ok(pbr.includes("18uvVXW1XJFO-yXIdNHVXopXw8OZwyRKH") && pbr.includes("BRIEF <BRAND> MM.YY") && pbr.includes("text/html"), "brief tháng: thư mục Drive, tên file, tạo Google Doc qua connector");
+  assert.ok(pbr.includes("18uvVXW1XJFO-yXIdNHVXopXw8OZwyRKH") && pbr.includes("<BRAND> | Brief quay") && pbr.includes("1PqGRAaFwXGaY89ku4cAlurUFsJORtwvjT0MG7b0s5NI") && !pbr.includes("1BtYLi9WSWyx1SI8CkK6pDBGC8EgobrWzyFBeXThOTNY") && pbr.includes("text/html"), "brief tháng: thư mục Drive, tên file, tạo Google Doc qua connector");
   assert.ok(pbr.includes("sub-agent") && pbr.includes("haiku"), "lời dặn chung: việc phụ giao model nhỏ");
   await engM.boss.approve(km.id);
   assert.equal(store.rows.get(km.id).status, "xong");
