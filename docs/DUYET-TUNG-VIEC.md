@@ -4,7 +4,7 @@
 
 ## Cách dùng
 
-1. **Tony / Nhà Sếp:** xem Cần xử lý sớm và Có thể hoàn thành hôm nay. Một dòng là một đầu ra độc lập. Video đăng nhiều Page theo cùng phiếu vẫn là một việc; brief, quay, dựng và duyệt nằm cùng quy trình.
+1. **Tony / Nhà Sếp:** mặc định xem tất cả việc từ Gấp đến Đã dời; trong cùng mức, xem việc chờ anh và hạn bước gần trước. Có thể lọc Cần xử lý sớm hoặc Có thể hoàn thành hôm nay. Bấm nút ngay trên từng dòng; phiếu đăng vẫn mở chi tiết trước khi duyệt. Một dòng là một đầu ra độc lập. Video đăng nhiều Page theo cùng phiếu vẫn là một việc; brief, quay, dựng và duyệt nằm cùng quy trình.
 2. **Duyệt để làm:** chọn một hoặc nhiều việc đề xuất trong Nhà Sếp. Mỗi việc vào hàng chờ riêng. Nút Giao việc trên app hoặc xác nhận đề xuất của Tony đã là thao tác giao trực tiếp, không có lần duyệt để làm thứ hai. Việc tự tạo theo lịch và việc tách từ kế hoạch chờ duyệt.
 3. **Chờ dữ liệu không chiếm hàng:** quy trình kịch bản → quay → dựng dùng cổng gửi source hiện có. Điền mốc quay, hạn source, vật liệu và người gửi trong Mốc chuẩn bị. Đến cổng này gửi link/source để chuyển sang dựng. Mốc tính lùi có nhãn đề xuất; không tự sửa lịch quay/lịch đăng. Nếu không đủ thời gian, chọn đổi giờ đăng trong chi tiết hoặc chỉnh yêu cầu đầu ra.
 4. **Duyệt đầu ra** xác nhận kết quả của một phòng. **Duyệt phiếu đăng** là nút riêng trong chi tiết. Bảng và Telegram không lặp nguyên văn caption/media. Mở chi tiết để xem toàn văn. Telegram chưa có URL app có thể mở nội dung đầy đủ theo từng phần.
