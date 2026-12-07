@@ -2,12 +2,12 @@
   "name": "van-phong-ai-worker",
   "version": "1.0.0",
   "private": true,
-  "description": "Worker Văn phòng AI: nhận việc từ Supabase, gọi Claude Code chạy skill, nhắc qua Telegram. Không dùng thư viện ngoài.",
+  "description": "Worker VÄƒn phÃ²ng AI: nháº­n viá»‡c tá»« Supabase, gá»i Claude Code cháº¡y skill, nháº¯c qua Telegram. KhÃ´ng dÃ¹ng thÆ° viá»‡n ngoÃ i.",
   "scripts": {
     "start": "node worker.js",
     "kiem-tra": "node worker.js --kiem-tra",
     "tim-chat-id": "node worker.js --tim-chat-id",
-    "test": "node test/engine.test.js && node test/library.test.js && node --test test/workflow.test.js test/calendar.test.js test/customer-insights.test.js test/pancake-feed.test.js"
+    "test": "node test/engine.test.js && node test/library.test.js && node --test test/workflow.test.js test/hang-cho.test.js test/calendar.test.js test/customer-insights.test.js test/pancake-feed.test.js"
   },
   "engines": { "node": ">=18" }
 }

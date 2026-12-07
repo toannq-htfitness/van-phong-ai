@@ -136,6 +136,7 @@ Cách sửa: mở claude.ai → Cài đặt → Connectors → Google Drive / Do
     tg.api("setMyCommands", { commands: [
       { command: "tony", description: "Bản tin của Tony: việc chờ anh, các phòng, nhịp làm việc" },
       { command: "ds", description: "Việc đang chờ anh, gấp nhất ở trên" },
+      { command: "hang", description: "Hàng chờ các phòng: ưu tiên, chạy ngay, tạm dừng, hủy" },
       { command: "token", description: "Hạn mức Claude và đề xuất tiết kiệm" },
       { command: "danhgia", description: "Đánh giá nội dung: win / flop" },
     ] }).catch(() => {});

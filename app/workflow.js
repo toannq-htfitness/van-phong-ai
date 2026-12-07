@@ -15,9 +15,47 @@
   };
   const stamp = (v) => v ? new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "—";
   const open = (t) => !["xong", "huy"].includes(t.status);
-  const initial = (t) => t.status === "cho-sep" && t.step === 0 && t.outputs?._approval === "todo";
+  // Chờ Sếp duyệt để làm: việc mới (bước 0) hoặc việc Sếp bấm Tạm dừng giữa chừng (bước bất kỳ).
+  const initial = (t) => t.status === "cho-sep" && t.outputs?._approval === "todo";
   const deferred = (t, now) => ts(t.outputs?._defer_until) > now;
   const hold = (t) => ({ ...t, status: "cho-sep", outputs: { ...t.outputs, _approval: "todo" } });
+  // ---- Hàng chờ (07/12/2026): KHÔNG việc nào tự chạy khi Sếp chưa duyệt ----
+  // Việc đã bắt đầu (qua bước đầu, hoặc Sếp yêu cầu sửa) thì chạy tiếp các bước của nó; việc mới phải có _approval = approved.
+  const started = (t) => (t.step || 0) > 0 || !!t.outputs?._reuse;
+  const approved = (t) => started(t) || t.outputs?._approval === "approved";
+  const needsApproval = (t) => t.status === "cho" && t.room !== "nha-sep" && !approved(t);
+  const paused = (t) => initial(t) && started(t);
+  const pinned = (t) => ts(t.outputs?._pin);
+  const rush = (t) => !!t.outputs?._rush;
+  // Phòng chỉ nhận việc MỚI khi việc trước nó đã làm ở phòng đó xong hết các bước (xong / hủy).
+  // Việc đang giữa quy trình luôn được làm tiếp (không kẹt chéo). Sếp bấm "Chạy ngay" thì bỏ qua luật này.
+  // Việc Sếp tạm dừng không giữ phòng. Phòng nội bộ (code) và Nhà Sếp không tính.
+  const FREE_ROOMS = new Set(["nha-sep", "tach-viec", "luu-thu-vien"]);
+  function roomHolders(tasks) {
+    const m = new Map();
+    for (const t of tasks) {
+      if (!open(t) || paused(t) || (t.status === "cho-sep" && initial(t))) continue;
+      const a = pipe(t), used = a.slice(0, t.step || 0);
+      if (["dang-lam", "loi"].includes(t.status) || (t.status === "cho-sep" && t.ask)) used.push(a[t.step || 0]);
+      for (const r of new Set(used)) if (r && !FREE_ROOMS.has(r)) m.set(r, [...(m.get(r) || []), t.id]);
+    }
+    return m;
+  }
+  function waitingOn(t, tasks, holders = roomHolders(tasks)) {
+    if (started(t) || rush(t) || FREE_ROOMS.has(t.room)) return [];
+    return (holders.get(t.room) || []).filter((id) => id !== t.id).sort((a, b) => a - b);
+  }
+  // Nút điều phối của Sếp. Trả về các trường cần ghi; null = không áp dụng ở trạng thái này.
+  function queueAction(t, action, now) {
+    const o = t.outputs || {};
+    if (action === "cancel") return open(t) && t.status !== "dang-lam" ? { status: "huy" } : null;
+    if (action === "approverush") { const f = approve(t, now); return f && initial(t) ? { ...f, outputs: { ...f.outputs, _rush: true, _pin: iso(now) } } : null; }
+    if (t.status !== "cho") return null;
+    if (action === "top") return { outputs: { ...o, _pin: pinned(t) ? null : iso(now) } };
+    if (action === "rush") return { outputs: { ...o, _rush: true, _pin: iso(now) } };
+    if (action === "pause") return { status: "cho-sep", outputs: { ...o, _approval: "todo", _rush: null, _pin: null, _paused: iso(now) } };
+    return null;
+  }
   const pipe = (t) => t.pipeline || [];
   const sourceAt = (t) => {
     const a = pipe(t), n = a.indexOf("edit-video"), k = a.indexOf("kich-ban");
@@ -33,14 +71,14 @@
   const readyApproval = (t, now) => t.status === "cho-sep" && !deferred(t, now) && ["lam", "duyet", "dang"].includes(kind(t));
   function approve(t, now) {
     if (!readyApproval(t, now)) return null;
-    return initial(t) ? { status: "cho", boss_note: null, outputs: { ...t.outputs, _approval: "approved" } }
+    return initial(t) ? { status: "cho", boss_note: null, outputs: { ...t.outputs, _approval: "approved", _paused: null } }
       : { status: "cho", boss_note: null, step: t.step + 1 };
   }
   // Nút cũ không được duyệt nhầm bước mới; token thay khi nội dung, phiếu hoặc lịch thay đổi.
   function answer(t, text) {
     const k = kind(t);
     if (t.status !== "cho-sep" || !["hoi", "nhap", "source"].includes(k) || !String(text || "").trim()) return null;
-    if (t.ask) return { status: "cho", ask: null, boss_note: text };
+    if (t.ask) return { status: "cho", ask: null, boss_note: text, outputs: { ...t.outputs, _approval: "approved" } };
     const fields = { status: "cho", step: t.step + 1, boss_note: text };
     if (k === "source") fields.outputs = { ...t.outputs, _sources: { ...t.outputs?._sources, [t.step + 1]: text } };
     return fields;
@@ -99,11 +137,16 @@
   // Phiếu đăng và kế hoạch mở bản đầy đủ; không cho duyệt nhầm khi chưa thấy phiếu.
   function rowActions(t, r) {
     if (t.status === "loi") return [{ action: "open", label: "Xem lỗi" }];
+    if (t.status === "cho" && t.room !== "nha-sep") return [
+      { action: "top", label: pinned(t) ? "Bỏ ưu tiên" : "Ưu tiên lên đầu" },
+      ...(rush(t) ? [] : [{ action: "rush", label: "Chạy ngay" }]),
+      { action: "pause", label: "Tạm dừng" }, { action: "cancel", label: "Hủy" }];
     if (t.status !== "cho-sep") return [];
     if (r.deferred) return [{ action: "undodefer", label: "Hiện lại" }];
     if (r.kind === "dang") return [{ action: "open", label: "Xem phiếu để duyệt", primary: true }];
     const defer = { action: "defer", label: "Dời nhắc" };
-    if (r.kind === "lam") return [{ action: "approve", label: "Duyệt để làm", primary: true }, defer];
+    if (r.kind === "lam") return [{ action: "approve", label: paused(t) ? "Chạy tiếp" : "Duyệt để làm", primary: true },
+      { action: "approverush", label: paused(t) ? "Chạy tiếp ngay" : "Duyệt, chạy ngay" }, defer, { action: "cancel", label: "Hủy" }];
     if (r.kind === "duyet") {
       const plan = ["tach-viec", "luu-thu-vien"].includes(pipe(t)[t.step + 1]);
       return [{ action: plan ? "open" : "approve", label: plan ? "Xem để duyệt" : "Duyệt đầu ra", primary: true },
@@ -111,10 +154,12 @@
     }
     return [{ action: "note", label: ({ hoi: "Trả lời", source: "Gửi source", nhap: "Gửi dữ liệu" })[r.kind], primary: true }, defer];
   }
-  function row(t, now, config) {
+  function row(t, now, config, holders) {
     const date = timeline(t, now, config), k = kind(t), prep = t.outputs?._prep || {}, stage = pipe(t)[t.step] || "";
     const sourceNeeded = k === "source" || (k === "hoi" && stage === "edit-video");
-    let action = t.status === "cho-sep" ? words[k] : ({ cho: "Đã xếp hàng", "dang-lam": "Đang làm", loi: "Xem lỗi" }[t.status] || "");
+    const wait = t.status === "cho" && holders ? waitingOn(t, null, holders) : [];
+    let action = t.status === "cho-sep" ? (paused(t) ? "Đã tạm dừng · bấm Chạy tiếp" : words[k]) : ({ cho: "Đã xếp hàng", "dang-lam": "Đang làm", loi: "Xem lỗi" }[t.status] || "");
+    if (t.status === "cho") action += (pinned(t) ? " · ưu tiên" : "") + (rush(t) ? " · chạy ngay" : "") + (wait.length ? ` · phòng chờ ${wait.map((x) => "#" + x).join(", ")} xong` : "");
     if (k === "duyet" && t.status === "cho-sep") {
       const nextRoom = pipe(t)[t.step + 1], prevRoom = pipe(t)[t.step - 1];
       if (nextRoom === "tach-viec") action += " · Tạo các việc chờ duyệt";
@@ -127,13 +172,20 @@
     const alert = date.noTime && t.status !== "dang-lam" ? "Nguy cơ lỡ mốc: chọn dời lịch đăng hoặc chỉnh đầu ra." : "";
     const early = (date.post && ts(date.post) >= now + DAY && (stage === "kich-ban" || k === "source" || sourceAt(t) >= t.step && sourceAt(t) >= 0 || ts(date.next) <= now + 2 * DAY)) || alert;
     const priority = priorityOf(t, date, now, alert);
-    return { ...date, priority, priorityLabel: priorities[priority], deferred: deferred(t, now), urgency: t.urgency, status: t.status, id: t.id, code: "#" + t.id, brand: t.brand, title: short(t.title, 115), action, alert, early: !!early, kind: k, gate: gate(t), canApprove: readyApproval(t, now) };
+    return { ...date, priority, priorityLabel: priorities[priority], deferred: deferred(t, now), urgency: t.urgency, status: t.status, id: t.id, code: "#" + t.id, brand: t.brand, title: short(t.title, 115), action, alert, early: !!early, kind: k, gate: gate(t), canApprove: readyApproval(t, now), paused: paused(t), pinned: !!pinned(t), rush: rush(t), waitingOn: wait };
+  }
+  // Thứ tự phòng nhận việc: việc Sếp bấm "Ưu tiên lên đầu" / "Chạy ngay" (bấm sau cùng lên trước) → thứ tự thường.
+  function queueOrder(tasks, now, config) {
+    const order = rows(tasks, now, config).map((r) => r.id);
+    return [...tasks].sort((a, b) => (pinned(b) || 0) - (pinned(a) || 0) || order.indexOf(a.id) - order.indexOf(b.id));
   }
   function rows(tasks, now, config) {
-    return tasks.filter(open).map((t) => row(t, now, config)).sort((a, b) =>
+    const holders = roomHolders(tasks);
+    return tasks.filter(open).map((t) => row(t, now, config, holders)).sort((a, b) =>
       a.priority - b.priority ||
       Number(!a.alert) - Number(!b.alert) || Number(a.status !== "cho-sep") - Number(b.status !== "cho-sep") || (ts(a.next) || Infinity) - (ts(b.next) || Infinity) ||
       (ts(a.post) || Infinity) - (ts(b.post) || Infinity) || (a.urgency || 3) - (b.urgency || 3) || a.id - b.id);
   }
-  return { hold, initial, kind, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions };
+  return { hold, initial, kind, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
+    started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder };
 });

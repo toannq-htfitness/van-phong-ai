@@ -217,9 +217,29 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
 
   let claiming = false;
   async function tick() {
-    if (claiming || now() < pausedUntil || running.size >= 1) return false;
+    if (claiming) return false;
     claiming = true;
-    try { return await claimReady(); } finally { claiming = false; }
+    try {
+      await holdUnapproved();
+      if (now() < pausedUntil || running.size >= 1) return false;
+      return await claimReady();
+    } finally { claiming = false; }
+  }
+  // Việc mới vào hàng chờ mà Sếp chưa duyệt (giao trên app, Tony, định kỳ, Thư ký…) → chuyển sang "chờ duyệt để làm"
+  // và nhắn Sếp kèm nút. Không phòng nào nhận việc chưa duyệt (claimReady lọc lần nữa).
+  async function holdUnapproved() {
+    if (typeof store.list !== "function") return;
+    const fresh = (await store.list({ status: "eq.cho", step: "eq.0" })).filter(WF.needsApproval);
+    let held = 0;
+    for (const t of fresh) {
+      const h = WF.hold(t);
+      if (await store.patch(t.id, { status: h.status, outputs: h.outputs }, { status: "cho", step: 0 })) {
+        held++;
+        await store.event(t.id, "cho-duyet", t.room, "Vào hàng chờ, đợi Sếp duyệt để làm");
+        log(`⏸ Việc #${t.id} chờ Sếp duyệt để làm`);
+      }
+    }
+    if (held) await announceNew();
   }
   async function claimReady() {
     const busy = new Set([...running.values()].map((r) => r.room));
@@ -227,7 +247,16 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     const chromeBusy = [...busy].some(isChrome);
     const free = await driveGate(workerRooms().filter((r) => !busy.has(r) && !(chromeBusy && isChrome(r))));
     const options = typeof store.queueCandidates === "function" ? await store.queueCandidates(free) : null;
-    const t = options ? WF.rows(options, now(), meta.prepHours).map((r) => options.find((o) => o.id === r.id)).find((x) => !WF.deferred(x, now())) : await store.nextTask(free);
+    let t;
+    if (options) {
+      // Chỉ việc Sếp đã duyệt; phòng còn giữ việc chưa xong hết các bước thì việc mới đợi (trừ việc Sếp bấm Chạy ngay).
+      const holders = WF.roomHolders(typeof store.openBrief === "function" ? await store.openBrief() : options);
+      t = WF.queueOrder(options.filter((x) => WF.approved(x) && !WF.deferred(x, now())), now(), meta.prepHours)
+        .find((x) => !WF.waitingOn(x, null, holders).length);
+    } else {
+      t = await store.nextTask(free);
+      if (t && !WF.approved(t)) t = null;
+    }
     if (!t) return false;
     const claimed = await store.claim(t.id);
     if (!claimed) return false;
@@ -629,16 +658,36 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     const u = new URL(cfg.appUrl); u.searchParams.set("viec", id); return u.toString();
   }
   const detailBtn = (r) => ({ text: "Xem chi tiết", ...(detailUrl(r.id) ? { url: detailUrl(r.id) } : { callback_data: `xem:${r.id}` }) });
-  const controls = (r) => [
-    ...(r.canApprove && r.kind !== "dang" ? [{ text: r.kind === "lam" ? "Duyệt để làm" : "Duyệt đầu ra", callback_data: `ok:${r.id}:${r.gate}` }] : []),
-    detailBtn(r),
-    ...(r.status !== "cho-sep" || r.kind === "dang" || r.deferred ? [] : [{ text: "Dời nhắc 24h", callback_data: `doi:${r.id}:${r.gate}` }]),
-    ...(r.status === "cho-sep" && ["hoi", "source", "nhap"].includes(r.kind) ? [{ text: "Gửi dữ liệu", callback_data: `tl:${r.id}:${r.gate}` }] : []),
-  ];
+  // Nút trên mỗi lời nhắc: hàng 1 = việc chính, hàng 2 = điều phối (ưu tiên / chạy ngay / tạm dừng / hủy).
+  // Telegram gom 4 việc một tin nên nút đầu mỗi hàng ghi mã việc.
+  const QUEUE_BTN = { top: "⬆ Ưu tiên", untop: "Bỏ ưu tiên", rush: "⚡ Chạy ngay", pause: "⏸ Tạm dừng", cancel: "✖ Hủy" };
+  const controlRows = (r) => {
+    const q = (a, label) => ({ text: label, callback_data: `q:${r.id}:${a}:${r.gate}` });
+    if (r.status === "cho") return [[{ ...detailBtn(r), text: `#${r.id} Xem` }, q("top", r.pinned ? QUEUE_BTN.untop : QUEUE_BTN.top), ...(r.rush ? [] : [q("rush", QUEUE_BTN.rush)])], [q("pause", QUEUE_BTN.pause), q("cancel", QUEUE_BTN.cancel)]];
+    const main = [
+      ...(r.canApprove && r.kind !== "dang" ? [{ text: r.kind === "lam" ? (r.paused ? "▶ Chạy tiếp" : "✅ Duyệt để làm") : "Duyệt đầu ra", callback_data: `ok:${r.id}:${r.gate}` }] : []),
+      detailBtn(r),
+      ...(r.status !== "cho-sep" || r.kind === "dang" || r.deferred ? [] : [{ text: "Dời nhắc 24h", callback_data: `doi:${r.id}:${r.gate}` }]),
+      ...(r.status === "cho-sep" && ["hoi", "source", "nhap"].includes(r.kind) ? [{ text: "Gửi dữ liệu", callback_data: `tl:${r.id}:${r.gate}` }] : []),
+    ];
+    const extra = r.kind === "lam" && r.canApprove ? [[q("approverush", r.paused ? "⚡ Chạy tiếp ngay" : "⚡ Duyệt, chạy ngay"), q("cancel", QUEUE_BTN.cancel)]] : [];
+    return [main, ...extra].map((row, i) => i === 0 && row[0] ? [{ ...row[0], text: `#${r.id} ${row[0].text}` }, ...row.slice(1)] : row);
+  };
+  const controls = (r) => controlRows(r).flat();
   const line = (r) => `<b>${r.code} · ${esc(r.brand)} · ${esc(r.title)}</b>\n${esc(r.action)} · Hạn ${esc(WF.stamp(r.next))}${r.proposed ? " (đề xuất)" : ""} · Đăng ${esc(WF.stamp(r.post))}${r.alert ? `\n${esc(r.alert)}` : ""}`;
   async function notifyBoss(t, silent) {
     const r = summary(t);
-    await tg.send(line(r), [controls(r)], silent ? { disable_notification: true } : {});
+    await tg.send(line(r), controlRows(r), silent ? { disable_notification: true } : {});
+  }
+  // Lời nhắc việc mới chờ duyệt để làm: gửi ngay (giờ yên lặng thì gửi không chuông), mỗi việc một lần.
+  async function announceNew() {
+    if (!tg.enabled) return;
+    const list = (await store.list({ status: "eq.cho-sep" })).filter((t) => WF.kind(t) === "lam" && !t.last_reminded_at && !t.outputs?._paused && !WF.deferred(t, now()));
+    for (const t of list.slice(0, 8)) {
+      const r = summary(t);
+      await tg.send(`🆕 Việc mới chờ anh duyệt\n${line(r)}\n<i>Chưa duyệt thì không phòng nào làm.</i>`, [...controlRows(r), ...appBtn()], quiet() ? { disable_notification: true } : {});
+      await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
+    }
   }
   async function telegramDetails(t) {
     const url = detailUrl(t.id);
@@ -688,6 +737,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   async function remind() {
     try { await cleanPreviews(); } catch (e) { log(`[dọn preview] ${e.message}`); }
     if (!tg.enabled) return;
+    await announceNew();
     const list = await store.list({ status: "eq.cho-sep" });
     const fresh = [];
     for (const t of list) {
@@ -726,7 +776,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       const visible = rs.slice(0, cap);
       for (let i = 0; i < visible.length; i += 4) {
         const group = visible.slice(i, i + 4);
-        await tg.send(`${heading} · <b>${name}</b> (${rs.length})\n\n${group.map(line).join("\n\n")}`, [...group.map(controls), ...appBtn()]);
+        await tg.send(`${heading} · <b>${name}</b> (${rs.length})\n\n${group.map(line).join("\n\n")}`, [...group.flatMap(controlRows), ...appBtn()]);
       }
     }
     for (const item of tail) await tg.send(item.text, item.buttons);
@@ -1004,7 +1054,7 @@ ${esc(list)}
       else sent.push(`#${id} không còn lỗi`);
     }
     fs.unlinkSync(f);
-    return tg.send(`✅ Xong.${made.length ? `\nĐã giao:\n${made.map((x) => `- ${x}`).join("\n")}` : ""}${sent.length ? `\nĐã gửi phòng:\n${sent.map((x) => `- ${x}`).join("\n")}` : ""}`, appBtn());
+    return tg.send(`✅ Xong.${made.length ? `\nĐã tạo (em nhắn nút duyệt ngay, anh duyệt thì phòng mới làm):\n${made.map((x) => `- ${x}`).join("\n")}` : ""}${sent.length ? `\nĐã gửi phòng:\n${sent.map((x) => `- ${x}`).join("\n")}` : ""}`, appBtn());
     } finally { orderBusy.delete(key); }
   }
   // Yêu cầu sửa qua Telegram: Tony viết lại cho rõ rồi mới chuyển phòng (kèm nguyên văn Sếp).
@@ -1088,6 +1138,17 @@ ${esc(list)}
       if (u) await store.event(id, "sep-duyet", t.room, "Sếp duyệt");
       return u;
     },
+    // Điều phối hàng chờ: top (ưu tiên lên đầu / bỏ), rush (chạy ngay, không chờ phòng), pause (tạm dừng), cancel, approverush.
+    async queue(id, action, gate) {
+      const t = await store.get(id);
+      if (!t) throw new Error(`Không có việc #${id}`);
+      checkGate(t, gate);
+      const fields = WF.queueAction(t, action, now());
+      if (!fields) throw new Error(t.status === "dang-lam" ? `Việc #${id} đang làm, không đổi được lúc này.` : `Việc #${id} không còn ở hàng chờ (đang: ${t.status}).`);
+      const u = await store.patch(id, fields, guard(t));
+      if (u) await store.event(id, "sep-dieu-phoi", t.room, { top: WF.pinned(u) ? "Sếp đưa lên đầu hàng" : "Sếp bỏ ưu tiên", rush: "Sếp cho chạy ngay", pause: "Sếp tạm dừng", cancel: "Sếp hủy", approverush: "Sếp duyệt, chạy ngay" }[action]);
+      return u;
+    },
     async revise(id, note, gate) {
       const t = await mustWait(id);
       checkGate(t, gate);
@@ -1109,13 +1170,44 @@ ${esc(list)}
     },
   };
 
+  // Sau khi duyệt / điều phối: việc đứng thứ mấy, phòng có đang chờ việc trước xong không.
+  async function queueNote(t) {
+    if (t.status !== "cho" || typeof store.openBrief !== "function") return "";
+    try {
+      const open = await store.openBrief(), wait = WF.waitingOn(t, open);
+      const ahead = WF.queueOrder(open.filter((x) => x.status === "cho" && WF.approved(x)), now(), meta.prepHours).findIndex((x) => x.id === t.id);
+      return [wait.length ? `\nPhòng ${roomName(t.room)} đang chờ ${wait.map((x) => "#" + x).join(", ")} xong hết các bước mới nhận việc này (bấm ⚡ Chạy ngay nếu cần gấp).` : "",
+        ahead > 0 ? `\nĐứng thứ ${ahead + 1} trong hàng chờ (/hang để xem, đổi thứ tự).` : ""].join("");
+    } catch { return ""; }
+  }
+  async function listQueue() {
+    const open = typeof store.openBrief === "function" ? await store.openBrief() : [];
+    const ids = WF.queueOrder(open.filter((x) => x.status === "cho" && x.room !== "nha-sep"), now(), meta.prepHours).map((x) => x.id);
+    if (!ids.length) return tg.send("📋 Hàng chờ trống. Việc mới sẽ nhắn anh duyệt trước khi làm.", appBtn());
+    const full = await store.list({ id: `in.(${ids.join(",")})` });
+    const holders = WF.roomHolders(open);
+    const rs = ids.map((id) => full.find((x) => x.id === id)).filter(Boolean).map((t) => WF.row(t, now(), meta.prepHours, holders));
+    for (let i = 0; i < rs.length; i += 4) {
+      const g = rs.slice(i, i + 4);
+      await tg.send(`📋 Hàng chờ (${rs.length}, phòng nhận theo thứ tự này)\n\n${g.map((r, j) => `${i + j + 1}. ${line(r)}`).join("\n\n")}`, [...g.flatMap(controlRows), ...appBtn()]);
+    }
+  }
+
   async function onTelegram(ev) {
     if (ev.kind === "callback") {
       const [act, idS, gate] = ev.data.split(":"); const id = +idS;
       if (act === "ok") {
         if (!gate) { const t = await mustWait(id); return telegramDetails(t); }
         const u = await boss.approve(id, gate);
-        return tg.send(u ? `Đã duyệt việc #${id}.` : "Việc vừa đổi, mở chi tiết rồi thử lại.");
+        return tg.send(u ? `Đã duyệt việc #${id}.${await queueNote(u)}` : "Việc vừa đổi, mở chi tiết rồi thử lại.");
+      }
+      if (act === "q") {
+        const [, , what, g] = ev.data.split(":");
+        const u = await boss.queue(id, what, g);
+        if (!u) return tg.send("Việc vừa đổi, mở chi tiết rồi thử lại.");
+        const done = { top: WF.pinned(u) ? `Đã đưa #${id} lên đầu hàng chờ.` : `Đã bỏ ưu tiên #${id}.`, rush: `#${id} chạy ngay khi tới lượt, không chờ việc trước của phòng.`,
+          pause: `Đã tạm dừng #${id}. Bấm Chạy tiếp khi muốn làm lại.`, cancel: `Đã hủy #${id}.`, approverush: `Đã duyệt #${id}, chạy ngay khi tới lượt.` }[what] || "Đã cập nhật.";
+        return tg.send(done + (["top", "rush", "approverush"].includes(what) ? await queueNote(u) : ""));
       }
       if (act === "sua" || act === "tl") {
         const t = await mustWait(id); checkGate(t, gate);
@@ -1144,11 +1236,11 @@ ${esc(list)}
       }
       if (act === "tg") return confirmOrder(ev.data.split(":")[1]);
       if (act === "tb") { try { fs.unlinkSync(orderFile(ev.data.split(":")[1])); } catch { /* đã xử lý */ } return tg.send("Đã bỏ đề xuất của Tony."); }
-      if (act === "bt") { const [, tid, i] = ev.data.split(":"); const row = await variant(+tid, +i); return tg.send(`Đã giao làm biến thể: #${row.id} ${esc(row.title)} (mức Cao).`, appBtn()); }
+      if (act === "bt") { const [, tid, i] = ev.data.split(":"); const row = await variant(+tid, +i); return tg.send(`Đã tạo biến thể: #${row.id} ${esc(row.title)} (mức Cao), chờ anh duyệt để làm.`, appBtn()); }
       if (act === "tao") {
         const [, flow, brand] = ev.data.split(":");
         const t = await createFromCadence(flow, brand);
-        return tg.send(t ? `Đã tạo việc #${t.id} ${esc(t.title)} (mức Cao).` : "Việc này đã có rồi, không tạo thêm.", appBtn());
+        return tg.send(t ? `Đã tạo việc #${t.id} ${esc(t.title)} (mức Cao), chờ anh duyệt để làm.` : "Việc này đã có rồi, không tạo thêm.", appBtn());
       }
       return;
     }
@@ -1163,12 +1255,13 @@ ${esc(list)}
     if (/^\/token/.test(ev.text)) { await usageNow(); return; }
     if (/^\/danhgia/.test(ev.text)) { const t = await createEvaluation(null, { manual: true }); return tg.send(t ? `Đã giao đánh giá nội dung (việc #${t.id}), xong Tony báo win / flop.` : "Hôm nay đã có việc đánh giá nội dung."); }
     if (/^\/ds/.test(ev.text)) return listWaiting();
-    if (/^\/(start|help|giup)/.test(ev.text)) return tg.send("🤖 Em là Tony, thư ký của anh. Anh cứ nhắn tự nhiên: giao việc, sửa bài, hỏi tình hình, token, nội dung nào win / flop. Lệnh nhanh: /tony bản tin, /ds việc chờ anh, /token hạn mức, /danhgia đánh giá nội dung.");
+    if (/^\/hang/.test(ev.text)) return listQueue();
+    if (/^\/(start|help|giup)/.test(ev.text)) return tg.send("🤖 Em là Tony, thư ký của anh. Anh cứ nhắn tự nhiên: giao việc, sửa bài, hỏi tình hình, token, nội dung nào win / flop. Việc mới chỉ chạy khi anh bấm Duyệt để làm. Lệnh nhanh: /tony bản tin, /ds việc chờ anh, /hang hàng chờ (ưu tiên, chạy ngay, tạm dừng, hủy), /token hạn mức, /danhgia đánh giá nội dung.");
     bg(viaTelegram(ev.text, () => tonyChat(ev.text)));
   }
 
   // ---- Khung chat Tony trong app: Sếp nhắn (hoặc bấm nút) → Tony trả lời vào bảng tony_chat ----
-  const BTN = /^(tg|tb|td|lai|bt|tao|ok|doi):/;
+  const BTN = /^(tg|tb|td|lai|bt|tao|ok|doi|q):/;
   const toApp = (kenh) => async (text, buttons) => {
     const nut = (buttons || []).flat().flatMap((b) => {
       if (b?.callback_data && BTN.test(b.callback_data)) return [{ text: b.text, lenh: b.callback_data }];
@@ -1189,6 +1282,7 @@ ${esc(list)}
           if (/^\/(tony|thuky|tk)\b/.test(text)) return await digestNow();
           if (/^\/token/.test(text)) return await usageNow();
           if (/^\/ds/.test(text)) return await listWaiting();
+          if (/^\/hang/.test(text)) return await listQueue();
           await tonyChat(text);
         } catch (e) { await send(`🤖 ${esc(e.message || "Có lỗi, anh nhắn lại giúp em.")}`); }
       });

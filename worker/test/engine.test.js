@@ -26,7 +26,8 @@ function fakeStore() {
   return {
     rows, events,
     insertOnce(t, key) { const had = [...rows.values()].find((x) => (x.outputs || {})._k === key); if (had) return { row: clone(had), created: false }; const r = this.insert({ ...t, outputs: { ...(t.outputs || {}), _k: key } }); return { row: r, created: true }; },
-    insert(t) { const r = norm({ id: ++seq, step: 0, status: "cho", urgency: 3, outputs: {}, attempts: 0, brief: "", created_at: new Date().toISOString(), ...t }); rows.set(r.id, r); return clone(r); },
+    // Việc test chèn thẳng coi như Sếp đã duyệt để làm (trừ khi test tự ghi _approval / __moi); luồng duyệt mới có test riêng.
+    insert(t) { const outputs = t.__moi ? { ...(t.outputs || {}) } : { _approval: "approved", ...(t.outputs || {}) }; const { __moi, ...rest } = t; const r = norm({ id: ++seq, step: 0, status: "cho", urgency: 3, attempts: 0, brief: "", created_at: new Date().toISOString(), ...rest, outputs }); rows.set(r.id, r); return clone(r); },
     async nextTask(rooms) { return clone([...rows.values()].filter((t) => t.status === "cho" && rooms.includes(t.room)).sort((a, b) => a.urgency - b.urgency || a.id - b.id)[0] || null); },
     async claim(id) { const t = rows.get(id); if (!t || t.status !== "cho") return null; t.status = "dang-lam"; t.locked_at = new Date().toISOString(); return clone(t); },
     async patch(id, f, where = {}) { const t = rows.get(id); if (!t || !match(t, where)) return null; const old = clone(t); Object.assign(t, clone(f)); norm(t, old); return clone(t); },
@@ -184,7 +185,7 @@ async function run() {
   assert.match(pPhieu, /Không đăng bài/, "lập phiếu: vẫn cấm đăng");
   await eng4.remind();
   const phieuMsg = tg.sent.filter((m) => m.text && m.text.includes(`#${v.id}`)).pop();
-  assert.match(phieuMsg.text, /Duyệt phiếu đăng/); assert.equal(phieuMsg.buttons[0][0].text, "Xem chi tiết");
+  assert.match(phieuMsg.text, /Duyệt phiếu đăng/); assert.equal(phieuMsg.buttons[0][0].text, `#${v.id} Xem chi tiết`);
   await eng4.boss.approve(v.id); await eng4.tick(); await eng4.idle();
   const last = calls[calls.length - 1];
   assert.equal(last.room, "dang-bai-lich"); assert.equal(last.chrome, true, "lên lịch chạy với Chrome");
@@ -558,7 +559,7 @@ async function run() {
   assert.equal([...sX.rows.values()].filter((t) => t.pipeline[0] === "danh-gia").length, 1, "lỗi không sinh lại trong ngày");
   const man = await engX3.createEvaluation(null, { manual: true });
   assert.ok(man && /quét toàn bộ/.test(man.brief), "chạy lại thủ công vẫn được");
-  sX.rows.get(man.id).status = "huy"; sX.rows.get(dgT[0].id).status = "cho";
+  sX.rows.get(man.id).status = "huy"; sX.rows.get(dgT[0].id).status = "cho"; sX.rows.get(dgT[0].id).outputs._approval = "approved"; // Sếp duyệt để làm
   global.__dg = { ky: "24/11–08/12", bai: [
     { ten: "Reel giờ cao điểm", brand: "HFA", trang: "FB · HT Fitness Active", link: "https://fb.com/x", dinh_dang: "reel", so_voi_trung_vi: "2,3× lượt xem", ket_luan: "WIN", de_xuat: "day-them", ly_do: "Hook giờ đông" },
     { ten: "Ảnh ưu đãi", brand: "HFA", ket_luan: "FLOP", de_xuat: "dung", ly_do: "0,3× tiếp cận" },

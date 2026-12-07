@@ -2,6 +2,11 @@
 // Nói chuyện với Supabase qua REST (không cần thư viện ngoài). Dùng khóa service_role nên bỏ qua RLS:
 // chỉ chạy trên máy của anh.
 
+// Các khóa trong outputs mà hàng chờ cần (không kéo toàn văn kết quả).
+const KEYS = ["_prep", "_defer_until", "_approval", "_reuse", "_rush", "_pin"];
+const OUT_KEYS = KEYS.map((k) => `${k}:outputs->${k}`).join(",");
+const slim = (rows) => rows.map((r) => { const t = { ...r }, outputs = {}; for (const k of KEYS) { outputs[k] = t[k]; delete t[k]; } return { ...t, outputs }; });
+
 function createStore({ url, key }) {
   if (!url || !key) throw new Error("Thiếu supabaseUrl hoặc supabaseServiceKey trong worker/config.json");
   // Khóa mới (sb_secret_…) chỉ gửi ở header apikey; khóa cũ dạng JWT (eyJ…) gửi thêm Authorization.
@@ -46,8 +51,12 @@ function createStore({ url, key }) {
     },
     async queueCandidates(rooms) {
       if (!rooms.length) return [];
-      return req("GET", `/rest/v1/tasks?${q({ select: "id,title,brand,urgency,step,pipeline,room,status,due_at,lich_dang,created_at,_prep:outputs->_prep,_defer_until:outputs->_defer_until", status: "eq.cho", room: `in.(${rooms.join(",")})`, order: "due_at.asc.nullslast,urgency.asc,id.asc" })}`)
-        .then((rows) => rows.map(({ _prep, _defer_until, ...t }) => ({ ...t, outputs: { _prep, _defer_until } })));
+      return req("GET", `/rest/v1/tasks?${q({ select: `id,title,brand,urgency,step,pipeline,room,status,due_at,lich_dang,created_at,${OUT_KEYS}`, status: "eq.cho", room: `in.(${rooms.join(",")})`, order: "due_at.asc.nullslast,urgency.asc,id.asc" })}`)
+        .then(slim);
+    },
+    // Mọi việc còn mở (gọn, không kéo nội dung kết quả): để biết phòng nào còn giữ việc chưa xong.
+    async openBrief() {
+      return req("GET", `/rest/v1/tasks?${q({ select: `id,room,status,step,pipeline,ask,${OUT_KEYS}`, status: "in.(cho,dang-lam,cho-sep,loi)", order: "id.asc" })}`).then(slim);
     },
     // Nhận việc: chỉ thành công nếu việc vẫn đang "cho" (tránh hai worker cùng nhận).
     async claim(id) {
