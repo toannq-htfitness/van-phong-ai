@@ -6,5 +6,11 @@
   "appUrl": "",
   "claudeBin": "",
   "outputRoot": "../ket-qua",
-  "maxParallel": 1
+  "maxParallel": 1,
+  "calendarSync": {
+    "enabled": false,
+    "credentialsFile": "",
+    "workbooks": {},
+    "links": {}
+  }
 }
