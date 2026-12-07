@@ -30,7 +30,8 @@ const DEFAULTS = {
   },
   pollSeconds: 20,
   watchSeconds: 30,           // việc đang làm: bao lâu kiểm tra Sếp có hủy / sửa yêu cầu
-  maxParallel: 1,             // số việc chạy cùng lúc (giữ 1–2 để không chạm giới hạn gói Claude)
+  maxParallel: 1,             // tương thích config cũ; Claude luôn một làn, kể cả chat Tony
+  ticketFileMaxMb: 45,        // file phiếu nhỏ dùng bucket kết quả riêng tư; 0 = chỉ lưu đường dẫn PC
   maxAttempts: 2,
   staleMinutes: 120,          // việc "đang làm" quá lâu (máy tắt giữa chừng) thì trả lại hàng chờ
   remindMinutes: { "1": 60, "2": 180, "3": 360, "4": 720 },
@@ -63,7 +64,7 @@ function loadRooms() {
   const pipelines = j.quy_trinh || [];
   const pages = j.trang_dang || [];
   const soTay = j.so_tay || {};
-  return { rooms, brands, urgency, docTypes, brandGroup, pipelines, pages, soTay };
+  return { rooms, brands, urgency, docTypes, brandGroup, pipelines, pages, soTay, prepHours: j.thoi_gian_chuan_bi_gio || {} };
 }
 
 module.exports = { loadConfig, loadRooms, DEFAULTS, ROOT };

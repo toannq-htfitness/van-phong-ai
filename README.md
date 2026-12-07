@@ -68,13 +68,13 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 ## Dùng hằng ngày
 1. Bật worker: bấm đúp `chay-worker.cmd` (để cửa sổ chạy; đóng cửa sổ = các phòng nghỉ).
 2. Giao việc trên app: tên việc, brand, quy trình, mức khẩn, hạn, yêu cầu chi tiết.
-3. Phòng làm xong → Telegram gửi bài / ảnh kèm nút **Duyệt** / **Yêu cầu sửa**. Bấm "Yêu cầu sửa" rồi trả lời (reply) tin bot gửi lại, ghi cần sửa gì.
+3. Phòng làm xong → Telegram gửi danh sách ngắn. Mở chi tiết ở Nhà Sếp để xem bài, tài liệu và duyệt; phiếu đăng có nút duyệt riêng.
 4. Phòng thiếu thông tin → nó hỏi anh (Telegram + mục Nhà Sếp), anh trả lời là nó làm tiếp.
 5. Gõ `/ds` cho bot để xem việc đang chờ anh.
 
 **Kết quả** nằm ở `ket-qua/<ngày>_<BRAND>_<tên-việc>_<số>/<phòng>/` trên PC. Ảnh cũng được đưa lên Supabase để xem trên điện thoại.
 
-**Nhắc lại** khi việc còn chờ anh: Gấp mỗi 1 giờ, Cao 3 giờ, Thường 6 giờ, Thấp 12 giờ; từ 22h–7h nhắc không kêu chuông (đổi trong `worker/config.json`).
+**Nhắc lại** theo giờ bản tin; việc gấp hoặc có nguy cơ lỡ mốc được nhắc riêng; từ 22h–7h nhắc không kêu chuông (đổi trong `worker/config.json`).
 
 ## Các phòng đang chạy
 
@@ -103,17 +103,17 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 **Tony — thư ký** (anh chỉ cần nhắn Tony trên Telegram):
 - Nhắn tự nhiên để giao việc ("giao 2 bài HFA Thái Hà về giờ cao điểm, đăng tối thứ 6"), sửa bài ("bài #12 bỏ giá, hook ngắn lại"), hỏi tình hình. Tony đọc bằng Claude (model `thuKy.model`, mặc định sonnet), trình lại đề xuất; anh bấm ✅ thì mới giao. Duyệt vẫn bằng nút trên tin duyệt.
 - Văn phong: ngắn, tự nhiên, học theo tin anh nhắn (lưu 30 tin mẫu + hội thoại 6 giờ gần nhất ở `ket-qua/.tony/hoi-thoai.json`); việc liệt kê từng dòng. Thiếu dữ kiện phòng cần (cơ sở HFA, giá / ưu đãi, footage hoặc ngày quay, link ticket, từ khóa web…) thì Tony hỏi lại theo số, anh trả lời bổ sung là Tony ghép lại.
-- Yêu cầu sửa (reply "Ghi chú sửa cho việc #…"): Tony viết lại thành "Cần sửa / Giữ nguyên / Đạt khi" cho phòng, kèm nguyên văn của anh.
+- Yêu cầu sửa (reply "Ghi chú sửa cho việc #…"): Tony chuyển nguyên văn cho phòng, không gọi Claude để diễn giải lại.
 - Bản tin 08:00 và 17:30: việc của anh xếp theo mức cần làm trước, lỗi / quá hạn / bài sắp giờ đăng, nhịp làm việc (quay T3 / T5, họp T6, xu hướng CN, kế hoạch ngày 25, học kiến thức), hạn mức hôm nay. Nhắc lại gom thành một tin; việc sắp hạn / sắp giờ đăng tự lên mức Cao.
 - Hạn mức: sổ `ket-qua/.tony/su-dung.jsonl` ghi mọi lượt Claude (token, phút, lỗi, chạm giới hạn); `/token` báo hôm nay / 7 ngày / phòng tốn nhất và đề xuất (giảm làm lại, chia nhỏ việc, `roomModels` để phòng nhẹ chạy model nhẹ hơn).
 - Lỗi của phòng: Tony giải thích bằng lời dễ hiểu + cách xử lý, nút Giao lại.
 - Đánh giá nội dung (phòng "Tony · đánh giá nội dung", tự chạy 10:00 mỗi ngày khi có bài đăng 14 ngày qua; `/danhgia` chạy ngay): so với trung vị của Page, báo 🏆 WIN / ⚠️ FLOP, đề xuất đẩy thêm / tiếp tục test / sửa / dừng; nút "Làm biến thể" cho bài WIN. Chỉ đề xuất, việc ads do ad thủ làm.
 - Lệnh: /tony, /ds, /token, /danhgia.
 
-**Việc định kỳ** (tab Giao việc, mục "Lặp lại"): chọn hằng ngày / hằng tuần (thứ) / hằng tháng (ngày) và giờ; tới giờ worker tự giao một việc mới (tên kèm ngày). Danh sách ở cuối tab Giao việc: tạm dừng, giao ngay 1 lần, xóa. Worker tắt lúc tới giờ thì bật lên sẽ giao bù một lần.
+**Việc định kỳ** (tab Giao việc, mục "Lặp lại"): chọn hằng ngày / hằng tuần (thứ) / hằng tháng (ngày) và giờ; tới giờ worker tạo một việc mới chờ duyệt để làm (tên kèm ngày). Danh sách ở cuối tab Giao việc: tạm dừng, giao ngay 1 lần, xóa. Worker tắt lúc tới giờ thì bật lên sẽ tạo bù một đề xuất nếu đã có lần tới.
 
 - Phòng dùng Chrome chạy trên Chrome thật của anh (đã đăng nhập sẵn), mở tab riêng; chỉ một phòng Chrome chạy một lúc. Để Chrome mở khi muốn các phòng này làm việc.
-- `maxParallel` trong `worker/config.json` = số việc chạy cùng lúc (mặc định 2: video dài không chặn viết bài).
+- Một làn Claude dùng chung cho mọi phòng và chat Tony. `maxParallel` chỉ còn để tương thích cấu hình cũ.
 
 ## Chat với Tony
 
@@ -163,9 +163,13 @@ Tab **Thư viện** giữ tư liệu cho các phòng: hồ sơ thương hiệu, 
 - Mỗi lượt phòng làm tốn lượt dùng của gói Claude. Giữ `maxParallel` = 1.
 - Supabase Free: 500 MB dữ liệu, 1 GB ảnh; dự án tạm dừng nếu 7 ngày không ai dùng (vào dashboard bấm Restore là chạy lại).
 - Worker cho Claude quyền chạy lệnh trong thư mục kết quả để dựng ảnh. Chỉ tài khoản của anh tạo được việc; đừng chia sẻ khóa `service_role`.
-- Phòng không bao giờ tự đăng bài hay gửi tin: lời dặn cấm việc đó và Bản 1 chưa mở phòng Đăng bài.
+- Chỉ phòng Lên lịch được đăng hoặc hẹn giờ, sau khi Sếp duyệt đúng phiên bản phiếu đăng.
 
 ## Sửa / mở rộng
 - Thêm phòng, quy trình, brand: `app/rooms.json` (`"bat": true` = bật).
 - Cách một phòng làm việc (lời dặn cho Claude): `worker/lib/prompts.js`.
 - Chạy thử không cần mạng: `cd worker` rồi `node test/engine.test.js`. App để trống `app/config.js` sẽ chạy chế độ Demo.
+
+## Luồng duyệt từng việc
+
+Xem [hướng dẫn vận hành và bàn giao](docs/DUYET-TUNG-VIEC.md).

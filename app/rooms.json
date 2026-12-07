@@ -1,4 +1,5 @@
 {
+  "thoi_gian_chuan_bi_gio": { "default": 4, "buffer": 4, "kich-ban": 8, "nha-sep": 4, "quay-source": 16, "edit-video": 12, "dang-bai": 4, "dang-bai-lich": 1, "design-anh": 8 },
   "_ghi_chu": "Danh sách phòng, quy trình và thương hiệu. App và worker cùng đọc file này. 'bat': true = phòng chạy tự động. 'nha': gộp nhiều phòng thành một ô trong ngôi nhà. 'noi_bo': worker tự làm, không gọi Claude. 'ke_hoach': false = phòng Lập kế hoạch không được dùng quy trình này cho việc con. 'so_tay': sổ tay agent của từng brand (file .md trong thư mục agentDocsRoot của worker), WEB = sổ tay SEO website.",
   "phong": [
     {

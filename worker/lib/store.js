@@ -25,6 +25,11 @@ function createStore({ url, key }) {
       const rows = await req("GET", `/rest/v1/tasks?${q({ status: "eq.cho", room: `in.(${rooms.join(",")})`, order: "urgency.asc,due_at.asc.nullslast,created_at.asc", limit: 1 })}`);
       return rows[0] || null;
     },
+    async queueCandidates(rooms) {
+      if (!rooms.length) return [];
+      return req("GET", `/rest/v1/tasks?${q({ select: "id,title,brand,urgency,step,pipeline,room,status,due_at,lich_dang,created_at,_prep:outputs->_prep,_defer_until:outputs->_defer_until", status: "eq.cho", room: `in.(${rooms.join(",")})`, order: "due_at.asc.nullslast,urgency.asc,id.asc" })}`)
+        .then((rows) => rows.map(({ _prep, _defer_until, ...t }) => ({ ...t, outputs: { _prep, _defer_until } })));
+    },
     // Nhận việc: chỉ thành công nếu việc vẫn đang "cho" (tránh hai worker cùng nhận).
     async claim(id) {
       const rows = await req("PATCH", `/rest/v1/tasks?${q({ id: `eq.${id}`, status: "eq.cho" })}`,

@@ -7,7 +7,7 @@
     "start": "node worker.js",
     "kiem-tra": "node worker.js --kiem-tra",
     "tim-chat-id": "node worker.js --tim-chat-id",
-    "test": "node test/engine.test.js && node test/library.test.js"
+    "test": "node test/engine.test.js && node test/library.test.js && node --test test/workflow.test.js"
   },
   "engines": { "node": ">=18" }
 }

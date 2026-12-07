@@ -1,0 +1,95 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+const { test } = require("node:test");
+const WF = require("../../app/workflow");
+const { createEngine } = require("../lib/engine");
+const { parsePlan } = require("../lib/plan");
+const { loadRooms, DEFAULTS } = require("../lib/config");
+const { fakeStore, fakeTg, fakeRunner } = require("./engine.test");
+const now = Date.parse("2026-12-07T01:00:00+07:00");
+const iso = (s) => new Date(s).toISOString();
+function make(t, runner) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tony-workflow-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = fakeStore(), tg = fakeTg(), meta = loadRooms();
+  const cfg = { ...DEFAULTS, maxParallel: 8, appUrl: "https://test.invalid/app/", outputRoot: root, libraryRoot: null, imageExportRoot: null, videoExportRoot: null, driveRoot: root, quietHours: [0, 0] };
+  const engine = createEngine({ store, tg, meta, cfg, runner: runner || fakeRunner([]), log() {}, now: () => now });
+  return { root, store, tg, meta, engine };
+}
+test("duyệt hai việc riêng, một lần gọi Claude kể cả khi Tony app và Telegram cùng đến", async (t) => {
+  let active = 0, high = 0, release, started;
+  const workStarted = new Promise((r) => { started = r; });
+  const calls = [];
+  const { store, engine } = make(t, async (opts) => {
+    active++; high = Math.max(active, high); calls.push(path.basename(opts.cwd));
+    try {
+      if (calls.length === 1) await new Promise((r) => { release = r; started(); });
+      if (path.basename(opts.cwd) === "chat") return { ok: true, text: '{"tra_loi":"Đã nhận"}' };
+      return await fakeRunner([])(opts);
+    } finally { active--; }
+  });
+  const w = ["STEPUP", "HFI"].map((brand) => store.insert(WF.hold({ title: brand, brand, pipeline: ["viet-content", "nha-sep"] })));
+  for (const row of w) assert.equal(row.status, "cho-sep");
+  await Promise.all(w.map((row) => engine.boss.approve(row.id, WF.gate(row))));
+  const claims = await Promise.all([engine.tick(), engine.tick()]);
+  assert.equal(claims.filter(Boolean).length, 1);
+  await workStarted;
+  await engine.onTelegram({ kind: "message", text: "Tư vấn một hướng làm việc" });
+  store.chat.push({ id: 101, ai: "sep", noi_dung: "Nên chuẩn bị gì tiếp?", xu_ly: false });
+  await engine.appChat();
+  await new Promise((r) => setTimeout(r, 8));
+  assert.deepEqual(calls, ["viet-content"]);
+  release(); await engine.idle(); await engine.tick(); await engine.idle();
+  assert.equal(high, 1);
+  assert.deepEqual(calls, ["viet-content", "chat", "chat", "viet-content"]);
+  for (const row of w) assert.equal(WF.kind(await store.get(row.id)), "duyet");
+});
+
+test("một Reel nhiều Page giữ một việc; hiện sớm theo lịch quay, source không chặn việc khác", async (t) => {
+  const { store, engine, meta } = make(t);
+  const schedule = { quay_at: "2026-12-08T18:00:00+07:00", source_at: "2026-12-09T09:00:00+07:00", source: "footage Thái Hà", source_owner: "Ekip quay" };
+  const pages = meta.pages.filter((x) => /^FB/.test(x.ten)).slice(0, 2).map((x) => x.ten);
+  const plan = parsePlan(JSON.stringify({ viec: [
+    { title: "Tour phòng", brand: "HFA", quy_trinh: "quay-dung-dang", gio_dang: "2026-12-11T19:30:00+07:00", trang: pages, chuan_bi: schedule },
+    { title: "Video khác", brand: "HFA", quy_trinh: "kich-ban" },
+  ] }), { meta, task: { id: 1, title: "Tháng này" }, now }).items;
+  assert.equal(plan.length, 2); assert.deepEqual(plan[0].lich_dang.trang, pages);
+  const video = store.insert(WF.hold(plan[0]));
+  assert.equal(WF.row(video, now).early, true);
+  assert.ok(Date.parse(WF.row(video, now).next) < Date.parse(schedule.quay_at));
+  assert.equal(WF.row(video, now).post, iso("2026-12-11T19:30:00+07:00"));
+  await engine.boss.approve(video.id); await engine.tick(); await engine.idle();
+  await engine.boss.approve(video.id);
+  const waiting = await store.get(video.id);
+  assert.equal(WF.kind(waiting), "source");
+  assert.match(WF.row(waiting, now).action, /Chờ quay: footage Thái Hà · Ekip quay/);
+  const direct = store.insert({ ...plan[1], brand: "TLG" });
+  assert.equal(direct.status, "cho", "thao tác giao trực tiếp đã xác nhận");
+  await engine.tick(); await engine.idle(); assert.equal((await store.get(direct.id)).status, "cho-sep");
+  assert.equal((await store.get(video.id)).status, "cho-sep");
+  await engine.boss.answer(video.id, "https://drive.google.com/nguon");
+  const ready = await store.get(video.id);
+  assert.equal(ready.room, "edit-video"); assert.equal(ready.outputs._sources[ready.step], "https://drive.google.com/nguon");
+});
+
+test("bản tin không gọi Claude, không mang caption; link mở đúng việc, nút cũ không duyệt phiếu", async (t) => {
+  const { store, tg, engine } = make(t, () => { throw new Error("không được gọi Claude"); });
+  const caption = "Caption riêng được duyệt. ".repeat(400);
+  const w = store.insert(WF.hold({ title: "Phiếu đã soạn: test", brand: "HFP", pipeline: ["dang-bai", "nha-sep", "dang-bai-lich"], brief: caption }));
+  const initial = WF.gate(w);
+  await engine.digestNow("sáng");
+  assert.ok(tg.sent.some((m) => m.buttons.flat().some((b) => b.url?.endsWith(`?viec=${w.id}`))));
+  assert.ok(tg.sent.every((m) => !m.text.includes(caption.slice(0, 100))));
+  await assert.rejects(engine.boss.answer(w.id, "Bấm nhầm"), /cần duyệt/);
+  await engine.boss.approve(w.id, initial);
+  await store.patch(w.id, { step: 1, status: "cho-sep", outputs: { _approval: "approved", "dang-bai": {
+    at: new Date(now).toISOString(), text: caption, phieu: { bai: [{ caption, trang: "Page A", files: ["C:/file.mp4"], gio: new Date(now + 864e5).toISOString() }] },
+  } } });
+  await assert.rejects(engine.boss.approve(w.id, initial), /đã thay đổi/);
+  const current = await store.get(w.id);
+  assert.equal(WF.kind(current), "dang"); assert.equal(current.outputs["dang-bai"].phieu.bai[0].caption, caption);
+  await engine.onTelegram({ kind: "message", text: "/ds" });
+  assert.ok(!tg.sent.at(-1).buttons.flat().some((b) => b.callback_data?.startsWith("ok:")));
+  assert.equal((await store.get(w.id)).status, "cho-sep");
+});

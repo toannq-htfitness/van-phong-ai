@@ -63,7 +63,9 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
     for (const d of extraDirs) args.push("--add-dir", d);
     if (model) args.push("--model", model);
     const env = { ...process.env };
-    for (const k of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"]) delete env[k];
+    for (const k of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT",
+      "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+      "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]) delete env[k];
     const started = Date.now();
     let child;
     try {
@@ -139,7 +141,9 @@ function parseMcpList(text) {
 function checkConnectors(bin) {
   return new Promise((resolve) => {
     const env = { ...process.env };
-    for (const k of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"]) delete env[k];
+    for (const k of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT",
+      "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+      "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]) delete env[k];
     let out = "", child;
     try { child = spawn(bin, ["mcp", "list"], { env, windowsHide: true, shell: /\.cmd$/i.test(bin), cwd: os.tmpdir() }); }
     catch { return resolve({ ok: null, bad: [], checked: [] }); }

@@ -76,6 +76,11 @@
           <p class="hint" id="fLapHint" hidden></p>
         </fieldset>
         <label id="fDueL">Hạn (không bắt buộc)<input name="due" type="datetime-local"></label>
+        <fieldset id="fPrep" class="lich" hidden>
+          <legend>Mốc chuẩn bị video (không bắt buộc)</legend>
+          <div class="row2"><label>Lịch quay<input name="quay_at" type="datetime-local"></label><label>Hạn có source<input name="source_at" type="datetime-local"></label></div>
+          <div class="row2"><label>Source đang thiếu<input name="source_needed" maxlength="200"></label><label>Người gửi source<input name="source_owner" maxlength="120"></label></div>
+        </fieldset>
         <label>Yêu cầu chi tiết<textarea name="brief" rows="6" placeholder="Mục tiêu, đối tượng, ý chính, giọng văn, kích thước ảnh, link tham khảo…"></textarea></label>
         <button class="primary" type="submit" id="fSubmit">Giao việc</button>
         <p id="newErr" class="err" role="alert"></p>
@@ -112,6 +117,7 @@
 
   <script src="lap-lich.js"></script>
   <script src="thu-ky.js"></script>
+  <script src="workflow.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

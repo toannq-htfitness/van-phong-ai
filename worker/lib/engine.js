@@ -4,12 +4,13 @@
 const fs = require("fs");
 const { AsyncLocalStorage } = require("async_hooks");
 const path = require("path");
-const { buildPrompt, ROOM_TASK, phieuVersion, pinnedFor, G_READ } = require("./prompts");
+const { buildPrompt, ROOM_TASK, phieuVersion, pinnedFor, handoffs, inputKey, G_READ } = require("./prompts");
 const { esc } = require("./telegram");
 const { syncLibrary } = require("./library");
 const { parsePlan } = require("./plan");
 const LapLich = require("../../app/lap-lich.js");
 const ThuKy = require("../../app/thu-ky.js");
+const WF = require("../../app/workflow.js");
 const Tony = require("./tony");
 const { buildTicket } = require("./phieu");
 const { excerpt } = require("./sotay");
@@ -95,7 +96,7 @@ const INTERNAL = {
     for (let i = 0; i < items.length; i++) {
       if (made[i]) continue;
       // Khóa theo việc kế hoạch + thứ tự: worker dừng sau khi Supabase đã tạo mà chưa kịp ghi tien-do.json → lần sau tìm lại, không tạo trùng.
-      const row = store.insertOnce ? (await store.insertOnce(items[i], `tach:${t.id}:${i}`)).row : await store.insert(items[i]);
+      const row = store.insertOnce ? (await store.insertOnce(WF.hold(items[i]), `tach:${t.id}:${i}`)).row : await store.insert(WF.hold(items[i]));
       made[i] = { id: row.id, title: row.title, room: row.room };
       fs.writeFileSync(prog, JSON.stringify(made));
       await store.event(row.id, "tu-ke-hoach", row.room, `Tạo từ kế hoạch #${t.id}`);
@@ -132,7 +133,20 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   const { rooms, brands, urgency } = meta;
   const running = new Map(); // id -> { room, job }
   let lastLoginWarn = 0;
-  let pausedUntil = 0; // hết hạn mức Claude: cả văn phòng nghỉ tới lúc reset
+  let pausedUntil = 0;
+  // Một làn gọi Claude cho cả Tony (app/Telegram) và tất cả phòng của worker.
+  let claudeTail = Promise.resolve();
+  function runOne(options) {
+    const turn = claudeTail.then(async () => {
+      if (options.signal?.aborted) return { ok: false, cancelled: true };
+      if (now() < pausedUntil) return { ok: false, limited: true, resetAt: pausedUntil };
+      const result = await runner(options);
+      if (result.limited && options.tony) pausedUntil = Math.max(pausedUntil, result.resetAt || now() + 30 * 60000);
+      return result;
+    });
+    claudeTail = turn.catch(() => {});
+    return turn;
+  } // hết hạn mức Claude: cả văn phòng nghỉ tới lúc reset
   const ledger = Tony.ledger(cfg.outputRoot); // sổ hạn mức của Tony
   const jobs = new Set(); // việc Tony đang xử lý tin nhắn (chạy nền, không chặn Telegram)
   const bg = (p) => { const j = p.catch((e) => log(`[tony] ${e.message}`)).finally(() => jobs.delete(j)); jobs.add(j); return j; };
@@ -154,7 +168,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   const vnDate = (ms, o) => new Date(ms).toLocaleString("vi-VN", { timeZone: cfg.timezone || "Asia/Ho_Chi_Minh", ...o });
   const roomName = (k) => (rooms[k] ? rooms[k].name : k);
   const saveLabel = (r) => { const k = SAVE_DOC[r] ? SAVE_DOC[r].loai : "ghi-chu"; return ((meta.docTypes || []).find((x) => x.ma === k) || {}).ten || k; };
-  const label = (t) => `#${t.id} <b>${esc(t.title)}</b> · ${esc(t.brand)} · ${esc(urgency[t.urgency] || "")}`;
+  const label = (t) => `#${t.id} <b>${esc(WF.short(t.title, 105))}</b> · ${esc(t.brand)} · ${esc(urgency[t.urgency] || "")}`;
   const appBtn = () => (/^https:\/\//.test(cfg.appUrl || "") ? [[{ text: "Mở văn phòng", url: cfg.appUrl }]] : []);
 
   // minutes = 0 lúc worker vừa bật: mọi việc "đang làm" đều do worker cũ bỏ dở (chỉ một worker trên máy) → nhận lại ngay.
@@ -200,14 +214,19 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     return free.filter((r) => !DRIVE_ROOMS.has(r));
   }
 
+  let claiming = false;
   async function tick() {
-    if (now() < pausedUntil) return false;
-    if (running.size >= cfg.maxParallel) return false;
+    if (claiming || now() < pausedUntil || running.size >= 1) return false;
+    claiming = true;
+    try { return await claimReady(); } finally { claiming = false; }
+  }
+  async function claimReady() {
     const busy = new Set([...running.values()].map((r) => r.room));
     // Chỉ một phòng dùng Chrome chạy một lúc (cùng một trình duyệt của Sếp).
     const chromeBusy = [...busy].some(isChrome);
     const free = await driveGate(workerRooms().filter((r) => !busy.has(r) && !(chromeBusy && isChrome(r))));
-    const t = await store.nextTask(free);
+    const options = typeof store.queueCandidates === "function" ? await store.queueCandidates(free) : null;
+    const t = options ? WF.rows(options, now(), meta.prepHours).map((r) => options.find((o) => o.id === r.id)).find((x) => !WF.deferred(x, now())) : await store.nextTask(free);
     if (!t) return false;
     const claimed = await store.claim(t.id);
     if (!claimed) return false;
@@ -216,6 +235,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     return true;
   }
 
+  const libraryCache = new Map();
   async function work(t) {
     const room = t.room;
     const dir = path.join(taskDir(cfg.outputRoot, t), room);
@@ -227,16 +247,34 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       if (med && !fs.existsSync(path.join(dir, "trung-vi.json"))) fs.writeFileSync(path.join(dir, "trung-vi.json"), JSON.stringify(med, null, 1));
     }
     try { fs.unlinkSync(ask); } catch { /* chưa có */ }
+    if (room === "dang-bai") try { fs.unlinkSync(path.join(dir, "phieu.json")); } catch { /* chưa có */ }
     if (fs.existsSync(res)) fs.renameSync(res, path.join(dir, "ket-qua.lan-truoc.md")); // bản cũ vẫn nằm trong prompt
     const started = now();
     log(`→ ${roomName(room)} nhận việc #${t.id} "${t.title}"`);
     await store.event(t.id, "bat-dau", room, `${roomName(room)} nhận việc`);
     if (INTERNAL[room]) return internal(t, room, dir);
+    const keyIn = inputKey(t, room, rooms), past = t.outputs?.[room];
+    // Reuse only deterministic dependencies for editorial stages, never browser actions, publishing or data refreshes.
+    const reusable = ["viet-content", "design-anh", "kich-ban", "edit-video", "viet-web"].includes(room);
+    if (reusable && t.outputs?._reuse && !t.boss_note && past?.input_key === keyIn && past.text &&
+        (past.files || []).every((f) => !f.local || fs.existsSync(f.local))) {
+      const done = await store.patch(t.id, { step: t.step + 1, status: "cho", attempts: 0, last_error: null }, { status: "dang-lam" });
+      if (done) {
+        fs.writeFileSync(res, past.text, "utf8");
+        record({ ok: true, code: true }, t.id, room, t);
+        await store.event(t.id, "tai-su-dung", room, "Đầu vào không đổi; giữ kết quả, không gọi Claude");
+      }
+      return;
+    }
     // Lên lịch: Page / giờ đổi SAU khi Sếp duyệt phiếu → không đăng theo phiếu cũ, quay lại lập phiếu để Sếp duyệt lại.
     if (room === "dang-bai-lich") {
       const ph = (t.outputs || {})["dang-bai"], from = t.pipeline.indexOf("dang-bai");
-      if (ph && "lich" in ph && from >= 0 && JSON.stringify(ph.lich || null) !== JSON.stringify(t.lich_dang || null)) {
-        const note = "Lịch đăng (Page / giờ) đã đổi sau khi Sếp duyệt phiếu. Lập lại phiếu theo lịch mới để Sếp duyệt lại trước khi lên lịch.";
+      const staleMedia = (ph?.ticket_files || []).find((f) => f.sha256 && (() => {
+        try { return require("crypto").createHash("sha256").update(fs.readFileSync(f.local)).digest("hex") !== f.sha256; }
+        catch { return true; }
+      })());
+      if (staleMedia || (ph && "lich" in ph && from >= 0 && JSON.stringify(ph.lich || null) !== JSON.stringify(t.lich_dang || null))) {
+        const note = staleMedia ? "File trên PC không còn khớp bản trong phiếu. Đối chiếu file, lập phiếu mới và yêu cầu Sếp duyệt lại trước khi đăng." : "Lịch đăng (Page / giờ) đã đổi sau khi Sếp duyệt phiếu. Lập lại phiếu theo lịch mới để Sếp duyệt lại trước khi lên lịch.";
         await store.patch(t.id, { step: from, status: "cho", boss_note: note }, { status: "dang-lam" });
         await store.event(t.id, "duyet-lai", room, note);
         log(`↩ Việc #${t.id}: lịch đăng đổi sau khi duyệt → quay lại lập phiếu`);
@@ -265,15 +303,21 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
 
     let library = [];
     if (cfg.libraryRoot && store.listDocs) {
-      try { library = await syncLibrary({ store, root: cfg.libraryRoot, brand: t.brand, meta, log }); }
+      try {
+        const cached = libraryCache.get(t.brand);
+        if (cached && cached.until > now()) library = cached.library;
+        else {
+          library = await syncLibrary({ store, root: cfg.libraryRoot, brand: t.brand, meta, log });
+          libraryCache.set(t.brand, { until: now() + 60000, library });
+        }
+      }
       catch (e) { log(`  [thư viện] lỗi đồng bộ: ${e.message}`); }
     }
     const agentDocs = soTayFor(t, room);
     // Toàn văn kết quả các phòng trước nằm sẵn ở _dau-vao/ (lời dặn chỉ đưa nguyên văn phần phòng này cần, còn lại tóm tắt + đường dẫn).
     try {
       const inDir = path.join(dir, "_dau-vao");
-      for (const [r, o] of Object.entries(t.outputs || {})) {
-        if (r === room || r[0] === "_" || !o || !o.text) continue;
+      for (const [r, o] of handoffs(t, room, rooms)) {
         fs.mkdirSync(inDir, { recursive: true });
         fs.writeFileSync(path.join(inDir, `${r}.md`), o.text, "utf8");
       }
@@ -311,7 +355,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         }
       } catch (e) { log(`  không tự lập được phiếu, để phòng làm: ${e.message}`); }
     }
-    try { if (!r) r = await runner({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: (cfg.roomModels || {})[room] || cfg.model, extraDirs, chrome: !!def.chrome, tools: roomTools, signal: ctl.signal }); }
+    try { if (!r) r = await runOne({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: (cfg.roomModels || {})[room] || cfg.model, extraDirs, chrome: !!def.chrome, tools: roomTools, signal: ctl.signal }); }
     finally { clearInterval(watch); }
     record(r, t.id, room, t, {
       prompt_ky_tu: prompt.length,
@@ -363,7 +407,24 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       let posts = null, phieu = null;
       if (room === "dang-bai") phieu = readJ(path.join(dir, "phieu.json"), null);
       if (room === "dang-bai-lich") { const p = readJ(path.join(dir, "dang-bai.json"), null); posts = Array.isArray(p) ? p : p && Array.isArray(p.bai) ? p.bai : null; }
-      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(posts ? { posts } : {}), ...(phieu ? { phieu } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}) } };
+      const ticketFiles = [];
+      if (Array.isArray(phieu?.bai)) {
+        const refs = new Set(phieu.bai.flatMap((x) => x.files || []).filter((f) => typeof f === "string"));
+        const known = new Set(Object.values(t.outputs || {}).flatMap((o) => Array.isArray(o?.files) ? o.files.map((f) => f.local) : []));
+        const ver = require("crypto").createHash("sha256").update(JSON.stringify([text, phieu])).digest("hex").slice(0, 16);
+        for (const file of refs) {
+          if (!known.has(file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) continue;
+          const ext = path.extname(file).slice(1).toLowerCase();
+          const mime = MIME[ext] || ({ mp4: "video/mp4", mov: "video/quicktime", pdf: "application/pdf" })[ext];
+          if (!mime || fs.statSync(file).size > (cfg.ticketFileMaxMb ?? 45) * 1048576) continue;
+          try {
+            const data = fs.readFileSync(file), sha256 = require("crypto").createHash("sha256").update(data).digest("hex");
+            const storage = await store.upload(`${t.id}/phieu/${ver}/${sha256.slice(0, 16)}.${ext}`, data, mime);
+            ticketFiles.push({ local: file, storage, sha256 });
+          } catch (e) { log(`[phiếu] không lưu được tệp riêng tư: ${e.message}`); }
+        }
+      }
+      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(reusable ? { input_key: keyIn } : {}), ...(posts ? { posts } : {}), ...(phieu ? { phieu, ticket_schema: 1, ticket_files: ticketFiles } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}) } };
       const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
       log(`✓ ${roomName(room)} xong việc #${t.id} (${r.secs}s) → ${roomName(done.room)}`);
@@ -371,8 +432,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       if (r.denied && r.denied.length) await deniedAlert(done, room, r.denied).catch(() => {});
       if (done.status === "xong" && room === "danh-gia") { await evalAlert(done, dir).catch((e) => log(`[tony] đánh giá: ${e.message}`)); return; }
       if (done.status === "xong") {
-        const body = room === "bao-cao" ? `\n\n${esc(text.slice(0, 3300))}${text.length > 3300 ? "\n…(xem đủ trên app)" : ""}` : "";
-        await tg.send(`Hoàn thành ${label(done)}\n${esc(r.summary)}${body}`, appBtn()).catch(() => {});
+        await tg.send(`Hoàn thành ${label(done)}\n${esc(WF.short(r.summary, 130))}`, [[detailBtn(summary(done))]]).catch(() => {});
       }
       return;
     }
@@ -523,71 +583,72 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   }
 
   // ---- Việc định kỳ: tới giờ thì tự giao một việc mới ----
+  let recurringBusy = false;
   async function recurring() {
     if (!store.listRecurring) return;
-    for (const r of await store.listRecurring()) {
-      const next = LapLich.nextRun(r.lap, now());
-      if (!r.lan_toi) {
-        await store.patchRecurring(r.id, next ? { lan_toi: iso(next) } : { bat: false }, null);
-        if (!next) log(`Việc định kỳ "${r.title}": lịch sai, đã tắt`);
-        continue;
+    if (recurringBusy) return;
+    recurringBusy = true;
+    try {
+      for (const r of await store.listRecurring()) {
+        const next = LapLich.nextRun(r.lap, now());
+        if (!r.lan_toi) {
+          await store.patchRecurring(r.id, next ? { lan_toi: iso(next) } : { bat: false }, null);
+          if (!next) log(`Việc định kỳ "${r.title}": lịch sai, đã tắt`);
+          continue;
+        }
+        if (Date.parse(r.lan_toi) > now()) continue;
+        const off = (r.pipeline || []).find((k) => !rooms[k] || !rooms[k].enabled);
+        if (off) { await store.patchRecurring(r.id, { lan_toi: next ? iso(next) : null }, r.lan_toi); log(`Việc định kỳ "${r.title}": phòng ${off} chưa mở, bỏ lượt này`); continue; }
+        const dv = new Date(Date.parse(r.lan_toi) + 7 * 3600e3);
+        const day = `${String(dv.getUTCDate()).padStart(2, "0")}/${String(dv.getUTCMonth() + 1).padStart(2, "0")}`;
+        const trang = r.lich_dang && Array.isArray(r.lich_dang.trang) ? r.lich_dang.trang : [];
+        const draft = WF.hold({
+          title: `${r.title} · ${day}`.slice(0, 200), brand: r.brand, urgency: r.urgency || 3, pipeline: r.pipeline,
+          brief: `${r.brief || ""}\n\n— Việc định kỳ (${LapLich.describe(r.lap)}), tự giao lúc ${vnDate(now(), { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}.`.trim(),
+          lich_dang: r.lich_dang ? { ...r.lich_dang, trang, gio: null } : null,
+        });
+        const t = store.insertOnce ? (await store.insertOnce(draft, `dinh-ky:${r.id}:${r.lan_toi}`)).row : await store.insert(draft);
+        await store.patchRecurring(r.id, { lan_toi: next ? iso(next) : null, lan_cuoi: iso(now()), viec_cuoi: t.id }, r.lan_toi);
+        await store.event(t.id, "dinh-ky", t.room, `Tự giao từ việc định kỳ "${r.title}"`);
+        log(`🔁 Tự giao việc định kỳ #${t.id} "${t.title}"`);
       }
-      if (Date.parse(r.lan_toi) > now()) continue;
-      const claimed = await store.patchRecurring(r.id, { lan_toi: next ? iso(next) : null, lan_cuoi: iso(now()) }, r.lan_toi);
-      if (!claimed) continue; // nơi khác vừa giao
-      const off = (r.pipeline || []).find((k) => !rooms[k] || !rooms[k].enabled);
-      if (off) { log(`Việc định kỳ "${r.title}": phòng ${off} chưa mở, bỏ lượt này`); continue; }
-      const dv = new Date(Date.parse(r.lan_toi) + 7 * 3600e3);
-      const day = `${String(dv.getUTCDate()).padStart(2, "0")}/${String(dv.getUTCMonth() + 1).padStart(2, "0")}`;
-      const trang = r.lich_dang && Array.isArray(r.lich_dang.trang) ? r.lich_dang.trang : [];
-      const t = await store.insert({
-        title: `${r.title} · ${day}`.slice(0, 200), brand: r.brand, urgency: r.urgency || 3, pipeline: r.pipeline,
-        brief: `${r.brief || ""}\n\n— Việc định kỳ (${LapLich.describe(r.lap)}), tự giao lúc ${vnDate(now(), { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}.`.trim(),
-        lich_dang: trang.length ? { trang, gio: null } : null,
-      });
-      await store.patchRecurring(r.id, { viec_cuoi: t.id }, claimed.lan_toi);
-      await store.event(t.id, "dinh-ky", t.room, `Tự giao từ việc định kỳ "${r.title}"`);
-      log(`🔁 Tự giao việc định kỳ #${t.id} "${t.title}"`);
-    }
+    } finally { recurringBusy = false; }
   }
 
   // ---- Nhà Sếp: nhắc duyệt / trả lời ----
-  function kindOf(t) {
-    if (t.ask) return "hoi";
-    const prev = t.pipeline[t.step - 1];
-    return t.room === "nha-sep" && prev && t.outputs && t.outputs[prev] ? "duyet" : "nhap";
+  const kindOf = WF.kind;
+  const summary = (t) => WF.row(t, now(), meta.prepHours);
+  function detailUrl(id) {
+    if (!/^https:\/\//.test(cfg.appUrl || "")) return "";
+    const u = new URL(cfg.appUrl); u.searchParams.set("viec", id); return u.toString();
   }
-
+  const detailBtn = (r) => ({ text: "Xem chi tiết", ...(detailUrl(r.id) ? { url: detailUrl(r.id) } : { callback_data: `xem:${r.id}` }) });
+  const controls = (r) => [
+    ...(r.canApprove && r.kind !== "dang" ? [{ text: r.kind === "lam" ? "Duyệt để làm" : "Duyệt đầu ra", callback_data: `ok:${r.id}:${r.gate}` }] : []),
+    detailBtn(r),
+    ...(r.status !== "cho-sep" || r.kind === "dang" || r.deferred ? [] : [{ text: "Dời nhắc 24h", callback_data: `doi:${r.id}:${r.gate}` }]),
+    ...(r.status === "cho-sep" && ["hoi", "source", "nhap"].includes(r.kind) ? [{ text: "Gửi dữ liệu", callback_data: `tl:${r.id}:${r.gate}` }] : []),
+  ];
+  const line = (r) => `<b>${r.code} · ${esc(r.brand)} · ${esc(r.title)}</b>\n${esc(r.action)} · Hạn ${esc(WF.stamp(r.next))}${r.proposed ? " (đề xuất)" : ""} · Đăng ${esc(WF.stamp(r.post))}${r.alert ? `\n${esc(r.alert)}` : ""}`;
   async function notifyBoss(t, silent) {
-    const k = kindOf(t), opts = silent ? { disable_notification: true } : {};
-    if (k === "duyet") {
-      const prev = t.pipeline[t.step - 1], o = t.outputs[prev];
-      const imgs = (o.files || []).filter((f) => IMG.test(f.name) && f.local).map((f) => f.local);
-      if (imgs.length) await tg.sendPhotos(imgs, opts).catch((e) => log(`[telegram] ảnh: ${e.message}`));
-      const vids = (o.files || []).filter((f) => VID.test(f.name) && f.local);
-      const preview = vids.find((f) => /_preview\./i.test(f.name)) || vids[0];
-      if (preview && tg.sendVideo) {
-        const sent = await tg.sendVideo(preview.local, `#${t.id} ${t.title} — bản xem trước`, opts).catch(() => false);
-        if (!sent) log(`[telegram] video ${preview.name} lớn quá 50 MB, xem trên PC`);
-      }
-      const body = (o.text || "").slice(0, 2800);
-      const nx = t.pipeline[t.step + 1];
-      const warn = nx === "dang-bai-lich" ? "\n⚠️ Đây là PHIẾU ĐĂNG: bấm Duyệt nghĩa là cho phòng Đăng bài tự đăng / hẹn giờ đúng như phiếu."
-        : nx === "tach-viec" ? "\n⚠️ Đây là KẾ HOẠCH: bấm Duyệt nghĩa là văn phòng tự tạo các việc trong kế hoạch và giao cho các phòng."
-        : nx === "luu-thu-vien" ? `\nDuyệt xong, bản này được lưu vào Thư viện (loại ${saveLabel(prev)}) để các phòng tham khảo.`
-        : prev === "edit-video" ? "\n🎬 Duyệt = duyệt cả video và caption bên dưới (phòng Đăng bài dùng nguyên văn caption này)." : "";
-      await tg.send(`Cần duyệt ${label(t)}\nPhòng ${esc(roomName(prev))} đã làm xong:${warn}\n\n${esc(body)}${o.text && o.text.length > 2800 ? "\n…" : ""}`,
-        [[{ text: nx === "dang-bai-lich" ? "Duyệt & cho đăng" : nx === "tach-viec" ? "Duyệt & tạo việc" : "Duyệt", callback_data: `ok:${t.id}` }, { text: "Yêu cầu sửa", callback_data: `sua:${t.id}` }], ...appBtn()], opts);
-    } else if (k === "hoi") {
-      await tg.send(`Cần anh trả lời ${label(t)}\nPhòng ${esc(roomName(t.room))} hỏi:\n\n${esc(t.ask)}`,
-        [[{ text: "Trả lời", callback_data: `tl:${t.id}` }], ...appBtn()], opts);
-    } else {
-      const footage = t.pipeline[t.step + 1] === "edit-video" && t.pipeline.includes("kich-ban");
-      await tg.send(footage
-        ? `🎬 Chờ footage ${label(t)}\nKịch bản đã duyệt. Quay xong anh bấm "Gửi dữ liệu", dán link thư mục footage trên Drive để phòng Edit dựng.`
-        : `Cần anh gửi dữ liệu ${label(t)}\n\n${esc(t.brief || "")}`.trim(),
-        [[{ text: "Gửi dữ liệu", callback_data: `tl:${t.id}` }], ...appBtn()], opts);
+    const r = summary(t);
+    await tg.send(line(r), [controls(r)], silent ? { disable_notification: true } : {});
+  }
+  async function telegramDetails(t) {
+    const url = detailUrl(t.id);
+    if (url) return tg.send(`Chi tiết việc #${t.id}`, [[{ text: "Mở trong Nhà Sếp", url }]]);
+    const r = summary(t), o = (t.outputs || {})[t.pipeline[t.step - 1]];
+    const text = [t.brief, t.ask, o?.text, ...(o?.files || []).map((f) => f.local || f.name)].filter(Boolean).join("\n\n");
+    for (const chunk of text.match(/[\s\S]{1,600}/g) || []) await tg.send(esc(chunk));
+    for (const f of (o?.files || [])) {
+      if (!f.local) continue;
+      if (IMG.test(f.name)) await tg.sendPhotos([f.local]).catch(() => {});
+      else if (VID.test(f.name) && tg.sendVideo) await tg.sendVideo(f.local, f.name).catch(() => {});
     }
+    const buttons = controls(r).filter((b) => !String(b.callback_data).startsWith("xem:"));
+    if (r.kind === "dang" && r.canApprove) buttons.unshift({ text: "Duyệt phiếu, cho đăng", callback_data: `ok:${r.id}:${r.gate}` });
+    if (r.kind === "duyet" || r.kind === "dang") buttons.push({ text: "Yêu cầu sửa", callback_data: `sua:${r.id}:${r.gate}` });
+    return tg.send(line(r), buttons.map((b) => [b]));
   }
 
   function quiet() {
@@ -622,22 +683,23 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     try { await cleanPreviews(); } catch (e) { log(`[dọn preview] ${e.message}`); }
     if (!tg.enabled) return;
     const list = await store.list({ status: "eq.cho-sep" });
-    const again = []; // nhắc lại: Thư ký gom thành một tin thay vì gửi lại từng việc (trừ việc Gấp)
+    const fresh = [];
     for (const t of list) {
+      const r = summary(t);
+      const urgent = !r.waitingShoot && (r.alert || t.urgency === 1 || (r.next && Date.parse(r.next) - now() <= 2 * 3600e3));
       const every = (cfg.remindMinutes[String(t.urgency)] || 360) * 60000;
-      const first = !t.last_reminded_at;
-      if (!first && (now() - Date.parse(t.last_reminded_at) < every || quiet())) continue;
-      if (!first && t.urgency !== 1) { again.push(t); continue; }
+      if (WF.deferred(t, now())) continue;
+      if (!urgent) {
+        if (!t.last_reminded_at && ["duyet", "dang"].includes(r.kind)) fresh.push(t);
+        continue;
+      }
+      if (t.last_reminded_at && now() - Date.parse(t.last_reminded_at) < every) continue;
       await notifyBoss(t, quiet());
-      await store.patch(t.id, { last_reminded_at: iso(now()) }, { status: "cho-sep" });
+      await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
     }
-    if (again.length) {
-      const ranked = ThuKy.rank(again, now());
-      const lines = ranked.slice(0, 8).map((x, i) => `${i + 1}. #${x.t.id} ${esc(x.t.title)} · ${esc(x.t.brand)} — ${{ duyet: "chờ duyệt", hoi: "chờ trả lời", nhap: "chờ dữ liệu" }[kindOf(x.t)]}${x.reasons.length ? ` <i>(${esc(x.reasons.join(", "))})</i>` : ""}`);
-      const btn = ranked.slice(0, 6).map((x) => ({ text: `Xem #${x.t.id}`, callback_data: `xem:${x.t.id}` }));
-      const rows = []; for (let i = 0; i < btn.length; i += 3) rows.push(btn.slice(i, i + 3));
-      await tg.send(`🗂 <b>Tony nhắc</b>: ${again.length} việc vẫn chờ anh, xếp theo mức cần làm trước:\n${lines.join("\n")}${again.length > 8 ? `\n… và ${again.length - 8} việc nữa` : ""}`, [...rows, ...appBtn()]);
-      for (const t of again) await store.patch(t.id, { last_reminded_at: iso(now()) }, { status: "cho-sep" });
+    if (fresh.length && !quiet()) {
+      await sendRows(fresh, "🗂 Kết quả cần duyệt");
+      for (const t of fresh) await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
     }
   }
 
@@ -650,12 +712,25 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     const recent = await store.list({ status: "in.(xong,huy)", updated_at: `gt.${iso(now() - 15 * 864e5)}` });
     return [...live, ...recent];
   }
+  async function sendRows(tasks, heading, tail = [], cap = Infinity) {
+    const all = WF.rows(tasks, now(), meta.prepHours);
+    const sections = [["Cần xử lý sớm", all.filter((r) => r.early)], ["Có thể hoàn thành hôm nay", all.filter((r) => !r.early)]];
+    if (!all.length) await tg.send(`${heading}\nKhông có việc mở.`, appBtn());
+    for (const [name, rs] of sections) {
+      const visible = rs.slice(0, cap);
+      for (let i = 0; i < visible.length; i += 4) {
+        const group = visible.slice(i, i + 4);
+        await tg.send(`${heading} · <b>${name}</b> (${rs.length})\n\n${group.map(line).join("\n\n")}`, [...group.map(controls), ...appBtn()]);
+      }
+    }
+    for (const item of tail) await tg.send(item.text, item.buttons);
+    return all;
+  }
   async function digestNow(slot = "") {
-    const d = ThuKy.digest({ tasks: await officeTasks(), now: now(), meta: tkMeta(), slot });
-    const rep = Tony.usageReport(ledger.read(now() - 7 * 864e5), now(), roomName, cfg);
-    const tok = `\n\n💠 Hạn mức hôm nay: ${rep.today.runs} lượt · ${rep.today.tokRuns ? `${Tony.fmtK(rep.today.tok)} token` : "token không đo được"}${rep.limits ? ` · tuần này chạm giới hạn ${rep.limits} lần` : ""}${rep.tips.length ? " · /token xem đề xuất" : ""}`;
-    await tg.send(d.text + tok, [...d.buttons, ...appBtn()]);
-    return d;
+    const tasks = await officeTasks();
+    const cad = ThuKy.cadence(tasks, now(), tkMeta().thuKy).filter((c) => !c.info);
+    const tail = cad.map((c) => ({ text: WF.short(c.text, 160), buttons: c.brands.map((b) => [{ text: `Tạo việc ${b}`, callback_data: `tao:${c.flow}:${b}` }]) }));
+    return sendRows(tasks, `🗂 Tony${slot ? " " + slot : ""}`, tail, cfg.appUrl ? 4 : 8);
   }
   async function usageNow() {
     const rep = Tony.usageReport(ledger.read(now() - 7 * 864e5), now(), roomName, cfg);
@@ -663,12 +738,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     return rep;
   }
   async function listWaiting() {
-    const waiting = await store.list({ status: "eq.cho-sep" });
-    const ranked = ThuKy.rank(waiting, now());
-    const lines = ranked.map((x) => `• ${label(x.t)} — ${{ duyet: "chờ duyệt", hoi: "chờ trả lời", nhap: "chờ dữ liệu" }[kindOf(x.t)]}${x.reasons.length ? ` <i>(${esc(x.reasons.join(", "))})</i>` : ""}`);
-    const btn = ranked.slice(0, 9).map((x) => ({ text: `Xem #${x.t.id}`, callback_data: `xem:${x.t.id}` }));
-    const rows = []; for (let i = 0; i < btn.length; i += 3) rows.push(btn.slice(i, i + 3));
-    return tg.send(`Chờ anh: ${waiting.length}\n${lines.join("\n")}`, [...rows, ...appBtn()]);
+    return sendRows(await store.list({ status: "eq.cho-sep" }), "🗂 Chờ anh");
   }
 
   // ---- Tony: đánh giá nội dung (win / flop) ----
@@ -703,12 +773,13 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   async function createEvaluation(brand, { manual = true, posts = null } = {}) {
     const today = ThuKy.dayKey(now());
     const title = `Tony đánh giá nội dung · ${today.slice(8)}/${today.slice(5, 7)}`;
-    const row = {
+    let row = {
       title: manual ? title : `${title} (tự động)`, brand: brand || tk().trendBrand, urgency: 3, pipeline: ["danh-gia"],
       brief: manual ? "tất cả — quét toàn bộ: mọi brand có bài đăng 14 ngày qua, đánh giá lại cả bài đã đánh giá. Báo WIN / FLOP và đề xuất dừng / tiếp tục test / đẩy thêm."
         : "tự động — chỉ đánh giá các bài trong bai-can-danh-gia.json (vừa đủ 48 giờ, chưa đánh giá). Báo WIN / FLOP và đề xuất dừng / tiếp tục test / đẩy thêm.",
       outputs: posts ? { _bai: posts } : {},
     };
+    if (!manual) row = WF.hold(row);
     let t;
     if (manual) {
       // Sếp yêu cầu rõ: chạy lại được, chỉ chống bấm hai lần trong cùng một phút.
@@ -799,7 +870,7 @@ ${esc(list)}
     if (now() < pausedUntil) throw new Error("Claude đang hết hạn mức, Tony chưa đọc được tin. Anh dùng nút / lệnh /ds, /tony trong lúc chờ.");
     const dir = path.join(ledger.dir, "chat");
     fs.mkdirSync(dir, { recursive: true });
-    const r = await runner({ prompt, cwd: dir, timeoutMin: 4, model: tk().model || cfg.model, extraDirs: [], chrome: false, tools: G_READ });
+    const r = await runOne({ prompt, tony: true, cwd: dir, timeoutMin: 4, model: tk().model || cfg.model, extraDirs: [], chrome: false, tools: G_READ });
     record(r, null, "tony");
     if (!r.ok) throw new Error(r.limited ? "Claude đang hết hạn mức, Tony chưa đọc được tin." : r.error || "Tony không trả lời được");
     return r.text || r.summary || "";
@@ -870,8 +941,10 @@ ${esc(list)}
     for (const a of Array.isArray(out.gui_phong) ? out.gui_phong : []) {
       const t = live.find((x) => x.id === +a.id);
       if (!t || t.status !== "cho-sep" || !a.noi_dung) { notes.push(`Việc #${a.id} không đang chờ anh, bỏ lời nhắn`); continue; }
-      const k = kindOf(t), loai = k === "duyet" ? "sua" : "tra_loi";
-      acts.push({ id: t.id, title: t.title, room: roomName(k === "duyet" ? t.pipeline[t.step - 1] : t.room), loai, noi_dung: String(a.noi_dung) });
+      const k = kindOf(t);
+      if (k === "lam") { notes.push(`Việc #${t.id} cần duyệt để làm từ danh sách`); continue; }
+      const loai = ["duyet", "dang"].includes(k) ? "sua" : "tra_loi";
+      acts.push({ id: t.id, title: t.title, room: roomName(loai === "sua" ? t.pipeline[t.step - 1] : t.room), loai, gate: WF.gate(t), noi_dung: String(a.noi_dung) });
     }
     const retry = (Array.isArray(out.lam_lai) ? out.lam_lai : []).map(Number).filter((id) => live.some((t) => t.id === id && t.status === "loi"));
     if (out.lenh === "ban_tin") await digestNow();
@@ -885,31 +958,38 @@ ${esc(list)}
     const key = `${now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     fs.mkdirSync(ledger.dir, { recursive: true });
     fs.writeFileSync(orderFile(key), JSON.stringify({ text, items, acts, retry }));
-    const L = [`🤖 ${esc(out.tra_loi || "Anh xác nhận nhé:")}`];
+    const L = ["🤖 Xác nhận yêu cầu"];
     if (items.length) L.push("", `<b>Giao ${items.length} việc</b>`, ...items.map((it, i) => {
       const where = it.lich_dang ? [(it.lich_dang.trang || []).join(", "), it.lich_dang.gio ? ThuKy.when(Date.parse(it.lich_dang.gio), now()) : ""].filter(Boolean).join(" · ") : "";
-      return `${i + 1}. ${esc(it.title)}\n    ${[it.brand, flowName(it.pipeline), where, urgency[it.urgency]].filter(Boolean).map(esc).join(" · ")}`;
+      return `${i + 1}. ${esc(WF.short(it.title, 85))} · ${esc(it.brand)} · ${esc(WF.short(where, 55))} · Hạn ${esc(WF.stamp(it.due_at))}`;
     }));
-    if (acts.length) L.push("", "<b>Gửi phòng</b>", ...acts.map((a) => `- #${a.id} ${esc(a.title)} → ${esc(a.room)} (${a.loai === "sua" ? "sửa" : "trả lời"})\n${esc(a.noi_dung)}`));
+    if (acts.length) L.push("", "<b>Gửi phòng</b>", ...acts.map((a) => `- #${a.id} ${esc(a.title)} → ${esc(a.room)} (${a.loai === "sua" ? "sửa" : "trả lời"})\n${esc(WF.short(a.noi_dung, 85))}`));
     if (retry.length) L.push("", "<b>Giao lại</b>", ...retry.map((id) => { const t = live.find((x) => x.id === id); return `- #${id} ${esc(t.title)} → ${esc(roomName(t.room))}`; }));
     if (notes.length) L.push("", `<i>${esc(notes.join("; "))}</i>`);
-    return tg.send(L.join("\n"), [[{ text: items.length ? "✅ Giao việc" : retry.length && !acts.length ? "✅ Giao lại" : "✅ Gửi", callback_data: `tg:${key}` }, { text: "Bỏ", callback_data: `tb:${key}` }]]);
+    const buttons = [[{ text: items.length ? "✅ Giao việc" : retry.length && !acts.length ? "✅ Giao lại" : "✅ Gửi", callback_data: `tg:${key}` }, { text: "Bỏ", callback_data: `tb:${key}` }], [{ text: "Xem chi tiết", callback_data: `td:${key}` }]];
+    const digest = L.join("\n");
+    return tg.send(digest.length < 3550 ? digest : `🤖 Xác nhận ${items.length} việc mới, ${acts.length} yêu cầu sửa/trả lời, ${retry.length} việc giao lại. Mở chi tiết để xem đủ.`, buttons);
   }
   const flowName = (buoc) => { const f = meta.pipelines.find((x) => JSON.stringify(x.buoc) === JSON.stringify(buoc)); return f ? f.ten : buoc.map(roomName).join(" › "); };
+  const orderBusy = new Set();
   async function confirmOrder(key) {
+    if (!/^[a-z0-9]+$/.test(key || "")) return;
     const f = orderFile(key);
     if (!fs.existsSync(f)) return tg.send("Đề xuất này đã xử lý hoặc hết hạn.");
     const o = JSON.parse(fs.readFileSync(f, "utf8"));
-    fs.unlinkSync(f); // xóa trước để bấm hai lần không giao trùng
+    if (orderBusy.has(key)) return tg.send("Đề xuất đang được xử lý.");
+    orderBusy.add(key);
+    try {
     const made = [], sent = [];
     for (const it of o.items) {
-      const row = await store.insert(it);
+      const idempotency = `tony-order:${key}:${made.length}`;
+      const row = store.insertOnce ? (await store.insertOnce(it, idempotency)).row : await store.insert(it);
       await store.event(row.id, "tony", row.room, "Sếp order qua Tony");
       made.push(`#${row.id} ${esc(row.title)} → ${esc(roomName(row.room))}`);
     }
     for (const a of o.acts) {
-      const msg = `${a.noi_dung}\n\n(Nguyên văn Sếp: ${o.text})`;
-      try { if (a.loai === "sua") await boss.revise(a.id, msg); else await boss.answer(a.id, msg); sent.push(`#${a.id} → ${esc(a.room)}`); }
+      const msg = a.loai === "sua" && o.acts.length === 1 && !o.items.length ? o.text : `${a.noi_dung}\n\n(Nguyên văn Sếp: ${o.text})`;
+      try { if (a.loai === "sua") await boss.revise(a.id, msg, a.gate); else await boss.answer(a.id, msg, a.gate); sent.push(`#${a.id} → ${esc(a.room)}`); }
       catch (e) { sent.push(`#${a.id}: ${esc(e.message)}`); }
     }
     for (const id of o.retry || []) {
@@ -917,16 +997,18 @@ ${esc(list)}
       if (u) { await store.event(id, "giao-lai", u.room, "Sếp giao lại (qua Tony)"); sent.push(`#${id} giao lại → ${esc(roomName(u.room))}`); }
       else sent.push(`#${id} không còn lỗi`);
     }
+    fs.unlinkSync(f);
     return tg.send(`✅ Xong.${made.length ? `\nĐã giao:\n${made.map((x) => `- ${x}`).join("\n")}` : ""}${sent.length ? `\nĐã gửi phòng:\n${sent.map((x) => `- ${x}`).join("\n")}` : ""}`, appBtn());
+    } finally { orderBusy.delete(key); }
   }
   // Yêu cầu sửa qua Telegram: Tony viết lại cho rõ rồi mới chuyển phòng (kèm nguyên văn Sếp).
   // Nút "Yêu cầu sửa" của một việc xác định: chuyển NGUYÊN VĂN cho phòng phụ trách, không gọi Claude diễn giải lại
   // (giữ đúng số liệu, link, dấu tiếng Việt, các yêu cầu kiểu "giữ nguyên mặt và body"; bớt một lượt Claude mỗi lần sửa).
-  async function tonyRevise(id, note) {
+  async function tonyRevise(id, note, gate) {
     remember("Sếp", note);
     const t = await mustWait(id);
     const prev = t.pipeline[t.step - 1];
-    await boss.revise(id, note);
+    await boss.revise(id, note, gate);
     return tg.send(`🤖 Đã chuyển nguyên văn yêu cầu sửa #${id} cho phòng ${esc(roomName(prev))}.`);
   }
   // Không cho hai lượt kiểm tra của Tony chạy chồng nhau trong cùng worker (lượt trước chậm hơn 5 phút): chặn tạo trùng trước cả khi có chỉ mục unique.
@@ -985,26 +1067,37 @@ ${esc(list)}
     if (t.status !== "cho-sep") throw new Error(`Việc #${id} không còn chờ anh (đang: ${t.status})`);
     return t;
   }
+  const guard = (t) => ({ status: t.status, step: t.step, ...(t.updated_at ? { updated_at: t.updated_at } : {}) });
+  const checkGate = (t, gate) => {
+    if (gate && WF.gate(t) !== gate) throw new Error("Việc đã thay đổi. Mở chi tiết hoặc /ds để lấy nút mới.");
+  };
   const boss = {
-    async approve(id) {
+    async approve(id, gate) {
       const t = await mustWait(id);
       if (t.ask) throw new Error(`Việc #${id} đang chờ anh trả lời câu hỏi, không phải duyệt`);
-      const u = await store.patch(id, { step: t.step + 1, status: "cho", boss_note: null }, { status: "cho-sep", step: t.step });
+      const fields = WF.approve(t, now());
+      if (!fields) throw new Error("Việc này không còn ở bước có thể duyệt.");
+      checkGate(t, gate);
+      const u = await store.patch(id, fields, guard(t));
       if (u) await store.event(id, "sep-duyet", t.room, "Sếp duyệt");
       return u;
     },
-    async revise(id, note) {
+    async revise(id, note, gate) {
       const t = await mustWait(id);
+      checkGate(t, gate);
       const prev = t.pipeline[t.step - 1];
       if (t.ask || t.room !== "nha-sep" || !prev || prev === "nha-sep") throw new Error(`Việc #${id} không có bản nào để sửa`);
-      const u = await store.patch(id, { step: t.step - 1, status: "cho", boss_note: note }, { status: "cho-sep", step: t.step });
+      const u = await store.patch(id, { step: t.step - 1, status: "cho", boss_note: note, outputs: { ...t.outputs, _reuse: true } }, guard(t));
       if (u) await store.event(id, "sep-sua", t.room, note);
       return u;
     },
-    async answer(id, text) {
+    async answer(id, text, gate) {
       const t = await mustWait(id);
-      const fields = t.ask ? { status: "cho", ask: null, boss_note: text } : { step: t.step + 1, status: "cho", boss_note: text };
-      const u = await store.patch(id, fields, { status: "cho-sep", step: t.step });
+      checkGate(t, gate);
+      if (!["hoi", "nhap", "source"].includes(kindOf(t))) throw new Error("Việc này cần duyệt, không thể bỏ bước bằng câu trả lời.");
+      if (!String(text || "").trim()) throw new Error("Chưa có câu trả lời hoặc source.");
+      const fields = WF.answer(t, text);
+      const u = await store.patch(id, fields, guard(t));
       if (u) await store.event(id, "sep-tra-loi", t.room, text);
       return u;
     },
@@ -1012,20 +1105,36 @@ ${esc(list)}
 
   async function onTelegram(ev) {
     if (ev.kind === "callback") {
-      const [act, idS] = ev.data.split(":"); const id = +idS;
-      if (act === "ok") { await boss.approve(id); return tg.send(`Đã duyệt việc #${id}. Chuyển khâu tiếp theo.`); }
-      if (act === "sua") return tg.send(`Ghi chú sửa cho việc #${id}`, null, { reply_markup: { force_reply: true, input_field_placeholder: "Cần sửa gì?" } });
-      if (act === "tl") return tg.send(`Trả lời cho việc #${id}`, null, { reply_markup: { force_reply: true, input_field_placeholder: "Câu trả lời / link source…" } });
-      if (act === "xem") {
-        const t = await store.get(id);
-        if (!t || t.status !== "cho-sep") return tg.send(`Việc #${id} không còn chờ anh${t ? ` (đang: ${t.status})` : ""}.`);
-        await notifyBoss(t); return store.patch(id, { last_reminded_at: iso(now()) }, { status: "cho-sep" });
+      const [act, idS, gate] = ev.data.split(":"); const id = +idS;
+      if (act === "ok") {
+        if (!gate) { const t = await mustWait(id); return telegramDetails(t); }
+        const u = await boss.approve(id, gate);
+        return tg.send(u ? `Đã duyệt việc #${id}.` : "Việc vừa đổi, mở chi tiết rồi thử lại.");
       }
+      if (act === "sua" || act === "tl") {
+        const t = await mustWait(id); checkGate(t, gate);
+        const prefix = act === "sua" ? "Ghi chú sửa" : "Trả lời";
+        return tg.send(`${prefix} cho việc #${id} [${WF.gate(t)}]`, null, { reply_markup: { force_reply: true, input_field_placeholder: act === "sua" ? "Cần sửa gì?" : "Câu trả lời / link source…" } });
+      }
+      if (act === "doi") {
+        const t = await mustWait(id); checkGate(t, gate);
+        if (kindOf(t) === "dang") return telegramDetails(t);
+        const u = await store.patch(id, { outputs: { ...t.outputs, _defer_until: iso(now() + 24 * 3600e3) } }, guard(t));
+        return tg.send(u ? `Đã lùi nhắc #${id} 24 giờ. Không đổi lịch đăng/quay.` : "Việc vừa thay đổi.");
+      }
+      if (act === "xem") { const t = await store.get(id); return t ? telegramDetails(t) : tg.send("Không tìm thấy việc."); }
       if (act === "lai") {
         const t = await store.get(id);
         const u = t && t.status === "loi" ? await store.patch(id, { status: "cho", attempts: 0, last_error: null }, { status: "loi" }) : null;
         if (u) await store.event(id, "giao-lai", u.room, "Sếp giao lại (qua Tony)");
         return tg.send(u ? `Đã giao lại việc #${id} cho ${esc(roomName(u.room))}.` : `Việc #${id} không còn ở trạng thái lỗi.`);
+      }
+      if (act === "td") {
+        if (!/^[a-z0-9]+$/.test(idS || "")) return;
+        const order = readJ(orderFile(idS), null); if (!order) return tg.send("Đề xuất này đã xử lý hoặc hết hạn.");
+        const full = [order.text, ...order.items.map((it) => [it.brand, it.title, it.brief].join(" · ")), ...order.acts.map((a) => a.noi_dung)].filter(Boolean).join("\n\n");
+        for (const chunk of full.match(/[\s\S]{1,600}/g) || []) await tg.send(esc(chunk));
+        return;
       }
       if (act === "tg") return confirmOrder(ev.data.split(":")[1]);
       if (act === "tb") { try { fs.unlinkSync(orderFile(ev.data.split(":")[1])); } catch { /* đã xử lý */ } return tg.send("Đã bỏ đề xuất của Tony."); }
@@ -1037,11 +1146,12 @@ ${esc(list)}
       }
       return;
     }
-    const m = /(Ghi chú sửa|Trả lời) cho việc #(\d+)/.exec(ev.replyTo || "");
+    const m = /^(Ghi chú sửa|Trả lời) cho việc #(\d+)(?: \[([a-z0-9]+)\])?$/.exec(ev.replyTo || "");
     if (m) {
       const id = +m[2];
-      if (m[1] === "Ghi chú sửa") { await mustWait(id); bg(tonyRevise(id, ev.text)); return; }
-      await boss.answer(id, ev.text); return tg.send(`Đã nhận trả lời việc #${id}, phòng làm tiếp.`);
+      if (!m[3]) return telegramDetails(await mustWait(id));
+      if (m[1] === "Ghi chú sửa") return tonyRevise(id, ev.text, m[3]);
+      await boss.answer(id, ev.text, m[3]); return tg.send(`Đã nhận trả lời việc #${id}, phòng làm tiếp.`);
     }
     if (/^\/(tony|thuky|tk)\b/.test(ev.text)) { await digestNow(); return; }
     if (/^\/token/.test(ev.text)) { await usageNow(); return; }
@@ -1052,9 +1162,13 @@ ${esc(list)}
   }
 
   // ---- Khung chat Tony trong app: Sếp nhắn (hoặc bấm nút) → Tony trả lời vào bảng tony_chat ----
-  const BTN = /^(tg|tb|lai|bt|tao):/;
+  const BTN = /^(tg|tb|td|lai|bt|tao|ok|doi):/;
   const toApp = (kenh) => async (text, buttons) => {
-    const nut = (buttons || []).flat().filter((b) => b && b.callback_data && BTN.test(b.callback_data)).map((b) => ({ text: b.text, lenh: b.callback_data }));
+    const nut = (buttons || []).flat().flatMap((b) => {
+      if (b?.callback_data && BTN.test(b.callback_data)) return [{ text: b.text, lenh: b.callback_data }];
+      const match = b?.url && /[?&]viec=(\d+)(?:&|$)/.exec(b.url);
+      return match ? [{ text: b.text, lenh: `detail:${match[1]}` }] : [];
+    });
     if (store.chatInsert) await store.chatInsert({ ai: "tony", noi_dung: String(text || ""), nut: nut.length ? nut : null, kenh, xu_ly: true }).catch((e) => log(`[tony] không ghi được tin chat: ${e.message}`));
   };
   async function appChat() {

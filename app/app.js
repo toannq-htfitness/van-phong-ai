@@ -2,9 +2,13 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const CFG = window.VP_CONFIG || {};
+const WF = window.VPWorkflow;
+const selectedWork = new Map();
 const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey || new URLSearchParams(location.search).has("demo");
 
 let META, ROOMS = {}, tasks = [], tab = "sep", openId = null, brandFilter = "";
+let linkedTask = null; // chi tiết mở bằng liên kết, kể cả ngoài danh sách gần đây
+const taskById = (id) => tasks.find((x) => x.id === id) || (linkedTask?.id === id ? linkedTask : null);
 let dinhKy = []; // việc định kỳ
 let docs = [], libType = "", libOpen = null; // Thư viện: libOpen = id | "new" | { edit: id }
 let view3d = true, o3d = null, o3dLoading = false; // Văn phòng 3D (Bản 2)
@@ -20,12 +24,8 @@ function normalize(t, old) {
   t.updated_at = new Date().toISOString();
   return t;
 }
-const kindOf = (t) => {
-  if (t.ask) return "hoi";
-  const prev = t.pipeline[t.step - 1];
-  return t.room === "nha-sep" && prev && t.outputs?.[prev] ? "duyet" : "nhap";
-};
-const KIND_TEXT = { duyet: "Chờ anh duyệt", hoi: "Phòng đang hỏi anh", nhap: "Cần anh gửi dữ liệu" };
+const kindOf = WF.kind;
+const KIND_TEXT = { ...WF.words, hoi: "Phòng đang hỏi anh", nhap: "Cần anh gửi dữ liệu" };
 const roomName = (k) => ROOMS[k]?.ten || (k === "xong" ? "Xong" : k);
 const urgName = (u) => META.muc_khan.find((m) => m.so === u)?.ten || u;
 
@@ -44,6 +44,7 @@ async function makeSupabase() {
       const { data, error } = await sb.from("tasks").select("*").or(`status.not.in.(xong,huy),updated_at.gt.${since}`).order("updated_at", { ascending: false }).limit(400);
       if (error) throw error; return data;
     },
+    async get(id) { const { data, error } = await sb.from("tasks").select("*").eq("id", id).maybeSingle(); if (error) throw error; return data; },
     async create(t) { const { data, error } = await sb.from("tasks").insert(t).select().single(); if (error) throw error; return data; },
     async update(id, fields, where = {}) {
       let q = sb.from("tasks").update(fields).eq("id", id);
@@ -146,6 +147,7 @@ Em đề xuất: anh xử lý xong trên máy rồi bấm ✅, em giao lại nga
     },
     chatSubscribe(cb) { chatListeners.push(cb); },
     async list() { return JSON.parse(JSON.stringify(rows)); },
+    async get(id) { const t = rows.find((x) => x.id === id); return t ? JSON.parse(JSON.stringify(t)) : null; },
     async create(t) { const r = normalize({ id: Math.max(0, ...rows.map((x) => x.id)) + 1, step: 0, status: "cho", outputs: {}, attempts: 0, created_at: new Date().toISOString(), ...t }); rows.push(r); save(); return r; },
     async update(id, fields, where = {}) {
       const t = rows.find((x) => x.id === id);
@@ -174,10 +176,22 @@ Em đề xuất: anh xử lý xong trên máy rồi bấm ✅, em giao lại nga
 }
 
 // ---------- Hành động của Sếp ----------
+const cas = (t) => ({ status: t.status, step: t.step, ...(t.updated_at ? { updated_at: t.updated_at } : {}) });
 const boss = {
-  approve: (t) => api.update(t.id, { step: t.step + 1, status: "cho", boss_note: null }, { status: "cho-sep", step: t.step }),
-  revise: (t, note) => api.update(t.id, { step: t.step - 1, status: "cho", boss_note: note }, { status: "cho-sep", step: t.step }),
-  answer: (t, text) => api.update(t.id, t.ask ? { status: "cho", ask: null, boss_note: text } : { step: t.step + 1, status: "cho", boss_note: text }, { status: "cho-sep", step: t.step }),
+  approve: (t) => {
+    const fields = WF.approve(t, Date.now());
+    if (!fields) throw new Error("Việc này không còn ở bước có thể duyệt.");
+    return api.update(t.id, fields, cas(t));
+  },
+  revise: (t, note) => {
+    if (!["duyet", "dang"].includes(kindOf(t))) throw new Error("Chưa có đầu ra để sửa.");
+    return api.update(t.id, { step: t.step - 1, status: "cho", boss_note: note, outputs: { ...t.outputs, _reuse: true } }, cas(t));
+  },
+  answer: (t, text) => {
+    const fields = WF.answer(t, text);
+    if (!fields) throw new Error("Việc này không chờ dữ liệu hoặc câu trả lời.");
+    return api.update(t.id, fields, cas(t));
+  },
   retry: (t) => api.update(t.id, { status: "cho", attempts: 0, last_error: null }, { status: "loi" }),
   cancel: (t) => api.update(t.id, { status: "huy" }),
   urgency: (t, u) => api.update(t.id, { urgency: u }),
@@ -221,18 +235,24 @@ function renderThuKy(vis, now) {
 
 function renderSep() {
   const now = Date.now(), vis = visible();
-  const ranked = ThuKy.rank(vis, now), wait = ranked.map((x) => x.t);
-  const errs = vis.filter((t) => t.status === "loi").sort(sortU);
-  $("#badge").hidden = !wait.length; $("#badge").textContent = wait.length;
-  let h = renderThuKy(vis, now);
-  h += `<div class="sec-title"><h2>Việc chờ anh</h2><small>${wait.length} việc · gấp nhất ở trên</small></div>`;
-  h += wait.length ? ranked.map(({ t, reasons }) => {
-    const k = kindOf(t);
-    const detail = k === "hoi" ? esc(t.ask) : k === "duyet" ? `Phòng ${esc(roomName(t.pipeline[t.step - 1]))} đã làm xong` : esc(t.brief || "");
-    return card(t, `<span class="kind">${KIND_TEXT[k]}</span>${reasons.length ? ` · <b class="why">${esc(reasons.join(", "))}</b>` : ""} · ${detail}`);
-  }).join("") : `<p class="empty">Không có việc nào chờ anh. Các phòng đang tự chạy.</p>`;
-  if (errs.length) h += `<div class="sec-title"><h2>Bị lỗi, cần xem</h2><small>${errs.length}</small></div>` + errs.map((t) => card(t, esc(t.last_error || ""))).join("");
-  $("#view-sep").innerHTML = h;
+  const rows = WF.rows(vis, now, META.thoi_gian_chuan_bi_gio);
+  const count = vis.filter((t) => t.status === "cho-sep").length;
+  for (const [id, token] of selectedWork) if (!rows.some((r) => r.id === id && r.kind === "lam" && r.canApprove && r.gate === token)) selectedWork.delete(id);
+  $("#badge").hidden = !count; $("#badge").textContent = count;
+  const columns = ["Mã việc", "Brand", "Đầu ra", "Việc cần tôi làm", "Hạn bước tới", "Ngày đăng"];
+  const table = (name, rs) => `<section class="work-section"><div class="sec-title"><h2>${name}</h2><small>${rs.length} việc</small></div>${
+    rs.length ? `<div class="work-scroll"><table class="work-table" aria-label="${name}"><thead><tr>${columns.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${
+      rs.map((r) => {
+        const pick = r.kind === "lam" && r.canApprove ? `<input type="checkbox" aria-label="Chọn ${r.code}" data-pick-work="${r.id}" ${selectedWork.has(r.id) ? "checked" : ""}>` : "";
+        const action = r.kind === "lam" && r.canApprove ? ` <button class="ghost small" data-work-do="${r.id}">Duyệt để làm</button>` : "";
+        const cells = [`${pick}<button class="ghost small" data-open="${r.id}">${r.code}</button>`, esc(r.brand), `<button class="work-title" data-open="${r.id}">${esc(r.title)}</button>`,
+          `${action || esc(r.action)}${r.alert ? `<small class="work-alert">${esc(r.alert)}</small>` : ""}`, `${esc(WF.stamp(r.next))}${r.proposed ? "<small>Đề xuất</small>" : ""}`, esc(WF.stamp(r.post))];
+        return `<tr>${cells.map((v, i) => `<td data-label="${columns[i]}">${v}</td>`).join("")}</tr>`;
+      }).join("")}</tbody></table></div>` : '<p class="empty">Không có việc.</p>'}</section>`;
+  $("#view-sep").innerHTML = `<div class="sec-title"><h2>Nhà Sếp</h2><small>${count} việc chờ anh</small></div>
+    <div class="work-toolbar"><button class="primary small" data-work-batch ${selectedWork.size ? "" : "disabled"}>Duyệt để làm (${selectedWork.size})</button><small>Duyệt nhiều việc, mỗi việc vào hàng chờ riêng.</small></div>
+    ${table("Cần xử lý sớm", rows.filter((r) => r.early))}${table("Có thể hoàn thành hôm nay", rows.filter((r) => !r.early))}
+    ${renderThuKy(vis, now)}`;
 }
 
 function renderPhong() {
@@ -367,7 +387,7 @@ function md(s) {
 }
 
 function renderSheet() {
-  const t = tasks.find((x) => x.id === openId);
+  const t = taskById(openId);
   if (!t) { $("#sheet").hidden = true; openId = null; return; }
   const flow = t.pipeline.map((r, i) => `<span class="${i < t.step || t.status === "xong" ? "done" : i === t.step && t.status !== "huy" ? "now" : ""}">${esc(roomName(r))}</span>`).join("<i>›</i>");
   const st = { cho: "Đang xếp hàng", "dang-lam": "Phòng đang làm", "cho-sep": KIND_TEXT[kindOf(t)], xong: "Hoàn thành", loi: "Bị lỗi", huy: "Đã hủy" }[t.status];
@@ -384,21 +404,50 @@ function renderSheet() {
   if (t.ask) h += `<div class="block ask"><h3>Phòng ${esc(roomName(t.room))} hỏi anh</h3><div class="md">${md(t.ask)}</div></div>`;
   if (t.boss_note && t.status !== "cho-sep") h += `<div class="block"><h3>Ghi chú của anh cho lượt này</h3><div class="md">${md(t.boss_note)}</div></div>`;
 
+  let reviewActions = "";
   if (t.status === "cho-sep") {
     const k = kindOf(t);
-    const nx = t.pipeline[t.step + 1], publish = nx === "dang-bai-lich", plan = nx === "tach-viec";
-    if (k === "duyet" && publish) h += `<div class="block ask"><h3>Đây là phiếu đăng</h3>Bấm duyệt nghĩa là cho phòng Đăng bài tự đăng / hẹn giờ ĐÚNG như phiếu trên Chrome của anh. Sai chỗ nào thì Yêu cầu sửa.</div>`;
-    if (k === "duyet" && plan) h += `<div class="block ask"><h3>Đây là kế hoạch</h3>Bấm duyệt nghĩa là văn phòng tự tạo các việc trong bảng Lịch (mức khẩn thấp) và giao cho các phòng. Bài nào cần bỏ / đổi thì Yêu cầu sửa trước.</div>`;
+    const nx = t.pipeline[t.step + 1], publish = k === "dang", plan = k === "duyet" && nx === "tach-viec";
+    if (publish) h += `<div class="block ask"><h3>Đây là phiếu đăng</h3>Bấm duyệt nghĩa là cho phòng Đăng bài tự đăng / hẹn giờ ĐÚNG như phiếu trên Chrome của anh. Sai chỗ nào thì Yêu cầu sửa.</div>`;
+    if (k === "duyet" && plan) h += `<div class="block ask"><h3>Đây là kế hoạch</h3>Bấm duyệt nghĩa là văn phòng tự tạo các việc trong bảng Lịch (mức khẩn thấp) ở trạng thái chờ duyệt để làm. Bài nào cần bỏ / đổi thì Yêu cầu sửa trước.</div>`;
     if (k === "duyet" && nx === "luu-thu-vien") {
       const src = t.pipeline[t.step - 1], loai = { "quet-doi-thu": "Đối thủ", "ke-hoach-thang": "Kế hoạch tháng & lịch quay", "hoc-kien-thuc": "Bài học nghề content" }[src] || "Nghiên cứu khách hàng & thị trường";
       const more = t.pipeline.slice(t.step + 2).filter((r) => r !== "nha-sep" && r !== "luu-thu-vien").map(roomName);
       h += `<div class="block"><h3>Sau khi duyệt</h3>Bản này được lưu vào Thư viện (loại ${esc(loai)}) để các phòng tham khảo.${more.length ? ` Sau đó chuyển tiếp: ${esc(more.join(" › "))}.` : ""}</div>`;
     }
-    if (k === "duyet") h += `<div class="actions"><button class="ok-btn" data-a="approve">${publish ? "Duyệt phiếu, cho đăng" : plan ? "Duyệt kế hoạch, tạo việc" : "Duyệt, chuyển khâu tiếp"}</button>
+    if (k === "lam") h += `<div class="actions"><button class="ok-btn" data-a="approve" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>Duyệt để làm</button></div>`;
+    else if (["duyet", "dang"].includes(k)) reviewActions = `<div class="actions"><button class="ok-btn" data-a="approve" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>${publish ? "Duyệt phiếu, cho đăng" : plan ? "Duyệt kế hoạch, tạo việc chờ duyệt" : "Duyệt đầu ra"}</button>
       <textarea id="note" rows="3" placeholder="Cần sửa gì? (VD: hook mạnh hơn, bỏ giá)"></textarea><button class="ghost" data-a="revise">Gửi yêu cầu sửa</button></div>`;
     else h += `<div class="actions"><textarea id="note" rows="3" placeholder="${k === "hoi" ? "Câu trả lời của anh" : "Link source, từ khóa, dữ liệu…"}"></textarea><button class="primary" data-a="answer">${k === "hoi" ? "Trả lời" : "Gửi dữ liệu"}</button></div>`;
   }
 
+  if (t.status === "cho-sep" && kindOf(t) !== "dang") {
+    h += WF.deferred(t, Date.now())
+      ? `<div class="block"><span>Đã dời nhắc tới ${esc(WF.stamp(t.outputs._defer_until))}.</span> <button class="ghost small" data-a="undodefer">Hiện lại ngay</button></div>`
+      : `<button class="ghost small" data-a="defer">Dời nhắc 24 giờ</button>`;
+  }
+  const queued = WF.row(t, Date.now(), META.thoi_gian_chuan_bi_gio);
+  const prep = t.outputs?._prep || {};
+  if (queued.alert) h += `<div class="block ask"><h3>Nguy cơ lỡ mốc</h3>${esc(queued.alert)}</div>`;
+  const canPrep = !["xong", "huy", "dang-lam"].includes(t.status);
+  if (canPrep) h += `<details class="block"><summary>Mốc chuẩn bị / nguồn</summary>
+    <label>Lịch quay (giờ máy)<input id="prepShoot" type="datetime-local" value="${prep.quay_at ? esc(localInput(new Date(prep.quay_at))) : ""}"></label>
+    <label>Hạn có source (giờ máy)<input id="prepSourceAt" type="datetime-local" value="${prep.source_at ? esc(localInput(new Date(prep.source_at))) : ""}"></label>
+    <label>Source đang thiếu<input id="prepSource" maxlength="200" value="${esc(prep.source || "")}"></label>
+    <label>Người phụ trách<input id="prepOwner" maxlength="120" value="${esc(prep.source_owner || "")}"></label>
+    <button class="ghost small" data-a="saveprep">Lưu mốc chuẩn bị</button>
+    ${t.pipeline.includes("dang-bai") && !t.outputs?.["dang-bai-lich"] && !(t.pipeline[t.step] === "dang-bai-lich") ? `<label>Đổi giờ đăng (giờ máy)<input id="newPostAt" type="datetime-local" value="${t.lich_dang?.gio ? esc(localInput(new Date(t.lich_dang.gio))) : ""}"></label><button class="ghost small" data-a="savepost">Lưu giờ đăng mới</button>` : ""}
+    </details>`;
+  const ticket = t.outputs?.["dang-bai"];
+  if (ticket?.phieu?.bai?.length) h += `<div class="block"><h3>Chi tiết phiếu đăng · ${esc(WF.stamp(ticket.at))}</h3>
+    ${ticket.phieu.bai.map((b) => `<details open><summary>${esc(b.trang)} · ${esc(WF.stamp(b.gio || b.gio_dang))}</summary>
+      <pre class="ticket-caption">${esc(b.caption || "")}</pre>
+      <ul>${(b.files || []).map((raw) => {
+        const f = typeof raw === "string" ? raw : raw.local || raw.path || raw.link || raw.name || "";
+        const stored = (ticket.ticket_files || []).find((x) => x.local === f);
+        return stored ? `<li><a data-ticket-storage="${esc(stored.storage)}" target="_blank" rel="noopener">${esc(f.split(/[\\/]/).pop())}</a></li>`
+          : /^https:\/\//i.test(f) ? `<li><a href="${esc(f)}" target="_blank" rel="noopener">Mở file nguồn</a></li>` : `<li>File trên PC: ${esc(f)}</li>`;
+      }).join("")}</ul></details>`).join("")}</div>`;
   const outs = t.pipeline.filter((r, i, a) => a.indexOf(r) === i && t.outputs?.[r]);
   for (const r of outs.reverse()) {
     const o = t.outputs[r], imgs = (o.files || []).filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
@@ -408,12 +457,16 @@ function renderSheet() {
       ${(o.files || []).length ? `<div class="files">File trên PC: ${(o.files || []).map((f) => esc(f.local || f.name)).join(" · ")}</div>` : ""}
       <div class="files">${o.at ? esc(ago(o.at)) : ""}${o.secs ? ` · ${Math.round(o.secs / 60)} phút` : ""}</div></div>`;
   }
+  h += reviewActions;
   if (!["xong", "huy"].includes(t.status)) {
     h += `<div class="toolbar"><select data-a="urgency" aria-label="Đổi mức khẩn">${META.muc_khan.map((m) => `<option value="${m.so}" ${m.so === t.urgency ? "selected" : ""}>Mức: ${esc(m.ten)}</option>`).join("")}</select>
       ${t.status === "loi" ? `<button class="primary small" data-a="retry">Giao lại</button>` : ""}<button class="ghost small" data-a="cancel">Hủy việc</button></div>`;
   }
   $("#sheetBody").innerHTML = h;
   $("#sheet").hidden = false;
+  $("#sheetBody").querySelectorAll("[data-ticket-storage]").forEach(async (el) => {
+    const url = await api.imageUrl(el.dataset.ticketStorage); if (url) el.href = url; else el.textContent += " (chưa mở được, xem bản PC)";
+  });
   $("#sheetBody").querySelectorAll("[data-img]").forEach(async (a) => {
     const url = a.dataset.img && await api.imageUrl(a.dataset.img);
     if (url) { a.href = url; a.querySelector("img").src = url; }
@@ -429,12 +482,47 @@ function render() {
 }
 
 async function reload() {
-  try { [tasks, docs, dinhKy] = await Promise.all([api.list(), api.libList().catch(() => docs), api.dkList().catch(() => dinhKy)]); render(); }
+  try {
+    [tasks, docs, dinhKy] = await Promise.all([api.list(), api.libList().catch(() => docs), api.dkList().catch(() => dinhKy)]);
+    if (openId && !tasks.some((t) => t.id === openId)) linkedTask = await api.get(openId);
+    render();
+  }
   catch (e) { toast("Không tải được việc: " + (e.message || e)); }
+}
+
+async function openTask(id) {
+  if (!(Number.isSafeInteger(id) && id > 0)) return;
+  if (!tasks.some((t) => t.id === id)) {
+    try { linkedTask = await api.get(id); }
+    catch { return toast("Không mở được việc. Kiểm tra quyền hoặc kết nối."); }
+    if (!linkedTask) return toast("Không tìm thấy việc hoặc không có quyền xem.");
+  }
+  libOpen = null; openId = id; renderSheet();
 }
 
 // ---------- Sự kiện ----------
 function wire() {
+  $("#view-sep").addEventListener("change", (e) => {
+    const x = e.target.closest("[data-pick-work]"); if (!x) return;
+    const t = tasks.find((t) => t.id === +x.dataset.pickWork);
+    if (!t) return;
+    if (x.checked) selectedWork.set(t.id, WF.gate(t)); else selectedWork.delete(t.id);
+    const btn = $("#view-sep [data-work-batch]"); btn.disabled = !selectedWork.size; btn.textContent = `Duyệt để làm (${selectedWork.size})`;
+  });
+  $("#view-sep").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-work-do], [data-work-batch]"); if (!btn) return;
+    const id = +btn.dataset.workDo;
+    const one = tasks.find((t) => t.id === id);
+    const ids = id ? (one ? [[id, WF.gate(one)]] : []) : [...selectedWork];
+    btn.disabled = true;
+    let ok = 0;
+    for (const [id, token] of ids) {
+      const t = tasks.find((x) => x.id === id);
+      if (!t || !WF.initial(t) || WF.gate(t) !== token) continue;
+      try { await boss.approve(t); ok++; selectedWork.delete(id); api.event?.(t.id, "sep-duyet", t.room, "Duyệt để làm").catch?.(() => {}); } catch { /* hàng này đã đổi, không duyệt nhầm bước khác */ }
+    }
+    toast(`Đã duyệt để làm ${ok}/${ids.length} việc.`); await reload(); btn.disabled = false;
+  });
   $("#o3dToggle").addEventListener("click", () => { view3d = !view3d; try { localStorage.setItem("vp-3d", view3d ? "1" : "0"); } catch {} render(); });
   $("#o3dReset").addEventListener("click", () => o3d && o3d.resetView());
   $("#tabs").addEventListener("click", (e) => {
@@ -444,7 +532,7 @@ function wire() {
   });
   document.addEventListener("click", (e) => {
     const o = e.target.closest("[data-open]");
-    if (o) { openId = +o.dataset.open; libOpen = null; renderSheet(); return; }
+    if (o) { void openTask(+o.dataset.open); return; }
     const lb = e.target.closest("[data-lib]");
     if (lb) { openId = null; libOpen = lb.dataset.lib === "new" ? "new" : +lb.dataset.lib; renderLibSheet(); return; }
     const go = e.target.closest("[data-go]");
@@ -487,14 +575,32 @@ function wire() {
     } catch (err) { $("#libErr").textContent = err.message || "Không lưu được"; btn.disabled = false; btn.textContent = "Lưu"; }
   });
   $("#sheetBody").addEventListener("click", async (e) => {
-    const t = tasks.find((x) => x.id === openId); if (!t) return;
+    const t = taskById(openId); if (!t) return;
     const more = e.target.closest("[data-more]");
     if (more) { more.previousElementSibling.classList.remove("clamp"); more.hidden = true; return; }
     const cp = e.target.closest("[data-copy]");
     if (cp) { try { await navigator.clipboard.writeText(t.outputs[cp.dataset.copy].text); toast("Đã chép"); } catch { toast("Không chép được"); } return; }
     const b = e.target.closest("button[data-a]"); if (!b) return;
     const note = ($("#note")?.value || "").trim();
-    if (b.dataset.a === "approve") return act(boss.approve, t, "Đã duyệt");
+    if (b.dataset.a === "approve") { b.disabled = true; try { return await act(boss.approve, t, "Đã duyệt"); } finally { b.disabled = false; } }
+    if (["defer", "undodefer"].includes(b.dataset.a)) {
+      const delay = b.dataset.a === "defer";
+      return act((x) => api.update(x.id, { outputs: { ...x.outputs, _defer_until: delay ? new Date(Date.now() + 864e5).toISOString() : null } }, cas(x)), t,
+        delay ? "Đã dời nhắc 24 giờ, không đổi lịch." : "Đã đưa việc trở lại danh sách cần xem.");
+    }
+    if (b.dataset.a === "saveprep") {
+      const asISO = (id) => $(id).value ? new Date($(id).value).toISOString() : null;
+      const prep = { ...t.outputs?._prep, quay_at: asISO("#prepShoot"), source_at: asISO("#prepSourceAt"),
+        source: $("#prepSource").value.trim(), source_owner: $("#prepOwner").value.trim() };
+      return act((x) => api.update(x.id, { outputs: { ...x.outputs, _prep: prep } }, cas(x)), t, "Đã lưu mốc chuẩn bị");
+    }
+    if (b.dataset.a === "savepost") {
+      const when = $("#newPostAt").value ? new Date($("#newPostAt").value).getTime() : NaN;
+      if (!Number.isFinite(when) || when < Date.now() + 20 * 60000 || when > Date.now() + 29 * 864e5) return toast("Giờ đăng cần nằm trong khoảng 20 phút đến 29 ngày tới.");
+      const ticketStep = t.pipeline.indexOf("dang-bai"), lich_dang = { ...t.lich_dang, gio: new Date(when).toISOString() };
+      const needsTicket = ticketStep >= 0 && t.step > ticketStep && t.outputs?.["dang-bai"];
+      return act((x) => api.update(x.id, { lich_dang, ...(needsTicket ? { step: ticketStep, status: "cho", ask: null, boss_note: null } : {}) }, cas(x)), t, needsTicket ? "Đã đổi giờ; phiếu mới phải duyệt lại" : "Đã đổi giờ đăng");
+    }
     if (b.dataset.a === "revise") { if (!note) return toast("Ghi cần sửa gì trước đã"); return act(boss.revise, t, "Đã gửi yêu cầu sửa", note); }
     if (b.dataset.a === "answer") { if (!note) return toast("Nhập câu trả lời trước đã"); return act(boss.answer, t, "Đã gửi", note); }
     if (b.dataset.a === "retry") return act(boss.retry, t, "Đã giao lại");
@@ -506,7 +612,7 @@ function wire() {
     if (b.dataset.a === "cancel") { if (confirm(`Hủy việc #${t.id}?`)) return act(boss.cancel, t, "Đã hủy việc"); }
   });
   $("#sheetBody").addEventListener("change", (e) => {
-    const s = e.target.closest("select[data-a=urgency]"); const t = tasks.find((x) => x.id === openId);
+    const s = e.target.closest("select[data-a=urgency]"); const t = taskById(openId);
     if (s && t) act(boss.urgency, t, "Đã đổi mức khẩn", +s.value);
   });
 
@@ -550,6 +656,7 @@ function wire() {
       : f.buoc[0] === "bao-cao" ? " — Để trống: báo cáo 7 ngày qua của brand này, gửi qua Telegram. Ghi \"tất cả\" để gộp mọi brand." : "";
     $("#flowHint").textContent = f.buoc.map(roomName).join(" › ") + need;
     $("#fLich").hidden = !f.buoc.includes("dang-bai");
+    $("#fPrep").hidden = !f.buoc.includes("edit-video") || !!$("#fLapKieu").value;
     if (!$("#fLich").hidden) renderTrang();
     lapHint();
   };
@@ -558,7 +665,7 @@ function wire() {
   const lapHint = () => {
     const k = $("#fLapKieu").value;
     $("#fLapGioL").hidden = !k; $("#fLapThu").hidden = k !== "tuan"; $("#fLapNgayL").hidden = k !== "thang";
-    $("#fDueL").hidden = !!k; $("#fLichGio").closest("label").hidden = !!k;
+    $("#fDueL").hidden = !!k; $("#fPrep").hidden = !!k || !META.quy_trinh.find((x) => x.ma === $("#fFlow").value)?.buoc.includes("edit-video"); $("#fLichGio").closest("label").hidden = !!k;
     $("#fSubmit").textContent = k ? "Đặt việc định kỳ" : "Giao việc";
     const lap = readLap(); const nx = lap && LL.nextRun(lap, Date.now());
     $("#fLapHint").hidden = !k;
@@ -600,7 +707,13 @@ function wire() {
     }
     const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
     try {
-      const t = await api.create({ title, brand: f.get("brand"), urgency: +f.get("urgency") || 3, pipeline: flow.buoc, brief: String(f.get("brief") || "").trim(), due_at: due, lich_dang });
+      const prep = flow.buoc.includes("edit-video") ? {
+        quay_at: f.get("quay_at") ? new Date(f.get("quay_at")).toISOString() : null,
+        source_at: f.get("source_at") ? new Date(f.get("source_at")).toISOString() : null,
+        source: String(f.get("source_needed") || "").trim(),
+        source_owner: String(f.get("source_owner") || "").trim(),
+      } : {};
+      const t = await api.create({ ...(Object.values(prep).some(Boolean) ? { outputs: { _prep: prep } } : {}), title, brand: f.get("brand"), urgency: +f.get("urgency") || 3, pipeline: flow.buoc, brief: String(f.get("brief") || "").trim(), due_at: due, lich_dang });
       e.target.reset(); setUrgDefault(); hint(); toast(`Đã giao việc #${t.id}`);
       tab = "phong"; await reload();
     } catch (err) { $("#newErr").textContent = err.message || "Không giao được việc"; }
@@ -697,7 +810,10 @@ function initChat() {
   $("#tonyBtn").addEventListener("click", () => open(true));
   $("#tonyChat").addEventListener("click", (e) => {
     if (e.target.closest("[data-tclose]")) return open(false);
-    const b = e.target.closest("[data-tl]"); if (b) { b.disabled = true; return sendChat({ lenh: b.dataset.tl, noi_dung: b.textContent.trim() }); }
+    const b = e.target.closest("[data-tl]"); if (b) {
+      if (/^detail:\d+$/.test(b.dataset.tl)) { const id = +b.dataset.tl.split(":")[1]; open(false); void openTask(id); return; }
+      b.disabled = true; return sendChat({ lenh: b.dataset.tl, noi_dung: b.textContent.trim() });
+    }
     const c = e.target.closest("#tonyChips button"); if (c) return sendChat({ noi_dung: c.textContent.trim() });
   });
   const inp = $("#tonyInput");
@@ -715,6 +831,8 @@ async function start() {
   if (started) return; started = true;
   $("#logout").hidden = DEMO;
   await reload();
+  const linkId = Number(new URLSearchParams(location.search).get("viec"));
+  if (linkId > 0) await openTask(linkId);
   api.subscribe(() => reload());
   setInterval(reload, 60000);
   initChat();

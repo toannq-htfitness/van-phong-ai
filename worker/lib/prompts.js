@@ -53,7 +53,9 @@ const planSpec = (ctx) => `- BẮT BUỘC tạo thêm ke-hoach.json (UTF-8) — 
 ${ctx.flows.map((f) => `    ${f.ma} — ${f.ten}: ${f.buoc.map((r) => (ctx.rooms[r] ? ctx.rooms[r].name : r)).join(" › ")}`).join("\n")}
   Trang đăng:
 ${ctx.pages.map((p) => `    "${p.ten}" (brand: ${p.brand.join(", ")}${p.ghi_chu ? "; " + Object.entries(p.ghi_chu).map(([b, g]) => `${b}: ${g}`).join("; ") : ""})`).join("\n")}
-  Video cần footage chưa có → vẫn đưa vào kế hoạch, brief ghi buổi quay hoặc "Cần Sếp gửi link footage", phòng video sẽ tự hỏi Sếp.
+  Một đầu ra độc lập = một việc; nhiều Page dùng chung video và phiếu = một việc. Không gộp nhiều video riêng vào một brief.
+  Nếu đã chốt lịch quay, hạn source hoặc người gửi, thêm trường "chuan_bi": { "quay_at": "ISO +07:00", "source_at": "ISO +07:00", "source": "thứ đang thiếu", "source_owner": "người phụ trách", "han_buoc": { "0": "ISO +07:00" } }. Chỉ ghi mốc đã biết; số trong han_buoc là vị trí 0-based trong quy trình. Không đoán lịch quay.
+  Việc từ kế hoạch sẽ xuất hiện riêng ở Nhà Sếp để duyệt làm; không đồng nghĩa duyệt phiếu đăng.
 - Tối đa 40 việc một kế hoạch.`;
 
 // Công cụ Google (kết nối claude.ai của Sếp trong Claude Code). ĐỌC: MỌI phòng (07/12/2026 — Sếp gửi link Drive / Docs / Sheets cho
@@ -346,7 +348,7 @@ ${planSpec(ctx)}`,
 // Phiên bản phiếu đăng = mã băm nội dung phiếu Sếp duyệt (đổi phiếu → đổi phiên bản → lượt đăng cũ không được tính là xong).
 function phieuVersion(task) {
   const o = (task.outputs || {})["dang-bai"];
-  return o && o.text ? require("crypto").createHash("sha1").update(o.text).digest("hex").slice(0, 10) : "";
+  return o && o.text ? require("crypto").createHash("sha1").update(o.ticket_schema && o.phieu ? JSON.stringify([o.text, o.phieu]) : o.text).digest("hex").slice(0, 10) : "";
 }
 
 const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + "\n…(đã cắt bớt)" : s || "");
@@ -362,6 +364,24 @@ const HANDOFF = {
   "phieu-base-xong": { "dang-bai-lich": "full", "dang-bai": "full", "phieu-base": "full" },
   "edit-video": { "kich-ban": "full", "phieu-base": "full" },
 };
+function lastProducer(task, rooms) {
+  return (task.pipeline || []).slice(0, task.step).filter((r) => r !== "nha-sep" && !rooms[r]?.internal).at(-1);
+}
+function handoffs(task, room, rooms) {
+  const want = HANDOFF[room], fallback = lastProducer(task, rooms);
+  return Object.entries(task.outputs || {}).filter(([r, o]) => r !== room && r[0] !== "_" && o?.text &&
+    (task.pipeline || []).slice(0, task.step).includes(r) && (want ? Object.hasOwn(want, r) : r === fallback));
+}
+function inputKey(task, room, rooms) {
+  const fields = handoffs(task, room, rooms).map(([r, o]) => {
+    const mode = HANDOFF[room]?.[r];
+    return [r, Array.isArray(mode) ? pickSections(o.text, mode) || o.text : o.text, o.files || []];
+  });
+  return require("crypto").createHash("sha256").update(JSON.stringify([
+    task.title, task.brand, task.brief, task.lich_dang, task.due_at, room, task.step,
+    task.outputs?._sources?.[task.step], fields,
+  ])).digest("hex");
+}
 // Lấy nguyên văn các mục "## <tên>" (khớp đầu tên, không phân biệt hoa thường); không thấy mục nào → null.
 function pickSections(text, names) {
   const parts = String(text || "").split(/\n(?=## )/);
@@ -424,10 +444,8 @@ function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, librar
   // Bàn giao theo phòng: phần phòng này CẦN dùng chính xác thì đưa nguyên văn (không cắt giữa chừng), phần còn lại
   // chỉ tóm tắt + đường dẫn toàn văn (_dau-vao/<phòng>.md do văn phòng ghi sẵn) để đọc khi cần.
   const want = HANDOFF[room] || {};
-  const before = (task.pipeline || []).slice(0, task.step).filter((r) => r !== "nha-sep" && !(rooms[r] && rooms[r].internal));
-  const nearest = before[before.length - 1];
-  const prev = Object.entries(task.outputs || {})
-    .filter(([r, o]) => r !== room && r[0] !== "_" && o && o.text)
+  const nearest = lastProducer(task, rooms);
+  const prev = handoffs(task, room, rooms)
     .map(([r, o]) => {
       const files = (o.files || []).map((f) => slash(f.local || f.name)).join("\n- File: ");
       const name = rooms[r] ? rooms[r].name : r, full = slash(`${dir}/_dau-vao/${r}.md`);
@@ -438,7 +456,8 @@ function buildPrompt({ task, room, roomName, dir, rooms, brands, urgency, librar
       else body = `(tóm tắt) ${String(o.summary || o.text).replace(/\s+/g, " ").slice(0, 400)}\n- Toàn văn: ${full}`;
       return `### ${name}\n${body}${files ? `\n- File: ${files}` : ""}`;
     }).join("\n\n");
-  const mine = task.outputs && task.outputs[room] && task.outputs[room].text;
+  const mine = task.boss_note && task.outputs && task.outputs[room] && task.outputs[room].text;
+  const source = room === "edit-video" ? task.outputs?._sources?.[task.step] : null;
   const vn = (iso) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
   const due = task.due_at ? vn(task.due_at) : "không đặt";
   const l = task.lich_dang || {};
@@ -456,7 +475,7 @@ Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin
 - Giao lúc: ${task.created_at ? vn(task.created_at) : "không rõ"} (giờ Việt Nam)${lich}
 
 ## Yêu cầu của Sếp
-${task.brief || "(không ghi thêm)"}
+${task.brief || "(không ghi thêm)"}${source && source !== task.boss_note ? `\n\n## Source đã bàn giao\n${source}` : ""}
 ${task.boss_note ? `\n## Sếp vừa trả lời / yêu cầu sửa (ưu tiên làm theo)\n${task.boss_note}\n` : ""}${mine ? `\n## Bản lần trước của phòng bạn (sửa trên bản này)\n${clip(mine, 8000)}${mine.length > 8000 ? `\n(Bản đầy đủ: ${slash(dir)}/ket-qua.lan-truoc.md)` : ""}\n` : ""}${prev ? `\n## Kết quả các phòng trước\n${prev}\n` : ""}${libraryBlock(library, room)}${soTayBlock(agentDocs)}
 ## Nhiệm vụ của phòng ${roomName}
 ${taskText}
@@ -483,4 +502,4 @@ function driveRule(driveRoot) {
    - Chỉ khi cả hai cách đều không được mới ghi can-sep.md, kèm câu lỗi NGUYÊN VĂN của công cụ (để văn phòng biết là thiếu quyền chia sẻ, connector mất đăng nhập hay ổ chưa chạy).`;
 }
 
-module.exports = { buildPrompt, ROOM_TASK, NHIP, phieuVersion, pickSections, HANDOFF, pinnedFor, PIN_TYPES, G_READ, driveRule };
+module.exports = { handoffs, inputKey, buildPrompt, ROOM_TASK, NHIP, phieuVersion, pickSections, HANDOFF, pinnedFor, PIN_TYPES, G_READ, driveRule };

@@ -1,0 +1,113 @@
+// Dữ liệu quyết định dùng chung cho Nhà Sếp và worker; không gọi model.
+(function (root, f) {
+  if (typeof module === "object" && module.exports) module.exports = f();
+  else root.VPWorkflow = f();
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+  const HR = 3600000, DAY = 24 * HR;
+  const ts = (s) => typeof s === "string" && s ? Date.parse(s) : NaN;
+  const first = (...xs) => xs.find(Number.isFinite) ?? NaN;
+  const min = (...xs) => first(...xs.filter(Number.isFinite).sort((a, b) => a - b));
+  const iso = (n) => Number.isFinite(n) ? new Date(n).toISOString() : null;
+  const short = (s, max = 100) => {
+    const x = String(s || "").replace(/\s+/g, " ").trim();
+    return x.length > max ? x.slice(0, max - 1) + "…" : x;
+  };
+  const stamp = (v) => v ? new Date(v).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "—";
+  const open = (t) => !["xong", "huy"].includes(t.status);
+  const initial = (t) => t.status === "cho-sep" && t.step === 0 && t.outputs?._approval === "todo";
+  const deferred = (t, now) => ts(t.outputs?._defer_until) > now;
+  const hold = (t) => ({ ...t, status: "cho-sep", outputs: { ...t.outputs, _approval: "todo" } });
+  const pipe = (t) => t.pipeline || [];
+  const sourceAt = (t) => {
+    const a = pipe(t), n = a.indexOf("edit-video"), k = a.indexOf("kich-ban");
+    return n >= 1 && a[n - 1] === "nha-sep" && (k < 0 || n - k >= 3) ? n - 1 : -1;
+  };
+  function kind(t) {
+    if (initial(t)) return "lam";
+    if (t.ask) return "hoi";
+    const a = pipe(t), prev = a[t.step - 1];
+    if (t.room === "nha-sep" && prev && prev !== "nha-sep" && t.outputs?.[prev]) return a[t.step + 1] === "dang-bai-lich" ? "dang" : "duyet";
+    return t.step === sourceAt(t) ? "source" : "nhap";
+  }
+  const readyApproval = (t, now) => t.status === "cho-sep" && !deferred(t, now) && ["lam", "duyet", "dang"].includes(kind(t));
+  function approve(t, now) {
+    if (!readyApproval(t, now)) return null;
+    return initial(t) ? { status: "cho", boss_note: null, outputs: { ...t.outputs, _approval: "approved" } }
+      : { status: "cho", boss_note: null, step: t.step + 1 };
+  }
+  // Nút cũ không được duyệt nhầm bước mới; token thay khi nội dung, phiếu hoặc lịch thay đổi.
+  function answer(t, text) {
+    const k = kind(t);
+    if (t.status !== "cho-sep" || !["hoi", "nhap", "source"].includes(k) || !String(text || "").trim()) return null;
+    if (t.ask) return { status: "cho", ask: null, boss_note: text };
+    const fields = { status: "cho", step: t.step + 1, boss_note: text };
+    if (k === "source") fields.outputs = { ...t.outputs, _sources: { ...t.outputs?._sources, [t.step + 1]: text } };
+    return fields;
+  }
+  function gate(t) {
+    const prev = t.outputs?.[pipe(t)[t.step - 1]];
+    const s = JSON.stringify([t.step, kind(t), t.brief, t.ask, t.due_at, t.lich_dang, t.outputs?._prep, t.outputs?._defer_until, prev?.at, prev?.text, prev?.phieu]);
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    return (h >>> 0).toString(36);
+  }
+  const limits = { default: 4, buffer: 4, "kich-ban": 8, "nha-sep": 4, "quay-source": 16, "edit-video": 12, "dang-bai": 4, "dang-bai-lich": 1, "design-anh": 8 };
+  function timeline(t, now, config = {}) {
+    const a = pipe(t), p = t.outputs?._prep || {}, l = t.lich_dang || {}, limitsByRoom = { ...limits, ...config };
+    const hrs = (r) => Number.isFinite(+limitsByRoom[r]) && +limitsByRoom[r] >= 0 ? +limitsByRoom[r] : limits.default;
+    const post = ts(l.gio), due = ts(t.due_at), shoot = ts(p.quay_at || l.quay_at);
+    const finish = min(due, post - hrs("buffer") * HR);
+    const step = Math.max(0, t.step || 0), source = sourceAt(t);
+    let latest = finish;
+    let next = NaN, noTime = Number.isFinite(due) && Number.isFinite(post) && due > post;
+    for (let i = a.length - 1; i >= step; i--) {
+      const room = a[i], specific = ts(p.han_buoc?.[i]);
+      let end = min(latest, specific, i === source ? ts(p.source_at) : NaN);
+      let begin;
+      if (i === source && Number.isFinite(shoot)) {
+        // Quay là mốc cố định, không dời để hợp với đề xuất của thuật toán.
+        end = first(min(end, shoot + hrs("quay-source") * HR), shoot + hrs("quay-source") * HR);
+        if (end < shoot) noTime = true;
+        begin = shoot;
+      } else {
+        begin = end - hrs(i === source ? "quay-source" : room) * HR;
+      }
+      if (i === step) next = initial(t) ? begin : end;
+      latest = begin;
+    }
+    const owner = p.source_owner ? short(p.source_owner, 50) : "";
+    const k = kind(t);
+    const explicit = first(ts(p.han_buoc?.[step]), k === "source" ? ts(p.source_at) : NaN);
+    if (Number.isFinite(explicit)) next = min(explicit, next);
+    const waitingShoot = k === "source" && !t.ask && Number.isFinite(shoot) && now < shoot;
+    if (Number.isFinite(latest) && latest < now && !waitingShoot && t.status !== "dang-lam") noTime = true;
+    const proposed = Number.isFinite(next) && next !== explicit && next !== due;
+    return { post: iso(post), due: iso(due), next: iso(next), shoot: iso(shoot), proposed, noTime, waitingShoot, owner };
+  }
+  const words = { lam: "Duyệt để làm", duyet: "Duyệt đầu ra", dang: "Duyệt phiếu đăng", hoi: "Trả lời", nhap: "Gửi dữ liệu", source: "Chờ gửi source" };
+  function row(t, now, config) {
+    const date = timeline(t, now, config), k = kind(t), prep = t.outputs?._prep || {}, stage = pipe(t)[t.step] || "";
+    const sourceNeeded = k === "source" || (k === "hoi" && stage === "edit-video");
+    let action = t.status === "cho-sep" ? words[k] : ({ cho: "Đã xếp hàng", "dang-lam": "Đang làm", loi: "Xem lỗi" }[t.status] || "");
+    if (k === "duyet" && t.status === "cho-sep") {
+      const nextRoom = pipe(t)[t.step + 1], prevRoom = pipe(t)[t.step - 1];
+      if (nextRoom === "tach-viec") action += " · Tạo các việc chờ duyệt";
+      if (nextRoom === "luu-thu-vien") action += " · Lưu " + ({"nghien-cuu-thang":"Nghiên cứu khách hàng", "ke-hoach-thang":"Kế hoạch tháng", "quet-doi-thu":"Đối thủ"}[prevRoom] || "vào Thư viện");
+    }
+    if (sourceNeeded && t.status === "cho-sep") action = (date.waitingShoot ? "Chờ quay" : "Chờ gửi source") + ": " + short(prep.source || "link thư mục footage", 75) + (date.owner ? " · " + date.owner : "");
+    else if (k === "hoi" && t.status === "cho-sep") action += ": " + short(t.ask, 88);
+    else if (k === "nhap" && t.status === "cho-sep" && prep.source) action += ": " + short(prep.source, 88);
+    if (deferred(t, now)) action = "Xem lại " + stamp(t.outputs._defer_until);
+    const alert = date.noTime && t.status !== "dang-lam" ? "Nguy cơ lỡ mốc: chọn dời lịch đăng hoặc chỉnh đầu ra." : "";
+    const early = (date.post && ts(date.post) >= now + DAY && (stage === "kich-ban" || k === "source" || sourceAt(t) >= t.step && sourceAt(t) >= 0 || ts(date.next) <= now + 2 * DAY)) || alert;
+    return { ...date, deferred: deferred(t, now), urgency: t.urgency, status: t.status, id: t.id, code: "#" + t.id, brand: t.brand, title: short(t.title, 115), action, alert, early: !!early, kind: k, gate: gate(t), canApprove: readyApproval(t, now) };
+  }
+  function rows(tasks, now, config) {
+    return tasks.filter(open).map((t) => row(t, now, config)).sort((a, b) =>
+      Number(a.deferred) - Number(b.deferred) ||
+      Number(!a.alert) - Number(!b.alert) || (ts(a.next) || Infinity) - (ts(b.next) || Infinity) ||
+      (ts(a.post) || Infinity) - (ts(b.post) || Infinity) || (a.urgency || 3) - (b.urgency || 3) || a.id - b.id);
+  }
+  return { hold, initial, kind, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words };
+});

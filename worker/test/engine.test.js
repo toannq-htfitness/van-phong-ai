@@ -6,6 +6,7 @@ const os = require("os");
 const path = require("path");
 const { createEngine } = require("../lib/engine");
 const Tony = require("../lib/tony");
+const WF = require("../../app/workflow");
 const { loadRooms, DEFAULTS } = require("../lib/config");
 
 // Giả lập bảng tasks + trigger tasks_normalize của schema.sql
@@ -90,13 +91,13 @@ async function run() {
   // 2. Nhắc Sếp duyệt có nút
   await eng.remind();
   const msg = tg.sent.find((m) => m.text && m.text.includes(`#${b.id}`));
-  assert.ok(msg && msg.buttons[0][0].callback_data === `ok:${b.id}`, "tin nhắc có nút Duyệt");
+  assert.ok(msg && msg.buttons[0][0].callback_data === `ok:${b.id}:${WF.gate(store.rows.get(b.id))}`, "tin nhắc có nút Duyệt");
   assert.ok(store.rows.get(b.id).last_reminded_at);
   const n = tg.sent.length; await eng.remind(); assert.equal(tg.sent.length, n, "không nhắc lại ngay");
 
   // 3. Sếp yêu cầu sửa qua Telegram (reply) → quay lại phòng viết, có ghi chú
   await eng.onTelegram({ kind: "callback", data: `sua:${b.id}` });
-  await eng.onTelegram({ kind: "message", text: "Hook mạnh hơn, thêm giá", replyTo: `Ghi chú sửa cho việc #${b.id}` });
+  await eng.onTelegram({ kind: "message", text: "Hook mạnh hơn, thêm giá", replyTo: `Ghi chú sửa cho việc #${b.id} [${WF.gate(store.rows.get(b.id))}]` });
   await eng.idle();
   assert.equal(store.rows.get(b.id).room, "viet-content");
   assert.equal(store.rows.get(b.id).boss_note, "Hook mạnh hơn, thêm giá");
@@ -114,7 +115,7 @@ async function run() {
   await step();
   const prompt = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${b.id}`)), "viet-content", "_prompt.txt"), "utf8");
   assert.match(prompt, /Sếp vừa trả lời/); assert.match(prompt, /Bản lần trước của phòng bạn/);
-  await eng.onTelegram({ kind: "callback", data: `ok:${b.id}` });
+  await eng.onTelegram({ kind: "callback", data: `ok:${b.id}:${WF.gate(store.rows.get(b.id))}` });
   assert.equal(store.rows.get(b.id).status, "xong");
 
   // 6. Việc a đi hết: viết → duyệt → design (có ảnh) → duyệt → xong
@@ -128,7 +129,7 @@ async function run() {
   assert.match(designPrompt, /Kết quả các phòng trước[\s\S]*_dau-vao\/viet-content\.md/, "design nhận bài viết đã duyệt (không có mục chữ lên ảnh → tóm tắt + đường dẫn toàn văn)");
   assert.ok(fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${a.id}`)), "design-anh", "_dau-vao", "viet-content.md"), "utf8").includes("Nội dung viet-content"), "toàn văn nằm sẵn trong _dau-vao");
   await eng.remind();
-  assert.ok(tg.sent.some((m) => m.photos && m.photos[0].endsWith("anh-1.png")), "gửi ảnh lên Telegram để duyệt");
+  assert.ok(!tg.sent.some((m) => m.photos), "bản tin không nhúng ảnh");
   await eng.boss.approve(a.id);
   assert.equal(store.rows.get(a.id).status, "xong");
 
@@ -154,7 +155,7 @@ async function run() {
   // 9. Việc bắt đầu bằng Nhà Sếp (cần anh gửi source) → "Gửi dữ liệu" → sang phòng
   const e = store.insert({ title: "Ảnh từ source quay", brand: "HFP", pipeline: ["nha-sep", "design-anh", "nha-sep"], brief: "Gửi link Drive source" });
   assert.equal(e.status, "cho-sep"); assert.equal(eng.kindOf(e), "nhap");
-  await eng.onTelegram({ kind: "message", text: "https://drive.google.com/x", replyTo: `Trả lời cho việc #${e.id}` });
+  await eng.onTelegram({ kind: "message", text: "https://drive.google.com/x", replyTo: `Trả lời cho việc #${e.id} [${WF.gate(store.rows.get(e.id))}]` });
   assert.equal(store.rows.get(e.id).room, "design-anh"); assert.equal(store.rows.get(e.id).boss_note, "https://drive.google.com/x");
 
   // 10. Video + đăng: dựng video → gửi bản xem trước → phiếu đăng (cảnh báo, nút "Duyệt & cho đăng") → lên lịch qua Chrome
@@ -167,7 +168,7 @@ async function run() {
   assert.deepEqual(tv.outputs["edit-video"].files.map((f) => f.name).sort(), ["clip.mp4", "clip_cover.jpg", "clip_preview.mp4"]);
   assert.ok(tv.outputs["edit-video"].files.find((f) => f.name === "clip_cover.jpg").storage, "ảnh bìa tải lên để xem trên app");
   await eng4.remind();
-  assert.ok(tg.sent.some((m) => m.video && m.video.endsWith("clip_preview.mp4")), "gửi bản xem trước, không gửi bản đầy đủ");
+  assert.ok(!tg.sent.some((m) => m.video), "chỉ mở video từ chi tiết");
   assert.equal(calls[0].chrome, false);
   const ex = tv.outputs["edit-video"].export;
   assert.ok(ex && ex.dir.startsWith(cfg.videoExportRoot) && /_TLG_video-thu$/.test(ex.dir), "thư mục thành phẩm <ngày>_<BRAND>_<chủ-đề>");
@@ -183,7 +184,7 @@ async function run() {
   assert.match(pPhieu, /Không đăng bài/, "lập phiếu: vẫn cấm đăng");
   await eng4.remind();
   const phieuMsg = tg.sent.filter((m) => m.text && m.text.includes(`#${v.id}`)).pop();
-  assert.match(phieuMsg.text, /PHIẾU ĐĂNG/); assert.equal(phieuMsg.buttons[0][0].text, "Duyệt & cho đăng");
+  assert.match(phieuMsg.text, /Duyệt phiếu đăng/); assert.equal(phieuMsg.buttons[0][0].text, "Xem chi tiết");
   await eng4.boss.approve(v.id); await eng4.tick(); await eng4.idle();
   const last = calls[calls.length - 1];
   assert.equal(last.room, "dang-bai-lich"); assert.equal(last.chrome, true, "lên lịch chạy với Chrome");
@@ -198,13 +199,14 @@ async function run() {
   const eng5 = createEngine({ store, tg, runner: hold, cfg: { ...cfg, maxParallel: 3 }, meta, log: () => {} });
   const k1 = store.insert({ title: "Base 1", brand: "HFP", urgency: 1, pipeline: ["phieu-base", "nha-sep"] });
   const k2 = store.insert({ title: "Base 2", brand: "HFP", urgency: 1, pipeline: ["dang-bai-lich", "nha-sep"] });
-  const k3 = store.insert({ title: "Bài thường", brand: "HFP", urgency: 3, pipeline: ["viet-content", "nha-sep"] });
+  const k3 = store.insert({ title: "Bài thường", brand: "HFP", urgency: 2, pipeline: ["viet-content", "nha-sep"] });
   while (await eng5.tick()) { /* nhận hết chỗ trống */ }
   assert.equal(store.rows.get(k1.id).status, "dang-lam");
   assert.equal(store.rows.get(k2.id).status, "cho", "Chrome đang bận thì việc Chrome thứ hai chờ");
-  assert.equal(store.rows.get(k3.id).status, "dang-lam", "việc không cần Chrome vẫn chạy");
+  assert.equal(store.rows.get(k3.id).status, "cho", "việc không Chrome cũng chờ một làn Claude");
   rel.forEach((f) => f()); rel = []; await new Promise((r) => setTimeout(r, 20)); await eng5.idle();
   await eng5.tick(); assert.equal(store.rows.get(k2.id).status, "dang-lam"); rel.forEach((f) => f()); await new Promise((r) => setTimeout(r, 20)); await eng5.idle();
+  rel = []; await eng5.tick(); assert.equal(store.rows.get(k3.id).status, "dang-lam"); rel.forEach((f) => f()); await eng5.idle();
 
   // 12. Đang làm mà Sếp sửa yêu cầu → dừng lượt cũ, về hàng chờ (không tính là lỗi); Sếp hủy → dừng hẳn
   const waitAbort = (o) => new Promise((res) => {
@@ -285,7 +287,7 @@ async function run() {
   assert.ok(dv.viec.length > 3 && !dv.viec.some((x) => x.id === kp.id), "dữ liệu văn phòng có các việc khác");
   assert.ok(store.rows.get(kp.id).outputs["lap-ke-hoach"].files.some((f) => f.name === "ke-hoach.json"));
   await engP.remind();
-  assert.ok(tg.sent.some((m) => m.text && m.text.includes("KẾ HOẠCH") && JSON.stringify(m.buttons).includes("Duyệt & tạo việc")));
+  assert.ok(tg.sent.some((m) => m.text && m.text.includes("Kế hoạch tuần") && JSON.stringify(m.buttons).includes("Duyệt đầu ra")));
   const before = store.rows.size;
   await engP.boss.approve(kp.id);
   await engP.tick(); await engP.idle();
@@ -315,7 +317,7 @@ async function run() {
   await engB.tick(); await engB.idle();
   assert.equal(store.rows.get(bc.id).status, "xong");
   assert.ok(fs.existsSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${bc.id}`)), "bao-cao", "du-lieu-van-phong.json")));
-  assert.ok(tg.sent.some((m) => m.text && m.text.includes("Hoàn thành") && m.text.includes("Nội dung bao-cao")), "báo cáo gửi kèm nội dung");
+  assert.ok(tg.sent.some((m) => m.text && m.text.includes("Hoàn thành") && m.text.includes("bao-cao xong") && JSON.stringify(m.buttons).includes("Xem chi tiết")), "báo cáo ngắn kèm chi tiết");
 
   // 20. Việc định kỳ: tính lần tới; tới giờ tự giao đúng một việc; tuần / tháng tính đúng giờ Việt Nam
   const LapLich = require("../../app/lap-lich.js");
@@ -335,6 +337,7 @@ async function run() {
   await engR.recurring(); await engR.recurring();
   assert.equal(store.rows.size, n0 + 1, "tới giờ giao đúng một việc");
   const rv = store.rows.get(store.recurringRows.get(1).viec_cuoi);
+  assert.equal(rv.status, "cho-sep"); assert.equal(WF.kind(rv), "lam");
   assert.equal(rv.title, "Bài kiến thức HFP · 07/12"); assert.match(rv.brief, /Việc định kỳ \(Hằng tuần T2 lúc 08:00\)/);
   assert.equal(store.recurringRows.get(1).lan_toi, new Date(mon + 7 * 864e5).toISOString());
 
@@ -444,10 +447,10 @@ async function run() {
   clockT = Date.parse("2026-12-10T10:31:00Z"); // 17:31
   await engT.secretary(); await engT.secretary();
   const dg = tgT.sent.filter((m) => m.text && m.text.includes("Tony"));
-  assert.equal(dg.length, 1, "bản tin cuối ngày gửi đúng một lần");
-  assert.ok(dg[0].text.includes("cuối ngày") && dg[0].text.includes("Phiếu đăng tối nay") && dg[0].text.includes("Họp thứ 6") && dg[0].text.includes("Lỗi"), "bản tin có việc của Sếp, lỗi, nhắc họp thứ 6");
-  const btns = JSON.stringify(dg[0].buttons);
-  assert.ok(btns.includes(`xem:${dang.id}`) && btns.includes(`lai:${loi.id}`) && btns.includes("tao:hop-tuan:HFA"));
+  assert.equal(dg.length, new Set(dg.map((m) => m.text)).size, "mỗi nhóm bản tin chỉ gửi một lần");
+  assert.ok(dg.some((m) => m.text.includes("cuối ngày") && m.text.includes("Phiếu đăng tối nay")) && dg.some((m) => m.text.includes("Việc lỗi")), "bản tin có việc của Sếp, lỗi, nhắc họp thứ 6");
+  const btns = JSON.stringify(dg.flatMap((m) => m.buttons));
+  assert.ok(btns.includes(`viec=${dang.id}`) && tgT.sent.some((m) => JSON.stringify(m.buttons || "").includes("tao:hop-tuan:HFA")));
   // Nút trên Telegram
   await engT.onTelegram({ kind: "callback", data: `lai:${loi.id}` });
   assert.equal(sT.rows.get(loi.id).status, "cho");
@@ -459,7 +462,7 @@ async function run() {
   assert.ok(!ThuKy.cadence([...sT.rows.values()], clockT, { pipelines: meta.pipelines }).some((c) => c.flow === "hop-tuan" && c.brands.includes("HFA")));
   const nSent = tgT.sent.length;
   await engT.onTelegram({ kind: "callback", data: `xem:${dang.id}` });
-  assert.ok(tgT.sent.slice(nSent).some((m) => m.text && m.text.includes("Cần duyệt") && m.text.includes("Phiếu đăng tối nay")));
+  assert.ok(tgT.sent.slice(nSent).some((m) => m.text && m.text.includes(`Chi tiết việc #${dang.id}`)));
   // Nhắc lại: việc thường gom thành một tin của Thư ký
   sT.rows.get(cao.id).last_reminded_at = iso(clockT - 10 * 3600e3);
   sT.rows.get(dang.id).last_reminded_at = iso(clockT - 10 * 3600e3);
@@ -467,7 +470,7 @@ async function run() {
   await engT.remind();
   const again = tgT.sent.slice(n2);
   assert.equal(again.length, 1, "hai việc nhắc lại gom thành một tin");
-  assert.ok(again[0].text.includes("Tony nhắc") && again[0].text.indexOf("Phiếu đăng") < again[0].text.indexOf("Bài thường"));
+  assert.ok(again[0].text.includes("Phiếu đăng") && !again[0].text.includes("Bài thường"), "chỉ nhắc riêng việc nguy cơ lỡ mốc");
   // Buổi quay: thứ 2 → mai T3
   const cadMon = ThuKy.cadence([], Date.parse("2026-12-07T02:00:00Z"), { pipelines: meta.pipelines });
   assert.ok(cadMon.some((c) => c.info && c.text.startsWith("Mai (T3")) && cadMon.some((c) => c.flow === "hoc-kien-thuc"));
@@ -516,7 +519,7 @@ async function run() {
   await engX2.tick(); await engX2.idle(); // phòng viết làm lại v1
   let tonyCalls = 0; global.__tony = () => { tonyCalls++; return "{}"; };
   const longNote = "thêm số giờ đông vào: 17h–19h30 (theo https://ht.vn/a?b=1&c=2), giữ nguyên mặt và body, " + "chữ có dấu tiếng Việt ".repeat(120);
-  await engX2.onTelegram({ kind: "message", text: longNote, replyTo: `Ghi chú sửa cho việc #${v1.id}` }); await engX2.idle();
+  await engX2.onTelegram({ kind: "message", text: longNote, replyTo: `Ghi chú sửa cho việc #${v1.id} [${WF.gate(sX.rows.get(v1.id))}]` }); await engX2.idle();
   assert.equal(sX.rows.get(v1.id).boss_note, longNote, "ghi chú dài giữ nguyên từng ký tự");
   assert.equal(tonyCalls, 0, "nút Sửa không gọi Claude");
   assert.ok(lastX().text.includes("Đã chuyển nguyên văn"));
@@ -572,7 +575,7 @@ async function run() {
   assert.equal(auto2.length, 2, "tuần sau: bài mới đủ 48 giờ → một lượt mới");
   assert.deepEqual(auto2[1].outputs._bai.map((p) => p.link), ["https://fb.com/y"], "bài đã đánh giá không gửi lại cho Claude");
   sX.rows.get(auto2[1].id).status = "huy";
-  const al = [...tgX.sent].reverse().find((m) => (m.text || "").includes("Tony đánh giá"));
+  const al = [...tgX.sent].reverse().find((m) => (m.text || "").includes("WIN (1)"));
   assert.ok(al.text.includes("Tony đánh giá") && al.text.includes("WIN (1)") && al.text.includes("FLOP (1)") && al.text.includes("đẩy thêm") && al.text.includes("Theo dõi: 1"), "báo win / flop");
   const bt = JSON.stringify(al.buttons).match(/"(bt:[^"]+)"/)[1];
   await engX2.onTelegram({ kind: "callback", data: bt });
@@ -593,7 +596,7 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   await engX2.appChat(); await engX2.idle();
   assert.ok(seen27.includes("Vì sao:") && seen27.includes(`## #${er.id} Reel ưu đãi TLG`) && seen27.includes("Chưa đăng nhập Meta Business Suite") && seen27.includes("Tình hình:"), "Tony có chi tiết việc + lỗi + quy tắc tư vấn");
   const rep27 = sX.chat.filter((m) => m.ai === "tony").pop();
-  assert.ok(rep27.kenh === "app" && rep27.noi_dung.includes("Em đề xuất") && rep27.noi_dung.includes("Giao lại") && !rep27.noi_dung.includes("99999"), "trả lời vào app, chỉ giao lại việc đang lỗi");
+  assert.ok(rep27.kenh === "app" && rep27.noi_dung.includes("Xác nhận yêu cầu") && rep27.noi_dung.includes("Giao lại") && !rep27.noi_dung.includes("99999"), "trả lời vào app, chỉ giao lại việc đang lỗi");
   assert.equal(tgX.sent.length, tgBefore, "tin trong app không gửi sang Telegram");
   const ok27 = rep27.nut.find((b) => b.lenh.startsWith("tg:"));
   sX.chat.push({ id: sX.chat.length + 1, ai: "sep", noi_dung: "", lenh: ok27.lenh, kenh: "app", xu_ly: false });
@@ -684,7 +687,7 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   assert.ok(pd.includes("Hook ABC") && pd.includes("Chữ lớn -30%") && !pd.includes("THÂN BÀI DÀI"), "Design chỉ nhận headline + gợi ý hình ảnh");
   const pl = mk("dang-bai-lich", 6, { "viet-content": { text: vc, summary: "bài viết xong" }, "design-anh": { text: "ảnh", summary: "1 ảnh", files: [{ local: "C:/tmp/99/design-anh/a.png" }] }, "dang-bai": { text: "# Phiếu" + String.fromCharCode(10) + longCap, summary: "phiếu" } });
   assert.ok(pl.includes(longCap), "phiếu + caption dài giữ nguyên, không cắt");
-  assert.ok(!pl.includes("THÂN BÀI DÀI") && pl.includes("_dau-vao/viet-content.md") && pl.includes("C:/tmp/99/design-anh/a.png"), "phòng khác: tóm tắt + đường dẫn toàn văn, giữ đường dẫn file");
+  assert.ok(!pl.includes("THÂN BÀI DÀI") && !pl.includes("_dau-vao/viet-content.md") && !pl.includes("C:/tmp/99/design-anh/a.png"), "khâu đăng chỉ đọc đúng phiếu; không nạp lại phần khác");
   // Việc cũ chưa có dữ liệu bàn giao có cấu trúc vẫn chạy (không có mục ## → lấy nguyên văn)
   const old = mk("design-anh", 2, { "viet-content": { text: "Bài cũ không có mục", summary: "" } });
   assert.ok(old.includes("Bài cũ không có mục"));
@@ -801,4 +804,5 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   console.log("✓ Tất cả 35 kịch bản chạy đúng");
 }
 
-run().catch((e) => { console.error("✗", e); process.exit(1); });
+if (require.main === module) run().catch((e) => { console.error("✗", e); process.exit(1); });
+module.exports = { fakeStore, fakeTg, fakeRunner };

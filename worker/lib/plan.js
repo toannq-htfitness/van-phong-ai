@@ -43,7 +43,17 @@ function parsePlan(raw, { meta, task, now = Date.now(), allFlows = false, suffix
     const due = x.han || x.due_at;
     const due_at = due && !isNaN(Date.parse(due)) ? new Date(due).toISOString() : null;
     const brief = `${String(x.brief || x.yeu_cau || "").trim()}\n\n${suffix || `— Thuộc kế hoạch #${task.id} "${task.title}" (Sếp đã duyệt).`}`.trim();
-    items.push({ title, brand, urgency, pipeline: flow.buoc, brief, due_at, lich_dang });
+    const iso = (v) => typeof v === "string" && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null;
+    const rawPrep = x.chuan_bi && typeof x.chuan_bi === "object" ? x.chuan_bi : {};
+    const prep = {
+      quay_at: iso(rawPrep.quay_at || x.gio_quay),
+      source_at: iso(rawPrep.source_at || x.han_source),
+      source: String(rawPrep.source || x.thieu_source || "").slice(0, 200),
+      source_owner: String(rawPrep.source_owner || x.nguoi_gui_source || "").slice(0, 120),
+      han_buoc: Object.fromEntries(Object.entries(rawPrep.han_buoc || {}).filter(([k, v]) => /^\d+$/.test(k) && +k < flow.buoc.length && iso(v)).map(([k, v]) => [k, iso(v)])),
+    };
+    const havePrep = prep.quay_at || prep.source_at || prep.source || prep.source_owner || Object.keys(prep.han_buoc).length;
+    items.push({ title, brand, urgency, pipeline: flow.buoc, brief, due_at, lich_dang, ...(havePrep ? { outputs: { _prep: prep } } : {}) });
   });
   if (list.length > MAX_ITEMS) notes.push(`Kế hoạch có ${list.length} việc, chỉ tạo ${MAX_ITEMS} việc đầu`);
   if (!items.length) throw new Error(`Không có việc hợp lệ nào trong kế hoạch. ${notes.join("; ")}`);
