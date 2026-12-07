@@ -39,6 +39,7 @@ function fakeStore() {
     async listStale(min) { const cut = Date.now() - min * 60000; return [...rows.values()].filter((t) => t.status === "dang-lam" && Date.parse(t.locked_at) <= cut).map(clone); },
     async event(id, kind, room, msg) { events.push({ id, kind, room, msg }); },
     async upload(p) { return p; },
+    removed: [], async remove(ps) { this.removed.push(...ps); },
     recurringRows: new Map(), docs: [],
     async listRecurring() { return [...this.recurringRows.values()].filter((r) => r.bat).map(clone); },
     async patchRecurring(id, f, lanToi) { const r = this.recurringRows.get(id); if (!r || (r.lan_toi || null) !== (lanToi || null)) return null; Object.assign(r, clone(f)); return clone(r); },
@@ -129,8 +130,11 @@ async function run() {
   const designPrompt = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${a.id}`)), "design-anh", "_prompt.txt"), "utf8");
   assert.match(designPrompt, /Kết quả các phòng trước[\s\S]*_dau-vao\/viet-content\.md/, "design nhận bài viết đã duyệt (không có mục chữ lên ảnh → tóm tắt + đường dẫn toàn văn)");
   assert.ok(fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${a.id}`)), "design-anh", "_dau-vao", "viet-content.md"), "utf8").includes("Nội dung viet-content"), "toàn văn nằm sẵn trong _dau-vao");
+  assert.ok(tg.sent.some((m) => m.photos && m.photos.some((p) => p.endsWith("anh-1.png"))), "ảnh xong → gửi ngay ảnh để Sếp duyệt");
+  assert.ok(tg.sent.some((m) => m.text && m.text.startsWith("🖼 Ảnh chờ anh duyệt")));
+  const sentA = tg.sent.length;
   await eng.remind();
-  assert.ok(!tg.sent.some((m) => m.photos), "bản tin không nhúng ảnh");
+  assert.ok(!tg.sent.slice(sentA).some((m) => m.photos), "bản tin không nhúng ảnh (đã gửi lúc xong)");
   await eng.boss.approve(a.id);
   assert.equal(store.rows.get(a.id).status, "xong");
 
@@ -168,8 +172,16 @@ async function run() {
   const tv = store.rows.get(v.id);
   assert.deepEqual(tv.outputs["edit-video"].files.map((f) => f.name).sort(), ["clip.mp4", "clip_cover.jpg", "clip_preview.mp4"]);
   assert.ok(tv.outputs["edit-video"].files.find((f) => f.name === "clip_cover.jpg").storage, "ảnh bìa tải lên để xem trên app");
+  const pv = tv.outputs["edit-video"].files.find((f) => f.name === "clip_preview.mp4");
+  assert.equal(pv.storage, `${v.id}/edit-video/clip_preview.mp4`, "preview tải lên app để xem trên điện thoại");
+  assert.ok(!tv.outputs["edit-video"].files.find((f) => f.name === "clip.mp4").storage, "bản đầy đủ không tải lên");
+  const vids = tg.sent.filter((m) => m.video);
+  assert.deepEqual(vids.map((m) => path.basename(m.video)), ["clip_preview.mp4"], "video xong → gửi ngay CHỈ bản preview lên Telegram");
+  assert.ok(tg.sent.some((m) => m.text && m.text.startsWith("🎬 Video chờ anh duyệt")));
+  assert.ok(tg.sent.some((m) => m.buttons && m.buttons.flat().some((b) => b.callback_data && b.callback_data.startsWith(`ok:${v.id}:`))), "có nút Duyệt ngay dưới preview");
+  const sentV = tg.sent.length;
   await eng4.remind();
-  assert.ok(!tg.sent.some((m) => m.video), "chỉ mở video từ chi tiết");
+  assert.ok(!tg.sent.slice(sentV).some((m) => m.video), "nhắc lại không gửi video lần nữa");
   assert.equal(calls[0].chrome, false);
   const ex = tv.outputs["edit-video"].export;
   assert.ok(ex && ex.dir.startsWith(cfg.videoExportRoot) && /_TLG_video-thu$/.test(ex.dir), "thư mục thành phẩm <ngày>_<BRAND>_<chủ-đề>");
@@ -179,6 +191,9 @@ async function run() {
   await eng4.boss.approve(v.id);
   await eng4.cleanPreviews();
   assert.deepEqual(fs.readdirSync(ex.dir).sort(), ["PHIEU-DUYET.md", "clip.mp4", "clip_cover.jpg"], "duyệt xong: xóa preview, giữ bản đầy đủ");
+  assert.ok(!fs.existsSync(pv.local), "duyệt xong: xóa cả preview trong thư mục làm việc");
+  assert.deepEqual(store.removed, [`${v.id}/edit-video/clip_preview.mp4`], "duyệt xong: xóa preview trên app");
+  assert.ok(!store.rows.get(v.id).outputs["edit-video"].files.some((f) => /_preview/.test(f.name)));
   await eng4.tick(); await eng4.idle();
   const pPhieu = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${v.id}`)), "dang-bai", "_prompt.txt"), "utf8");
   assert.match(pPhieu, /File: .*clip\.mp4/, "phòng lập phiếu thấy đường dẫn file video");

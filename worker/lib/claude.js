@@ -52,7 +52,8 @@ function parseLimit(text, now = Date.now()) {
   return { resetAt: at + 60000 }; // thêm 1 phút cho chắc
 }
 
-const ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "Skill", "WebSearch", "WebFetch", "TodoWrite", "Task", "Agent", "ToolSearch"];
+// PowerShell: máy Windows, skill (vd. vlog-review-edit) chạy lệnh PowerShell song song Bash (07/12/2026 phòng Edit video bị chặn).
+const ALLOWED = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "PowerShell", "Skill", "WebSearch", "WebFetch", "TodoWrite", "Task", "Agent", "ToolSearch"];
 
 function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], chrome = false, tools = [], signal }) {
   return new Promise((resolve) => {

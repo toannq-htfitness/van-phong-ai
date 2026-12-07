@@ -116,6 +116,8 @@ ${CONTENT_SKILLS}
   "edit-video": {
     timeoutMin: 180,
     dirs: ["G:/Drive của tôi", path.join(os.homedir(), "Videos")],
+    // Render dài chạy nền: Monitor để chờ render xong, TaskOutput / TaskStop để đọc / dừng lệnh nền (07/12/2026 việc #18 bị chặn).
+    tools: ["Monitor", "TaskOutput", "TaskStop"],
     task: `Dựng video theo yêu cầu bằng skill dựng video phù hợp:
   talking-head-edit (người nói vào camera: kiến thức, chia sẻ, hướng dẫn bài tập), vlog-review-edit (vlog, review, tour, trải nghiệm, hậu trường),
   long-to-shorts (cắt video dài thành nhiều clip ngắn), hybrid-explainer (video giải thích / quảng cáo có voice off, ghép footage có sẵn).

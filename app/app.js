@@ -504,7 +504,9 @@ function renderSheet() {
   const outs = t.pipeline.filter((r, i, a) => a.indexOf(r) === i && t.outputs?.[r]);
   for (const r of outs.reverse()) {
     const o = t.outputs[r], imgs = (o.files || []).filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+    const vids = (o.files || []).filter((f) => f.storage && /\.(mp4|mov)$/i.test(f.name));
     h += `<div class="block"><h3><span>Kết quả · ${esc(roomName(r))}</span><button class="ghost small" data-copy="${esc(r)}">Chép chữ</button></h3>
+      ${vids.map((f) => `<div class="vid"><video data-vid="${esc(f.storage)}" controls playsinline preload="metadata" style="width:100%;max-height:70vh;background:#000;border-radius:8px"></video><div class="files">${esc(f.name)}</div></div>`).join("")}
       <div class="md clamp" data-md>${md(o.text || "")}</div><button class="ghost small" data-more>Xem hết</button>
       ${imgs.length ? `<div class="imgs">${imgs.map((f) => `<a data-img="${esc(f.storage || "")}" target="_blank" rel="noopener"><img alt="${esc(f.name)}" loading="lazy"></a>`).join("")}</div>` : ""}
       ${(o.files || []).length ? `<div class="files">File trên PC: ${(o.files || []).map((f) => esc(f.local || f.name)).join(" · ")}</div>` : ""}
@@ -515,10 +517,16 @@ function renderSheet() {
     h += `<div class="toolbar"><select data-a="urgency" aria-label="Đổi mức khẩn">${META.muc_khan.map((m) => `<option value="${m.so}" ${m.so === t.urgency ? "selected" : ""}>Mức: ${esc(m.ten)}</option>`).join("")}</select>
       ${t.status === "loi" ? `<button class="primary small" data-a="retry">Giao lại</button>` : ""}<button class="ghost small" data-a="cancel">Hủy việc</button></div>`;
   }
+  // Giữ nguyên trình phát video đang mở khi bảng vẽ lại (dữ liệu đổi) để không bị phát lại từ đầu.
+  const oldVids = new Map([...$("#sheetBody").querySelectorAll("video[data-vid]")].filter((v) => v.src).map((v) => [v.dataset.vid, v]));
   $("#sheetBody").innerHTML = h;
+  $("#sheetBody").querySelectorAll("video[data-vid]").forEach((v) => { const old = oldVids.get(v.dataset.vid); if (old) { v.replaceWith(old); } });
   $("#sheet").hidden = false;
   $("#sheetBody").querySelectorAll("[data-ticket-storage]").forEach(async (el) => {
     const url = await api.imageUrl(el.dataset.ticketStorage); if (url) el.href = url; else el.textContent += " (chưa mở được, xem bản PC)";
+  });
+  $("#sheetBody").querySelectorAll("video[data-vid]:not([src])").forEach(async (v) => {
+    const url = await api.imageUrl(v.dataset.vid); if (url) v.src = url; else v.replaceWith(Object.assign(document.createElement("div"), { className: "files", textContent: "Bản preview đã xóa sau khi duyệt hoặc chưa tải lên — xem bản trên PC." }));
   });
   $("#sheetBody").querySelectorAll("[data-img]").forEach(async (a) => {
     const url = a.dataset.img && await api.imageUrl(a.dataset.img);

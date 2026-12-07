@@ -146,6 +146,14 @@ function createStore({ url, key }) {
       if (!res.ok) throw new Error(`Tải ảnh lên lỗi ${res.status}: ${(await res.text()).slice(0, 200)}`);
       return objectPath;
     },
+    // Xóa file trong bucket ket-qua (preview video sau khi Sếp duyệt) để không đầy 1 GB của gói Free.
+    async remove(paths) {
+      if (!paths.length) return;
+      const res = await fetch(`${url}/storage/v1/object/ket-qua`, {
+        method: "DELETE", headers: { ...base, "Content-Type": "application/json" }, body: JSON.stringify({ prefixes: paths }),
+      });
+      if (!res.ok) throw new Error(`Xóa file lỗi ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    },
   };
 }
 

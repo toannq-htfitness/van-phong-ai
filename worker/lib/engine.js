@@ -19,6 +19,7 @@ const { planFlows } = require("./plan");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const VID = /\.(mp4|mov)$/i;
+const isPreviewVid = (name) => /_preview\.(mp4|mov)$/i.test(name);
 const KEEP = /\.(png|jpe?g|webp|gif|pdf|mp4|mov|srt|txt|md|html|tiff?|json|csv|xlsx)$/i;
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 
@@ -431,6 +432,11 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
           try { f.storage = await store.upload(`${t.id}/${room}/${name}`, fs.readFileSync(p), MIME[name.split(".").pop().toLowerCase()]); }
           catch (e) { log(`  không tải được ảnh ${name}: ${e.message}`); }
         }
+        // Video preview lên app để Sếp xem / duyệt trên điện thoại (Supabase Free: tối đa 50 MB một file). Duyệt xong worker xóa.
+        if (isPreviewVid(name) && fs.statSync(p).size < 45 * 1024 * 1024) {
+          try { f.storage = await store.upload(`${t.id}/${room}/${name}`, fs.readFileSync(p), /\.mov$/i.test(name) ? "video/quicktime" : "video/mp4"); }
+          catch (e) { log(`  không tải được preview ${name}: ${e.message}`); }
+        }
         files.push(f);
       }
       let exported = null;
@@ -465,6 +471,8 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       log(`✓ ${roomName(room)} xong việc #${t.id} (${r.secs}s) → ${roomName(done.room)}`);
       await store.event(t.id, "xong", room, r.summary);
       if (r.denied && r.denied.length) await deniedAlert(done, room, r.denied).catch(() => {});
+      // Video / ảnh chờ duyệt: gửi ngay bản preview + caption lên Telegram (Sếp xem được trên điện thoại rồi mới bấm duyệt).
+      if (EXPORTS[room] && done.status === "cho-sep" && WF.kind(done) === "duyet") await sendForReview(done, room).catch((e) => log(`  không gửi được bản duyệt: ${e.message}`));
       if (done.status === "xong" && room === "danh-gia") { await evalAlert(done, dir).catch((e) => log(`[tony] đánh giá: ${e.message}`)); return; }
       if (done.status === "xong") {
         await tg.send(`Hoàn thành ${label(done)}\n${esc(WF.short(r.summary, 130))}`, [[detailBtn(summary(done))]]).catch(() => {});
@@ -689,17 +697,37 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
     }
   }
+  // Ảnh + video để Sếp xem trên điện thoại. Video: chỉ bản _preview (nhẹ); không có preview mới gửi bản đầy đủ nếu < 49 MB.
+  async function sendMedia(files, opts = {}) {
+    const local = files.filter((f) => f.local && fs.existsSync(f.local));
+    const imgs = local.filter((f) => IMG.test(f.name)).map((f) => f.local);
+    const previews = local.filter((f) => isPreviewVid(f.name));
+    const vids = previews.length ? previews : local.filter((f) => VID.test(f.name));
+    let sent = 0;
+    for (const f of vids) if (tg.sendVideo && await tg.sendVideo(f.local, f.name, opts).catch(() => false)) sent++;
+    if (imgs.length) await tg.sendPhotos(imgs, opts).catch(() => {});
+    return { sent, vids: vids.length };
+  }
+  async function sendForReview(t, room) {
+    if (!tg.enabled) return;
+    const r = summary(t), o = (t.outputs || {})[room] || {};
+    const cap = /##\s*Caption[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i.exec(o.text || "");
+    const head = room === "edit-video" ? "🎬 Video chờ anh duyệt" : "🖼 Ảnh chờ anh duyệt";
+    await tg.send(`${head}\n${line(r)}${cap ? `\n\n<b>Caption</b>\n${esc(WF.short(cap[1].trim(), 1500))}` : ""}`);
+    const m = await sendMedia(o.files || []);
+    const where = o.export?.dir ? `\nBản đầy đủ trên PC: ${esc(o.export.dir)}` : "";
+    const miss = m.vids > m.sent ? `\n⚠ ${m.vids - m.sent} video quá 49 MB, Telegram không nhận — xem trên PC hoặc app.` : "";
+    const buttons = [[{ text: `#${r.id} Duyệt đầu ra`, callback_data: `ok:${r.id}:${r.gate}` }, { text: "Yêu cầu sửa", callback_data: `sua:${r.id}:${r.gate}` }], [detailBtn(r)]];
+    await tg.send(`Xem xong bấm duyệt — duyệt thì worker xóa bản preview trong máy, giữ bản đầy đủ.${where}${miss}`, buttons);
+    await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t)).catch(() => {});
+  }
   async function telegramDetails(t) {
     const url = detailUrl(t.id);
     if (url) return tg.send(`Chi tiết việc #${t.id}`, [[{ text: "Mở trong Nhà Sếp", url }]]);
     const r = summary(t), o = (t.outputs || {})[t.pipeline[t.step - 1]];
     const text = [t.brief, t.ask, o?.text, ...(o?.files || []).map((f) => f.local || f.name)].filter(Boolean).join("\n\n");
     for (const chunk of text.match(/[\s\S]{1,600}/g) || []) await tg.send(esc(chunk));
-    for (const f of (o?.files || [])) {
-      if (!f.local) continue;
-      if (IMG.test(f.name)) await tg.sendPhotos([f.local]).catch(() => {});
-      else if (VID.test(f.name) && tg.sendVideo) await tg.sendVideo(f.local, f.name).catch(() => {});
-    }
+    await sendMedia(o?.files || []);
     const buttons = controls(r).filter((b) => !String(b.callback_data).startsWith("xem:"));
     if (r.kind === "dang" && r.canApprove) buttons.unshift({ text: "Duyệt phiếu, cho đăng", callback_data: `ok:${r.id}:${r.gate}` });
     if (r.kind === "duyet" || r.kind === "dang") buttons.push({ text: "Yêu cầu sửa", callback_data: `sua:${r.id}:${r.gate}` });
@@ -727,7 +755,12 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
           if (EXPORTS[room].preview.test(f)) { try { fs.unlinkSync(path.join(ex.dir, f)); } catch { /* đã xóa */ } }
           else keep.push(f);
         }
-        const outputs = { ...t.outputs, [room]: { ...o, export: { ...ex, files: keep, cleaned: true } } };
+        // Bản preview đã tải lên app (bucket ket-qua) cũng xóa; bản trong thư mục làm việc ket-qua/<id> cũng xóa.
+        const upPrev = (o.files || []).filter((f) => isPreviewVid(f.name) && f.storage);
+        if (upPrev.length && store.remove) { try { await store.remove(upPrev.map((f) => f.storage)); } catch (e) { log(`  không xóa được preview trên app: ${e.message}`); } }
+        for (const f of (o.files || [])) if (EXPORTS[room].preview.test(f.name) && f.local) { try { fs.unlinkSync(f.local); } catch { /* đã xóa */ } }
+        const files = (o.files || []).filter((f) => !EXPORTS[room].preview.test(f.name));
+        const outputs = { ...t.outputs, [room]: { ...o, files, export: { ...ex, files: keep, cleaned: true } } };
         await store.patch(t.id, { outputs });
         log(`  đã duyệt #${t.id}: xóa bản preview trong ${ex.dir}`);
       }
