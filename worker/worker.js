@@ -10,6 +10,7 @@ const { createStore } = require("./lib/store");
 const { createTelegram } = require("./lib/telegram");
 const { findClaude, runClaude, checkConnectors } = require("./lib/claude");
 const { createEngine } = require("./lib/engine");
+const { createCalendarSync } = require("./lib/calendar");
 
 const args = process.argv.slice(2);
 const stamp = () => new Date().toLocaleTimeString("vi-VN", { hour12: false });
@@ -86,6 +87,12 @@ async function main() {
   await loop();
   setInterval(loop, cfg.pollSeconds * 1000);
   setInterval(safe("khôi phục", engine.recoverStale), 10 * 60000);
+  const calendar = createCalendarSync({ cfg, store, meta, log });
+  if (calendar) {
+    const sync = safe("calendar", calendar);
+    void sync();
+    setInterval(sync, 5 * 60000);
+  }
   const rec = safe("việc định kỳ", engine.recurring);
   await rec();
   setInterval(rec, 60000);
