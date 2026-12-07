@@ -279,3 +279,20 @@ button:disabled { opacity: .5; cursor: default; }
 .work-table .wp2 { color:var(--u2); background:var(--u2-bg); }
 .work-table .wp3 { color:var(--u3); background:var(--u3-bg); }
 .work-table .wp4,.work-table .wp5 { color:var(--u4); background:var(--u4-bg); }
+
+/* Đang xử lý: việc phòng đang làm + việc tiếp theo (Nhà Sếp) */
+.doing { margin: 10px 0 12px; border-left: 4px solid var(--line); }
+.doing.on { border-left-color: var(--ok); }
+.doing h3 { margin: 0 0 8px; font-size: 15px; }
+.doing p { margin: 6px 0 0; font-size: 14px; }
+.doing .muted { color: var(--muted); }
+.doing-item { display: block; width: 100%; text-align: left; background: var(--ok-bg); border: 0; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+.doing-head { display: flex; gap: 8px; align-items: center; }
+.doing-meta { display: block; margin-top: 3px; font-size: 13px; color: var(--muted); }
+.doing-item .flow { margin: 8px 0 0; }
+.pulse { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--ok); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.75); } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.work-table tr.doing-row td { background: var(--ok-bg); }
+.work-table .doing-tag { color: var(--ok); }
