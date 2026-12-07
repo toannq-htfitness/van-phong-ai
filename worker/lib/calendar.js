@@ -60,7 +60,7 @@ function cellMap(data, sheet, maxRows) {
   }
   return { id: data.properties.sheetId, map };
 }
-function clientFor(readCredentials, fetcher = fetch, clock = Date.now) {
+function clientFor(readCredentials, fetcher = fetch, clock = Date.now, scope = "https://www.googleapis.com/auth/spreadsheets") {
   let token, until = 0;
   const req = (url, opts) => fetcher(url, { ...opts, signal: AbortSignal.timeout(12000), redirect: "error" });
   async function auth() {
@@ -69,7 +69,7 @@ function clientFor(readCredentials, fetcher = fetch, clock = Date.now) {
     if (c.type !== "service_account" || !c.client_email || !c.private_key) throw new Error("Cần tệp service account Google hợp lệ");
     const b64 = (x) => Buffer.from(JSON.stringify(x)).toString("base64url");
     const iat = Math.floor(clock() / 1000);
-    const data = b64({ alg: "RS256", typ: "JWT" }) + "." + b64({ iss: c.client_email, scope: "https://www.googleapis.com/auth/spreadsheets", aud: endpoint, iat, exp: iat + 3600 });
+    const data = b64({ alg: "RS256", typ: "JWT" }) + "." + b64({ iss: c.client_email, scope, aud: endpoint, iat, exp: iat + 3600 });
     const assertion = data + "." + crypto.sign("RSA-SHA256", Buffer.from(data), c.private_key).toString("base64url");
     const res = await req(endpoint, { method: "POST", body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) });
     if (!res.ok) throw new Error("Google từ chối cấp quyền (" + res.status + ")");
@@ -89,6 +89,13 @@ function clientFor(readCredentials, fetcher = fetch, clock = Date.now) {
     return res.json();
   }
   return {
+    async values(id, ranges) {
+      const params = new URLSearchParams({ valueRenderOption: "FORMATTED_VALUE" });
+      for (const range of ranges) params.append("ranges", range);
+      const data = await sheet(id + "/values:batchGet?" + params);
+      if (!Array.isArray(data.valueRanges) || data.valueRanges.length !== ranges.length) throw new Error("Google Sheets trả thiếu vùng dữ liệu");
+      return data.valueRanges.map((r) => r.values || []);
+    },
     async tab(ref, maxRows) {
       const range = "'" + ref.sheet.replace(/'/g, "''") + "'!A1:AZ" + maxRows;
       const fields = "sheets(properties(sheetId,title),data(rowData(values(formattedValue,note))))";

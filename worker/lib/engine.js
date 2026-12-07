@@ -8,6 +8,7 @@ const { buildPrompt, ROOM_TASK, phieuVersion, pinnedFor, handoffs, inputKey, G_R
 const { esc } = require("./telegram");
 const { syncLibrary } = require("./library");
 const { parsePlan } = require("./plan");
+const { readBundle } = require("./customer-insights");
 const LapLich = require("../../app/lap-lich.js");
 const ThuKy = require("../../app/thu-ky.js");
 const WF = require("../../app/workflow.js");
@@ -322,7 +323,12 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         fs.writeFileSync(path.join(inDir, `${r}.md`), o.text, "utf8");
       }
     } catch (e) { log(`  không ghi được _dau-vao: ${e.message}`); }
-    const prompt = buildPrompt({ task: t, room, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "", briefFolders: cfg.briefFolders || {}, driveRoot: cfg.driveRoot }, agentDocs }) + progress;
+    let customerFacts = null;
+    if (["nghien-cuu-thang", "ke-hoach-thang"].includes(room)) {
+      try { customerFacts = readBundle(cfg, t.brand, now()); }
+      catch (e) { log("  [insight] không đọc được gói tổng hợp, không đọc dữ liệu gốc thay thế"); }
+    }
+    const prompt = buildPrompt({ task: t, room, customerFacts, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "", briefFolders: cfg.briefFolders || {}, driveRoot: cfg.driveRoot }, agentDocs }) + progress;
     const def = ROOM_TASK[room];
     // Phòng đọc được: thư mục cả việc (kết quả các phòng trước), Thư viện, sổ tay agent, và thư mục riêng của phòng (vd. kho kết quả, ổ Drive).
     // Ổ Google Drive đồng bộ: mọi phòng đọc được (Sếp gửi link Drive cho cả phòng Design / Viết content…), nhưng chỉ phòng có
