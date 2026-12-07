@@ -42,7 +42,7 @@ function classify(d, settings, salt) {
   return { key: keyOf(salt, "deal:" + d.id), brand, branch: branchKey, service: ["member","coach","course","other"].includes(service) ? service : "unknown", status: eStatus(d.status), created: vnDate(d.created), updated: vnDate(d.updated), closed: vnDate(d.closed), hasNote: Boolean(note), themes: tag(note) };
 }
 // Ưu tiên Page đã map; cơ sở dùng chung không nên đặt brand mặc định nếu chưa xác minh.
-function summarize(deals, inbox, brand, now) {
+function summarize(deals, inbox, brand, now, pancakeThrough = now) {
   const local = new Date(now + TZ), year = local.getUTCFullYear(), month = local.getUTCMonth();
   const from = Date.UTC(year, month, 1) - TZ;
   const prevFrom = Date.UTC(year, month - 1, 1) - TZ;
@@ -81,7 +81,7 @@ function summarize(deals, inbox, brand, now) {
     }
     return out.sort((a, b) => b.n - a.n).slice(0, 8);
   }
-  return { schema: 1, brand, timezone: "Asia/Ho_Chi_Minh", bat_dau_ky: new Date(from).toISOString(), chot_den: new Date(now).toISOString(), doi_chieu_tu: new Date(prevFrom).toISOString(), doi_chieu_den: new Date(prevTo).toISOString(), bo_qua_nhom_duoi: 5, ghi_chu: "null = chưa đủ mẫu/không có dữ liệu; không coi là 0; số nhóm đếm đa nhãn và không cộng giữa hai nguồn.", crm_ky_nay: crm(from, now), crm_ky_truoc_cung_so_ngay: crm(prevFrom, prevTo), pancake_ky_nay: pancake(from, now), pancake_ky_truoc_cung_so_ngay: pancake(prevFrom, prevTo) };
+  return { schema: 1, brand, timezone: "Asia/Ho_Chi_Minh", bat_dau_ky: new Date(from).toISOString(), chot_den: new Date(now).toISOString(), doi_chieu_tu: new Date(prevFrom).toISOString(), doi_chieu_den: new Date(prevTo).toISOString(), bo_qua_nhom_duoi: 5, ghi_chu: "null = chưa đủ mẫu/không có dữ liệu; không coi là 0; số nhóm đếm đa nhãn và không cộng giữa hai nguồn.", crm_ky_nay: crm(from, now), crm_ky_truoc_cung_so_ngay: crm(prevFrom, prevTo), pancake_ky_nay: pancake(from, Math.min(now,pancakeThrough)), pancake_ky_truoc_cung_so_ngay: pancake(prevFrom,Math.max(prevFrom,Math.min(prevTo,prevFrom+pancakeThrough-from))) };
 }
 // Chỉ nhận export local/đã chuẩn hóa từ kênh được phép, không dùng cookie web hay gửi tin.
 function inboxRecords(list, mapping, salt) {
@@ -112,7 +112,9 @@ function readBundle(cfg, brand, now = Date.now()) {
   const crm = (s = {}) => ({tao_trong_ky:n(s?.tao_trong_ky),dong_trong_ky:n(s?.dong_trong_ky),tao_theo_nhom_va_trang_thai_hien_tai:segments(s?.tao_theo_nhom_va_trang_thai_hien_tai),dong_theo_nhom:segments(s?.dong_theo_nhom)});
   const pc = (s) => Array.isArray(s) ? s.filter(x=>x && /^[\w-]{1,35}$/.test(x.page) && n(x.n)!==null).slice(0,8).map(x=>({page:x.page,n:x.n,co_phan_hoi:n(x.co_phan_hoi),n_co_thoi_gian:n(x.n_co_thoi_gian),phut_p50:n(x.n_co_thoi_gian)!==null && Number.isFinite(x.phut_p50) && x.phut_p50>=0 ?x.phut_p50:null,chu_de:themes(x.chu_de)})) : null;
   const iso = (s) => Number.isFinite(Date.parse(s)) ? new Date(s).toISOString() : null;
-  const safe = {schema:1,brand,timezone:"Asia/Ho_Chi_Minh",chot_den:new Date(t).toISOString(),bat_dau_ky:iso(bundle.bat_dau_ky),doi_chieu_tu:iso(bundle.doi_chieu_tu),doi_chieu_den:iso(bundle.doi_chieu_den),crm_chot_den:iso(bundle.crm_chot_den),crm_n_dong_lan_doc:n(bundle.crm_n_dong_lan_doc),crm_n_khong_ro_brand_lan_doc:n(bundle.crm_n_khong_ro_brand_lan_doc),pancake_chot_den:iso(bundle.pancake_chot_den),crm_ky_nay:bundle.crm_ky_nay ? crm(bundle.crm_ky_nay) : null,crm_ky_truoc_cung_so_ngay:bundle.crm_ky_truoc_cung_so_ngay ? crm(bundle.crm_ky_truoc_cung_so_ngay) : null,pancake_ky_nay:pc(bundle.pancake_ky_nay),pancake_ky_truoc_cung_so_ngay:pc(bundle.pancake_ky_truoc_cung_so_ngay)};
+  const count = (v)=>Number.isInteger(v)&&v>=0&&v<=10000?v:null;
+  const cover=bundle.pancake_coverage;
+  const safe = {schema:1,brand,timezone:"Asia/Ho_Chi_Minh",chot_den:new Date(t).toISOString(),bat_dau_ky:iso(bundle.bat_dau_ky),doi_chieu_tu:iso(bundle.doi_chieu_tu),doi_chieu_den:iso(bundle.doi_chieu_den),crm_chot_den:iso(bundle.crm_chot_den),crm_n_dong_lan_doc:n(bundle.crm_n_dong_lan_doc),crm_n_khong_ro_brand_lan_doc:n(bundle.crm_n_khong_ro_brand_lan_doc),pancake_chot_den:iso(bundle.pancake_chot_den),pancake_coverage:cover?{pages_configured:count(cover.pages_configured),pages_fresh:count(cover.pages_fresh),pages_catching_up:count(cover.pages_catching_up),from:iso(cover.from)}:null,crm_ky_nay:bundle.crm_ky_nay ? crm(bundle.crm_ky_nay) : null,crm_ky_truoc_cung_so_ngay:bundle.crm_ky_truoc_cung_so_ngay ? crm(bundle.crm_ky_truoc_cung_so_ngay) : null,pancake_ky_nay:pc(bundle.pancake_ky_nay),pancake_ky_truoc_cung_so_ngay:pc(bundle.pancake_ky_truoc_cung_so_ngay)};
   // Bảo toàn các mẫu số khi giảm kích thước: giảm số nhóm hiển thị, không cắt JSON giữa chừng.
   for (let limit = 10; limit > 0; limit--) {
     if (Buffer.byteLength(JSON.stringify(safe)) <= 11000) return safe;
