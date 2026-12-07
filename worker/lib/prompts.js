@@ -55,6 +55,7 @@ ${ctx.flows.map((f) => `    ${f.ma} — ${f.ten}: ${f.buoc.map((r) => (ctx.rooms
 ${ctx.pages.map((p) => `    "${p.ten}" (brand: ${p.brand.join(", ")}${p.ghi_chu ? "; " + Object.entries(p.ghi_chu).map(([b, g]) => `${b}: ${g}`).join("; ") : ""})`).join("\n")}
   Một đầu ra độc lập = một việc; nhiều Page dùng chung video và phiếu = một việc. Không gộp nhiều video riêng vào một brief.
   Nếu đã chốt lịch quay, hạn source hoặc người gửi, thêm trường "chuan_bi": { "quay_at": "ISO +07:00", "source_at": "ISO +07:00", "source": "thứ đang thiếu", "source_owner": "người phụ trách", "han_buoc": { "0": "ISO +07:00" } }. Chỉ ghi mốc đã biết; số trong han_buoc là vị trí 0-based trong quy trình. Không đoán lịch quay.
+  Nếu một đầu ra khớp chính xác một dòng đã có trong Calendar gốc, thêm "calendar": { "spreadsheetId": "ID file PLAN", "sheet": "tên tab chính xác", "key": "giá trị nguyên văn cột ID của một dòng duy nhất" }. Chỉ dùng ID đã kiểm tra; không dùng số dòng, khoảng ID, hay suy đoán từ tên; nếu chưa xác minh thì bỏ trường.
   Việc từ kế hoạch sẽ xuất hiện riêng ở Nhà Sếp để duyệt làm; không đồng nghĩa duyệt phiếu đăng.
 - Tối đa 40 việc một kế hoạch.`;
 

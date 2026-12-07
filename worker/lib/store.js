@@ -20,6 +20,25 @@ function createStore({ url, key }) {
   const q = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
 
   return {
+    async calendarTasks(since, linkedIds = []) {
+      const select = "id,brand,room,status,step,pipeline,_calendar:outputs->_calendar,_posts:outputs->dang-bai-lich->posts";
+      const all = new Map();
+      const ids = linkedIds.filter((id) => /^\d{1,12}$/.test(String(id)));
+      function add(rows) {
+        for (const { _calendar, _posts, ...t } of rows) all.set(t.id, { ...t, outputs: { _calendar, "dang-bai-lich": { posts: _posts } } });
+      }
+      for (let i = 0; i < ids.length; i += 100) {
+        add(await req("GET", `/rest/v1/tasks?${q({ select, id: `in.(${ids.slice(i, i + 100).join(",")})` })}`));
+      }
+      let after = 0;
+      for (;;) {
+        const rows = await req("GET", `/rest/v1/tasks?${q({ select, updated_at: `gte.${since}`, "outputs->>_calendar": "not.is.null", id: `gt.${after}`, order: "id.asc", limit: 200 })}`);
+        add(rows);
+        if (rows.length < 200) break;
+        after = rows[rows.length - 1].id;
+      }
+      return [...all.values()];
+    },
     async nextTask(rooms) {
       if (!rooms.length) return null;
       const rows = await req("GET", `/rest/v1/tasks?${q({ status: "eq.cho", room: `in.(${rooms.join(",")})`, order: "urgency.asc,due_at.asc.nullslast,created_at.asc", limit: 1 })}`);

@@ -2,6 +2,7 @@
 // Kế hoạch Sếp đã duyệt (ke-hoach.json của phòng Lập kế hoạch) → danh sách việc hợp lệ để giao cho các phòng.
 // Bỏ / sửa những gì sai (brand lạ, quy trình không có, giờ đăng ngoài giới hạn Facebook) và ghi lại lý do.
 
+const { refOf } = require("./calendar");
 const MAX_ITEMS = 40;
 
 function planFlows(meta, all = false) {
@@ -53,7 +54,10 @@ function parsePlan(raw, { meta, task, now = Date.now(), allFlows = false, suffix
       han_buoc: Object.fromEntries(Object.entries(rawPrep.han_buoc || {}).filter(([k, v]) => /^\d+$/.test(k) && +k < flow.buoc.length && iso(v)).map(([k, v]) => [k, iso(v)])),
     };
     const havePrep = prep.quay_at || prep.source_at || prep.source || prep.source_owner || Object.keys(prep.han_buoc).length;
-    items.push({ title, brand, urgency, pipeline: flow.buoc, brief, due_at, lich_dang, ...(havePrep ? { outputs: { _prep: prep } } : {}) });
+    const calendar = refOf(x.calendar);
+    if (x.calendar && !calendar) notes.push(`${n}: liên kết Calendar không hợp lệ, không tự ghi bảng tính`);
+    const outputs = { ...(havePrep ? { _prep: prep } : {}), ...(calendar ? { _calendar: calendar } : {}) };
+    items.push({ title, brand, urgency, pipeline: flow.buoc, brief, due_at, lich_dang, ...(havePrep || calendar ? { outputs } : {}) });
   });
   if (list.length > MAX_ITEMS) notes.push(`Kế hoạch có ${list.length} việc, chỉ tạo ${MAX_ITEMS} việc đầu`);
   if (!items.length) throw new Error(`Không có việc hợp lệ nào trong kế hoạch. ${notes.join("; ")}`);
