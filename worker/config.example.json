@@ -7,6 +7,13 @@
   "claudeBin": "",
   "outputRoot": "../ket-qua",
   "maxParallel": 1,
+  "customerInsights": {
+    "enabled": false,
+    "bundleFile": "",
+    "cacheFile": "",
+    "crm": {},
+    "pancake": {}
+  },
   "calendarSync": {
     "enabled": false,
     "credentialsFile": "",

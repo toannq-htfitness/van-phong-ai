@@ -11,6 +11,7 @@ const { createTelegram } = require("./lib/telegram");
 const { findClaude, runClaude, checkConnectors } = require("./lib/claude");
 const { createEngine } = require("./lib/engine");
 const { createCalendarSync } = require("./lib/calendar");
+const { createCustomerRefresh } = require("./lib/customer-feed");
 
 const args = process.argv.slice(2);
 const stamp = () => new Date().toLocaleTimeString("vi-VN", { hour12: false });
@@ -93,6 +94,8 @@ async function main() {
     void sync();
     setInterval(sync, 5 * 60000);
   }
+  const insights = createCustomerRefresh({ cfg, meta, log });
+  if (insights) { const refresh = safe("insight", insights); void refresh(); setInterval(refresh, 3600000); }
   const rec = safe("việc định kỳ", engine.recurring);
   await rec();
   setInterval(rec, 60000);
