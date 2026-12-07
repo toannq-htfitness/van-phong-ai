@@ -33,7 +33,9 @@ Ví dụ trong `worker/config.json` (bổ sung vào phần đã có, không ghi 
 }
 ```
 
-## Nguồn Pancake (chưa tự kết nối bằng link dashboard)
+## Nguồn Pancake
+
+Ưu tiên [đồng bộ trực tiếp qua API](PANCAKE-API.md) khi có token đúng Page. Link dashboard không cấp quyền cho worker. Chỉ dùng cách xuất tệp dưới đây nếu chưa dùng API.
 - Mỗi lần export từ nguồn được cấp quyền, chỉ xuất phần mới/sửa, rồi chuyển về JSON chuẩn dưới đây. Người có quyền Pancake cần xác nhận Page và cách export/API trong gói đang dùng. Không dùng cookie, không đọc Page ngoài danh sách, không đánh dấu đã đọc, không trả lời khách.
 - `as_of`: mốc dữ liệu thực, không phải giờ đọc file; `conversations` gồm `page_id`, `conversation_id`, `first_customer_at`, `updated_at`, `first_human_reply_at` (bỏ trống nếu chưa xác minh), `customer_text` (chỉ phần khách nói cần phân loại hoặc bản tóm tắt đã làm sạch). Không nhét toàn bộ transcript. Mốc thời gian phải nhất quán UTC+7 hoặc có offset. Tệp xuất chứa dữ liệu riêng: lưu ngoài repo, chỉ trên máy worker; xóa theo quy định lưu giữ của HT. Chỉ cache nhãn và số, không cache văn bản. Gộp bản sửa mới nhất theo Page + ID hội thoại; chưa ghép hội thoại với deal nếu không có khóa được phép và đối chiếu chính xác.
 - Khi chưa có export, gói Pancake hiển thị thiếu dữ liệu. Khi dùng export một phần, số chỉ đại diện cho mẫu đã có, không khẳng định phủ toàn bộ inbox. Không lấy bot trả lời làm nhân viên phản hồi. Hai nguồn có thể chốt ở ngày khác nhau; đọc mốc từng nguồn.

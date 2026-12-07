@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { clientFor } = require("./calendar");
+const { makePancakePull } = require("./pancake-feed");
 const { classify, summarize, vnDate, inboxRecords } = require("./customer-insights");
 const DAY = 86400000;
 const cols = { id: "ID", status: "Trạng thái", created: "Ngày tạo", updated: "Cập nhật cuối", closed: "Ngày đóng", note: "[MKT] Ghi chú về lead", service: "Dịch vụ quan tâm", branch: "Cơ sở", page: "Page quảng cáo", goal: "Nhu cầu/ mục tiêu hội viên" };
@@ -75,11 +76,12 @@ function atomic(file,data) {
   try{fs.renameSync(tmp,file);}finally{fs.rmSync(tmp,{force:true});}
 }
 const readJSON=(f)=>JSON.parse(fs.readFileSync(f,"utf8").replace(/^\uFEFF/,""));
-function createCustomerRefresh({cfg,meta,log=console.log,now=Date.now,google}) {
+function createCustomerRefresh({cfg,meta,log=console.log,now=Date.now,google,pancakeOptions}) {
   const opt=cfg.customerInsights;
   if(!opt?.enabled || !opt.bundleFile || !opt.cacheFile)return null;
   if(path.resolve(opt.bundleFile)===path.resolve(opt.cacheFile))throw new Error("CRM: tách file tổng hợp và cache");
   const client=google || (opt.crm?.credentialsFile ? clientFor(()=>readJSON(opt.crm.credentialsFile),fetch,now,"https://www.googleapis.com/auth/spreadsheets.readonly") : null);
+  const pancake=makePancakePull(opt.pancake,pancakeOptions);
   let busy=false;
   return async function refresh(){
     if(busy)return;
@@ -95,10 +97,14 @@ function createCustomerRefresh({cfg,meta,log=console.log,now=Date.now,google}) {
       if(client && opt.crm?.spreadsheetId && (!state.crm?.checked || stamp-state.crm.checked>=20*3600000)){
         try{state.crm=await loadCrm(client,opt.crm,state.crm,salt,stamp);}catch(e){errors.push("CRM"); log("[insight CRM] "+e.message);}
       }
-      const mapKey=crypto.createHash("sha256").update(JSON.stringify(opt.pancake?.pages||{})).digest("hex");
-      if(state.inboxConfig!==mapKey) {delete state.inbox; delete state.inboxAsOf;}
+      const mapKey=crypto.createHash("sha256").update(JSON.stringify([opt.pancake?.mode||"export",opt.pancake?.pages||{}])).digest("hex");
+      if(state.inboxConfig!==mapKey) {delete state.inbox; delete state.inboxAsOf; delete state.pancakePages;}
       state.inboxConfig=mapKey;
-      if(opt.pancake?.deltaFile){
+      if(pancake){
+        try {
+          state.pancakePages=await pancake(state.pancakePages,salt,stamp,(page,msg)=>{if(!errors.includes("Pancake"))errors.push("Pancake");log("[insight Pancake] Page "+page+": "+msg);});
+        } catch(e){errors.push("Pancake");log("[insight Pancake] "+e.message);}
+      }else if(opt.pancake?.mode!=="api"&&opt.pancake?.deltaFile){
         try{
           const st=fs.statSync(opt.pancake.deltaFile);
           if(st.size>8*1024*1024)throw new Error("Hãy xuất phần tăng thêm, không nạp toàn bộ lịch sử");
@@ -119,13 +125,23 @@ function createCustomerRefresh({cfg,meta,log=console.log,now=Date.now,google}) {
       const freshInbox=state.inboxAsOf>=stamp-7*DAY;
       const out={};
       for(const brand of Object.keys(meta.brands||{})){
-        if(!freshCrm&&!freshInbox)continue;
+        const configured=Object.entries(opt.pancake?.pages||{}).filter(([,p])=>p?.brand===brand);
+        const apiReady=pancake?configured.filter(([id])=>state.pancakePages?.[id]?.checkedThrough>=stamp-7*DAY):[];
+        if(!freshCrm&&!freshInbox&&!configured.length)continue;
         const crmRows=freshCrm?Object.values(state.crm.records).filter(r=>r.brand===brand):[];
         const hasPages=Object.values(opt.pancake?.pages||{}).some(p=>p?.brand===brand);
-        const inboxRows=freshInbox&&hasPages?Object.values(state.inbox).filter(r=>r.brand===brand):null;
-        const agg=summarize(crmRows,inboxRows,brand,stamp);
+        const inboxRows=pancake
+          ? apiReady.length ? apiReady.flatMap(([id])=>Object.values(state.pancakePages[id].records).filter(r=>!r.skipped)) : null
+          : freshInbox&&hasPages ? Object.values(state.inbox).filter(r=>r.brand===brand) : null;
+        const pageCutoff = apiReady.length ? Math.min(...apiReady.map(([id])=>state.pancakePages[id].checkedThrough)):null;
+        const apiCoverage = pancake?{
+          pages_configured:configured.length,pages_fresh:apiReady.length,
+          pages_catching_up:configured.filter(([id])=>state.pancakePages?.[id]?.pending).length,
+          from:apiReady.length?new Date(Math.max(...apiReady.map(([id])=>state.pancakePages[id].coverageFrom))).toISOString():null,
+        }:null;
+        const agg=summarize(crmRows,inboxRows,brand,stamp,pageCutoff||((freshInbox&&hasPages)?state.inboxAsOf:stamp));
         if(!crmRows.length){agg.crm_ky_nay=null;agg.crm_ky_truoc_cung_so_ngay=null;}
-        out[brand]={...agg,mode:"aggregated-only",crm_chot_den:freshCrm?new Date(state.crm.checked).toISOString():null,crm_n_dong_lan_doc:freshCrm?state.crm.selected:null,crm_n_khong_ro_brand_lan_doc:freshCrm?state.crm.unmapped:null,pancake_chot_den:freshInbox&&hasPages?new Date(state.inboxAsOf).toISOString():null};
+        out[brand]={...agg,mode:"aggregated-only",crm_chot_den:freshCrm?new Date(state.crm.checked).toISOString():null,crm_n_dong_lan_doc:freshCrm?state.crm.selected:null,crm_n_khong_ro_brand_lan_doc:freshCrm?state.crm.unmapped:null,pancake_chot_den:pancake?(pageCutoff?new Date(pageCutoff).toISOString():null):(freshInbox&&hasPages?new Date(state.inboxAsOf).toISOString():null),pancake_coverage:apiCoverage};
       }
       atomic(opt.cacheFile,state);atomic(opt.bundleFile,out);
       log("[insight] Đã làm mới bảng số tổng hợp"+(errors.length?" (thiếu hoặc lỗi "+errors.join(", ")+")":""));
