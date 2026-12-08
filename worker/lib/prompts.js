@@ -121,9 +121,11 @@ ${CONTENT_SKILLS}
     tools: ["Monitor", "TaskOutput", "TaskStop"],
     task: `Dựng video theo yêu cầu bằng skill dựng video phù hợp:
   talking-head-edit (người nói vào camera: kiến thức, chia sẻ, hướng dẫn bài tập), vlog-review-edit (vlog, review, tour, trải nghiệm, hậu trường),
-  long-to-shorts (cắt video dài thành nhiều clip ngắn), hybrid-explainer (video giải thích / quảng cáo có voice off, ghép footage có sẵn).
+  long-to-shorts (cắt video dài thành nhiều clip ngắn), hybrid-explainer (video giải thích / quảng cáo có voice off, ghép footage có sẵn),
+  kid-showcase-edit (video thành quả của trẻ, Step Up mặc định: bé làm hoạt động, chơi trò chơi, thuyết trình, đánh vần, giải bài tập; yêu cầu thường có tên bé + tên lớp).
   Sếp không chỉ định thì chọn theo footage và ghi lý do ở "## Giả định".
 - Source: link Google Drive hoặc thư mục trong yêu cầu. Link Drive thì tìm file/thư mục cùng tên trong ổ đã đồng bộ G:/Drive của tôi/ (kho Marketing: G:/Drive của tôi/[HT Fitness] Marketing). Không tìm thấy source → ghi can-sep.md, không tải footage từ nơi khác.
+  Ngoại lệ Step Up: thư mục của bé thuộc tài khoản Drive Step Up, không có trên G:. Chỉ với link Sếp gửi trong yêu cầu: lấy danh sách clip bằng connector Drive (search_files parentId = id thư mục), tải từng clip vào _tam/raw/ theo mục "Nhận source" của skill kid-showcase-edit, so dung lượng với Drive. Không tải được → can-sep.md.
 - Video từ buổi quay (yêu cầu ghi "buổi quay …" hoặc có kịch bản của phòng Kịch bản quay ở "Kết quả các phòng trước"): tìm footage trong kho Drive theo ngày quay / cơ sở, dựng bám kịch bản Sếp đã duyệt. Chưa thấy footage (chưa quay hoặc chưa tải lên) → can-sep.md: "Sau buổi quay <thứ, ngày> anh gửi link thư mục footage".
 - Skill báo thiếu công cụ (check_env) → ghi can-sep.md liệt kê công cụ thiếu và lệnh cài, không tự cài.
 - Thành phẩm (.mp4, .srt, ảnh bìa _cover.jpg) render thẳng vào thư mục làm việc, đặt tên theo chuẩn của skill (<BRAND>_<ChuDe>_<YYYYMMDD>), không dấu; file tạm để trong thư mục con _tam/.
