@@ -72,7 +72,19 @@ async function main() {
 
   if (!bin) { console.error("Không tìm thấy lệnh claude. Cài Claude Code CLI hoặc điền claudeBin trong config.json."); process.exit(1); }
   const runner = (o) => runClaude({ bin, ...o });
-  const engine = createEngine({ store, tg, runner, cfg, meta, log });
+  // Mở Google Drive khi ổ G: chưa có: chạy thẳng GoogleDriveFS.exe, không mở cửa sổ cmd nào; Drive đang chạy thì không mở thêm.
+  const launchDrive = () => {
+    const fs = require("fs"), path = require("path"), cp = require("child_process");
+    const running = cp.spawnSync("tasklist", ["/FI", "IMAGENAME eq GoogleDriveFS.exe", "/NH"], { encoding: "utf8", windowsHide: true });
+    if (/GoogleDriveFS\.exe/i.test(running.stdout || "")) return true;
+    const dir = cfg.driveLauncher ? path.dirname(cfg.driveLauncher) : "";
+    const vers = dir && fs.existsSync(dir) ? fs.readdirSync(dir).map((d) => path.join(dir, d, "GoogleDriveFS.exe")).filter((f) => fs.existsSync(f)) : [];
+    const exe = vers.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+    if (!exe) return false;
+    cp.spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    return true;
+  };
+  const engine = createEngine({ store, tg, runner, cfg, meta, log, launchDrive });
 
   log(`Toon's Office — worker chạy. Claude: ${bin}`);
   log(`Phòng tự động: ${Object.entries(meta.rooms).filter(([k, r]) => r.enabled && !r.human).map(([, r]) => r.name).join(", ")}`);

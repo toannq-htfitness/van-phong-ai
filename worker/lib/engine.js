@@ -208,12 +208,9 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   const DRIVE = cfg.driveRoot || "G:/Drive của tôi";
   const DRIVE_ROOMS = new Set(Object.entries(ROOM_TASK).filter(([, d]) => (d.dirs || []).some((x) => /^G:/i.test(String(x)))).map(([k]) => k));
   const hasDrive = driveExists || (() => fs.existsSync(DRIVE));
-  const openDrive = launchDrive || (() => {
-    const bat = cfg.driveLauncher;
-    if (!bat || !fs.existsSync(bat)) return false;
-    require("child_process").spawn("cmd.exe", ["/c", "start", "", bat], { detached: true, stdio: "ignore", windowsHide: true }).unref();
-    return true;
-  });
+  // Chỉ worker.js thật truyền launchDrive (mở Google Drive). Mặc định không mở gì: test / công cụ khác không được bật chương trình
+  // thật (08/12/2026: mỗi lần chạy test mở một cửa sổ cmd launch.bat, tràn màn hình).
+  const openDrive = launchDrive || (() => false);
   const drv = { ok: true, checked: 0, launched: 0, warned: false };
   async function driveGate(free) {
     const need = free.filter((r) => DRIVE_ROOMS.has(r));
