@@ -142,8 +142,9 @@ const REQUIRED = `Dữ kiện bắt buộc trước khi giao (thiếu thì HỎI
 - Mọi việc: thương hiệu và chủ đề / mục tiêu đủ rõ để phòng làm được.
 - HFA: cơ sở nào (Thái Hà / Lê Văn Lương / Nguyễn Trọng Tuyển), trừ khi bài chung cả hệ thống. Bài HFA cơ sở Nguyễn Trọng Tuyển (Phú Nhuận) đăng trang khác các cơ sở Hà Nội.
 - Bài có giá, ưu đãi, quà, thời hạn, số liệu: Sếp phải đưa con số / điều kiện cụ thể (hoặc nói "lấy theo Thư viện").
-- Dựng video (quy trình có Edit video, trừ quay-dung-dang): link Drive footage, hoặc ngày + cơ sở của buổi quay.
+- Dựng video (quy trình có Edit video, trừ quay-dung-dang và source-video): link Drive footage, hoặc ngày + cơ sở của buổi quay.
 - Kịch bản / quay-dung-dang: cơ sở; ngày quay (không nói thì mặc định T3 / T5 gần nhất — ghi rõ trong tra_loi).
+- Video / ảnh thực tế (feedback khách, buổi tập, buổi học, thành quả học sinh / hội viên): KHÔNG kịch bản → quy trình source-video / source-anh. Không bắt Sếp đưa link ngay: tạo việc, ghi chuan_bi.source (cần gì) và source_at (hạn gửi, nếu Sếp nói ngày buổi); đến hạn văn phòng tự nhắc Sếp gửi source.
 - Phiếu base: link ticket. Tạo phiếu base cho bài đã đăng: link bài. Đăng nội dung có sẵn: nội dung / file cần đăng.
 - Bài web SEO: từ khóa chính hoặc chủ đề cụ thể.
 Không cần hỏi (phòng tự đề xuất): giờ đăng, trang đăng khi brand / cơ sở đã rõ, hạn, độ dài, hashtag, góc viết.
@@ -197,7 +198,7 @@ ${contextBlock({ stats, errors, focus })}
 Hiểu ý Sếp và trả về DUY NHẤT một khối JSON (không chữ nào ngoài JSON):
 {
   "tra_loi": "lời nhắn cho Sếp theo văn phong dưới (≤ 900 ký tự)",
-  "viec_moi": [ { "title": "≤ 120 ký tự", "brand": "mã brand", "quy_trinh": "mã quy trình", "brief": "yêu cầu đầy đủ, rõ ràng cho phòng: mục tiêu, nội dung chính, góc, CTA, định dạng, nguồn / link Sếp đưa (giữ nguyên link)", "urgency": 1-4, "trang": ["tên trang đúng danh sách"], "gio_dang": "ISO 8601 +07:00 hoặc null", "han": "ISO 8601 +07:00 hoặc null" } ],
+  "viec_moi": [ { "title": "≤ 120 ký tự", "brand": "mã brand", "quy_trinh": "mã quy trình", "brief": "yêu cầu đầy đủ, rõ ràng cho phòng: mục tiêu, nội dung chính, góc, CTA, định dạng, nguồn / link Sếp đưa (giữ nguyên link)", "urgency": 1-4, "trang": ["tên trang đúng danh sách"], "gio_dang": "ISO 8601 +07:00 hoặc null", "han": "ISO 8601 +07:00 hoặc null", "chuan_bi": { "source": "cần gì (chỉ việc source-video / source-anh)", "source_at": "hạn gửi source ISO +07:00 hoặc null" } } ],
   "gui_phong": [ { "id": số việc đang chờ Sếp, "loai": "sua" | "tra_loi", "noi_dung": "lời nhắn cho phòng, viết lại rõ ràng (xem dưới)" } ],
   "lam_lai": [ số các việc đang lỗi nên giao lại ],
   "lenh": null | "ban_tin" | "token" | "danh_gia" | "ds"

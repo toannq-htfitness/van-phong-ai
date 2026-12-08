@@ -159,9 +159,10 @@ async function run() {
 
   // 9. Việc bắt đầu bằng Nhà Sếp (cần anh gửi source) → "Gửi dữ liệu" → sang phòng
   const e = store.insert({ title: "Ảnh từ source quay", brand: "HFP", pipeline: ["nha-sep", "design-anh", "nha-sep"], brief: "Gửi link Drive source" });
-  assert.equal(e.status, "cho-sep"); assert.equal(eng.kindOf(e), "nhap");
+  assert.equal(e.status, "cho-sep"); assert.equal(eng.kindOf(e), "source");
   await eng.onTelegram({ kind: "message", text: "https://drive.google.com/x", replyTo: `Trả lời cho việc #${e.id} [${WF.gate(store.rows.get(e.id))}]` });
   assert.equal(store.rows.get(e.id).room, "design-anh"); assert.equal(store.rows.get(e.id).boss_note, "https://drive.google.com/x");
+  assert.equal(store.rows.get(e.id).outputs._sources[1], "https://drive.google.com/x");
 
   // 10. Video + đăng: dựng video → gửi bản xem trước → phiếu đăng (cảnh báo, nút "Duyệt & cho đăng") → lên lịch qua Chrome
   const calls = [];

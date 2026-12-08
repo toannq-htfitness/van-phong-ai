@@ -212,6 +212,29 @@
       ]
     },
     {
+      "ma": "source-video",
+      "ten": "Video thực tế (feedback / buổi tập / buổi học / thành quả) → gửi source → dựng → đăng",
+      "buoc": [
+        "nha-sep",
+        "edit-video",
+        "nha-sep",
+        "tach-video"
+      ]
+    },
+    {
+      "ma": "source-anh",
+      "ten": "Ảnh thực tế (feedback / buổi tập / buổi học / thành quả) → gửi source → thiết kế → đăng",
+      "buoc": [
+        "nha-sep",
+        "design-anh",
+        "nha-sep",
+        "dang-bai",
+        "nha-sep",
+        "dang-bai-lich",
+        "phieu-base-xong"
+      ]
+    },
+    {
       "ma": "bai-web",
       "ten": "Bài web SEO + đăng",
       "buoc": [

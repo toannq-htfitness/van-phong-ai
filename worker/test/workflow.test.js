@@ -116,3 +116,22 @@ test("nút ngay ở dòng đúng bước, phiếu đăng và kế hoạch vẫn 
   assert.deepEqual(actions(w(4, ["lap-ke-hoach", "nha-sep", "tach-viec"], 1, { "lap-ke-hoach": { text: "Kế hoạch" } }))[0], ["open", "Xem để duyệt"]);
   assert.deepEqual(actions(w(5, ["kich-ban", "nha-sep", "nha-sep", "edit-video"], 2))[0], ["note", "Gửi source"]);
 });
+
+test("video / ảnh thực tế (không kịch bản): bước đầu là gửi source, không hỏi duyệt để làm", () => {
+  const meta = require("../../app/rooms.json").quy_trinh;
+  const flow = (ma) => meta.find((f) => f.ma === ma).buoc;
+  for (const ma of ["source-video", "source-anh"]) {
+    const t = WF.hold({ id: 9, title: "Feedback hội viên", brand: "HFP", pipeline: flow(ma), step: 0, room: "nha-sep", status: "cho", outputs: { _prep: { source: "video buổi tập" } } });
+    assert.equal(WF.kind(t), "source", ma);
+    const r = WF.row(t, now);
+    assert.match(r.action, /^Chờ gửi source: video buổi tập/);
+    assert.deepEqual(WF.rowActions(t, r)[0], { action: "note", label: "Gửi source", primary: true });
+    const next = WF.answer(t, "https://drive.google.com/x");
+    assert.equal(next.step, 1);
+    assert.equal(next.status, "cho");
+    assert.equal(next.outputs._sources[1], "https://drive.google.com/x");
+  }
+  // Quy trình có viết bài trước ảnh vẫn là duyệt bài, không phải gửi source.
+  assert.equal(WF.sourceAt({ pipeline: flow("bai-viet-anh-dang") }), -1);
+  assert.equal(WF.kind(WF.hold({ id: 8, pipeline: flow("video"), step: 0, room: "edit-video", status: "cho" })), "lam");
+});

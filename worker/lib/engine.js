@@ -693,7 +693,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       ...(r.canApprove && r.kind !== "dang" ? [{ text: r.kind === "lam" ? (r.paused ? "▶ Chạy tiếp" : "✅ Duyệt để làm") : "Duyệt đầu ra", callback_data: `ok:${r.id}:${r.gate}` }] : []),
       detailBtn(r),
       ...(r.status !== "cho-sep" || r.kind === "dang" || r.deferred ? [] : [{ text: "Dời nhắc 24h", callback_data: `doi:${r.id}:${r.gate}` }]),
-      ...(r.status === "cho-sep" && ["hoi", "source", "nhap"].includes(r.kind) ? [{ text: "Gửi dữ liệu", callback_data: `tl:${r.id}:${r.gate}` }] : []),
+      ...(r.status === "cho-sep" && ["hoi", "source", "nhap"].includes(r.kind) ? [{ text: r.kind === "source" ? "📥 Gửi source" : "Gửi dữ liệu", callback_data: `tl:${r.id}:${r.gate}` }] : []),
     ];
     const extra = r.kind === "lam" && r.canApprove ? [[q("approverush", r.paused ? "⚡ Chạy tiếp ngay" : "⚡ Duyệt, chạy ngay"), q("cancel", QUEUE_BTN.cancel)]] : [];
     return [main, ...extra].map((row, i) => i === 0 && row[0] ? [{ ...row[0], text: `#${r.id} ${row[0].text}` }, ...row.slice(1)] : row);
@@ -711,6 +711,16 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     for (const t of list.slice(0, 8)) {
       const r = summary(t);
       await tg.send(`🆕 Việc mới chờ anh duyệt\n${line(r)}\n<i>Chưa duyệt thì không phòng nào làm.</i>`, [...controlRows(r), ...appBtn()], quiet() ? { disable_notification: true } : {});
+      await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
+    }
+    // Video / ảnh thực tế (không kịch bản) chưa có hạn: báo một lần là đang chờ anh gửi source.
+    // Có hạn thì remind() nhắc khi đến hạn gửi source.
+    const src = (await store.list({ status: "eq.cho-sep" })).filter((t) => WF.kind(t) === "source" && !t.last_reminded_at && !WF.deferred(t, now()) && !summary(t).next);
+    for (const t of src.slice(0, 8)) {
+      const r = summary(t);
+      await tg.send(`📥 Chờ anh gửi source
+${line(r)}
+<i>Không có kịch bản. Anh gửi link Drive footage / ảnh thì phòng làm luôn.</i>`, [...controlRows(r), ...appBtn()], quiet() ? { disable_notification: true } : {});
       await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
     }
   }
@@ -800,7 +810,9 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         continue;
       }
       if (t.last_reminded_at && now() - Date.parse(t.last_reminded_at) < every) continue;
-      await notifyBoss(t, quiet());
+      if (r.kind === "source" && !r.waitingShoot) await tg.send(`📥 Đến hạn gửi source
+${line(r)}`, controlRows(r), quiet() ? { disable_notification: true } : {});
+      else await notifyBoss(t, quiet());
       await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
     }
     if (fresh.length && !quiet()) {

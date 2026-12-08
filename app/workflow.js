@@ -18,7 +18,11 @@
   // Chờ Sếp duyệt để làm: việc mới (bước 0) hoặc việc Sếp bấm Tạm dừng giữa chừng (bước bất kỳ).
   const initial = (t) => t.status === "cho-sep" && t.outputs?._approval === "todo";
   const deferred = (t, now) => ts(t.outputs?._defer_until) > now;
-  const hold = (t) => ({ ...t, status: "cho-sep", outputs: { ...t.outputs, _approval: "todo" } });
+  // Việc mở đầu bằng bước gửi source (video / ảnh thực tế, không có kịch bản): không hỏi "duyệt để làm";
+  // đến hạn thì nhắc Sếp gửi source, gửi xong là phòng làm luôn.
+  const hold = (t) => sourceAt(t) === 0 && !(t.step > 0)
+    ? { ...t, step: 0, status: "cho-sep", outputs: { ...t.outputs, _approval: "source" } }
+    : { ...t, status: "cho-sep", outputs: { ...t.outputs, _approval: "todo" } };
   // ---- Hàng chờ (07/12/2026): KHÔNG việc nào tự chạy khi Sếp chưa duyệt ----
   // Việc đã bắt đầu (qua bước đầu, hoặc Sếp yêu cầu sửa) thì chạy tiếp các bước của nó; việc mới phải có _approval = approved.
   const started = (t) => (t.step || 0) > 0 || !!t.outputs?._reuse;
@@ -57,9 +61,12 @@
     return null;
   }
   const pipe = (t) => t.pipeline || [];
+  // Bước Sếp gửi source: ô Nhà Sếp ngay trước Edit video (không phải ô duyệt kịch bản),
+  // hoặc ô Nhà Sếp mở đầu quy trình ảnh thực tế (source-anh: feedback, buổi tập, thành quả…).
   const sourceAt = (t) => {
-    const a = pipe(t), n = a.indexOf("edit-video"), k = a.indexOf("kich-ban");
-    return n >= 1 && a[n - 1] === "nha-sep" && (k < 0 || n - k >= 3) ? n - 1 : -1;
+    const a = pipe(t), n = a.indexOf("edit-video"), k = a.indexOf("kich-ban"), d = a.indexOf("design-anh");
+    if (n >= 1 && a[n - 1] === "nha-sep" && (k < 0 || n - k >= 3)) return n - 1;
+    return d === 1 && a[0] === "nha-sep" ? 0 : -1;
   };
   function kind(t) {
     if (initial(t)) return "lam";

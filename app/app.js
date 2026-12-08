@@ -758,6 +758,7 @@ function wire() {
     const need = f.buoc[0] === "phieu-base" ? " — Dán link ticket Base vào Yêu cầu chi tiết."
       : f.buoc[0] === "phieu-base-xong" ? " — Dán link bài đã đăng vào Yêu cầu chi tiết (một hoặc nhiều Page)."
       : f.buoc[0] === "kich-ban" ? " — Ghi chủ đề, cơ sở, ngày quay (mặc định T3 / T5). Duyệt kịch bản → quay → anh gửi link footage → phòng Edit dựng."
+      : f.ma === "source-video" || f.ma === "source-anh" ? " — Không có kịch bản. Ghi bé / hội viên / buổi nào, và Hạn có source. Đến hạn văn phòng nhắc anh gửi link Drive, gửi xong phòng làm luôn (không cần Duyệt để làm)."
       : f.buoc.includes("edit-video") ? " — Dán link Drive / thư mục footage vào Yêu cầu chi tiết."
       : f.buoc[0] === "dang-bai" ? " — Ghi nội dung / file cần đăng, trang và giờ nếu có."
       : f.buoc[0] === "lap-ke-hoach" ? " — Để trống: kế hoạch tuần sau (lấy từ kế hoạch tháng, 2 buổi quay T3 / T5, chừa chỗ bài xu hướng). Anh duyệt thì văn phòng tự tạo từng việc."
