@@ -688,7 +688,7 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   await e30.tick(); await e30.idle();
   const count31 = () => [...s30.rows.values()].filter((x) => /^Bài [AB]$/.test(x.title)).length;
   assert.equal(count31(), 2);
-  const tachDir = path.join(cfgX.outputRoot, fs.readdirSync(cfgX.outputRoot).find((d) => d.endsWith(`_${k31.id}`)), "tach-viec");
+  const tachDir = path.join(cfgX.outputRoot, fs.readdirSync(cfgX.outputRoot).find((d) => d.endsWith(`_${k31.id}`) && d.includes("ke-hoach-tuan-31")), "tach-viec");
   fs.unlinkSync(path.join(tachDir, "tien-do.json")); // mất tiến độ trên máy
   Object.assign(s30.rows.get(k31.id), { step: 2, status: "cho", room: "tach-viec" });
   await e30.tick(); await e30.idle();

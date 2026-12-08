@@ -131,6 +131,7 @@ ${CONTENT_SKILLS}
 - CAPTION đi kèm (bắt buộc, Sếp duyệt video và caption cùng lúc): viết sau khi dựng xong, bám đúng lời thoại / nội dung video thật (đọc .srt), hook caption khớp hook video.
 ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
   Có kịch bản đã duyệt (phòng Kịch bản quay) thì dùng "Caption gợi ý" trong đó làm gốc, sửa cho khớp video thật. Mỗi video một caption; không bịa giá, ưu đãi, claim.
+  Sếp duyệt xong, worker tách MỖI VIDEO thành một việc đăng riêng và lấy caption theo mục con: trong "## Caption" mỗi video một mục "### <số> · <tên bài>" (tên bài khớp tên file, vd. HFP_RomanianDeadlift_… → "### 1 · Romanian Deadlift"). Video thiếu caption sẽ được chuyển phòng Viết content viết trước khi đăng.
 - ket-qua.md theo thứ tự (Sếp đọc trên điện thoại, phần đầu được gửi Telegram): "## Tóm tắt" (mỗi video 1 dòng: tên file · thời lượng · skill dựng · skill caption), "## Caption" (từng video: dòng đầu / hook, caption đầy đủ, hashtag, CTA + footer theo Thư viện / sổ tay), "## Chi tiết dựng" (hook, cấu trúc cảnh, ghi chú), "## Giả định".`,
   },
   "dang-bai": {

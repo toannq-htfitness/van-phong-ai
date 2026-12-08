@@ -30,7 +30,7 @@
   // Phòng chỉ nhận việc MỚI khi việc trước nó đã làm ở phòng đó xong hết các bước (xong / hủy).
   // Việc đang giữa quy trình luôn được làm tiếp (không kẹt chéo). Sếp bấm "Chạy ngay" thì bỏ qua luật này.
   // Việc Sếp tạm dừng không giữ phòng. Phòng nội bộ (code) và Nhà Sếp không tính.
-  const FREE_ROOMS = new Set(["nha-sep", "tach-viec", "luu-thu-vien"]);
+  const FREE_ROOMS = new Set(["nha-sep", "tach-viec", "tach-video", "luu-thu-vien"]);
   function roomHolders(tasks) {
     const m = new Map();
     for (const t of tasks) {
@@ -163,6 +163,7 @@
     if (k === "duyet" && t.status === "cho-sep") {
       const nextRoom = pipe(t)[t.step + 1], prevRoom = pipe(t)[t.step - 1];
       if (nextRoom === "tach-viec") action += " · Tạo các việc chờ duyệt";
+      if (nextRoom === "tach-video") action += " · duyệt xong mỗi video thành một việc đăng";
       if (nextRoom === "luu-thu-vien") action += " · Lưu " + ({"nghien-cuu-thang":"Nghiên cứu khách hàng", "ke-hoach-thang":"Kế hoạch tháng", "quet-doi-thu":"Đối thủ"}[prevRoom] || "vào Thư viện");
     }
     if (sourceNeeded && t.status === "cho-sep") action = (date.waitingShoot ? "Chờ quay" : "Chờ gửi source") + ": " + short(prep.source || "link thư mục footage", 75) + (date.owner ? " · " + date.owner : "");
@@ -173,6 +174,26 @@
     const early = (date.post && ts(date.post) >= now + DAY && (stage === "kich-ban" || k === "source" || sourceAt(t) >= t.step && sourceAt(t) >= 0 || ts(date.next) <= now + 2 * DAY)) || alert;
     const priority = priorityOf(t, date, now, alert);
     return { ...date, priority, priorityLabel: priorities[priority], deferred: deferred(t, now), urgency: t.urgency, status: t.status, id: t.id, code: "#" + t.id, brand: t.brand, title: short(t.title, 115), action, alert, early: !!early, kind: k, gate: gate(t), canApprove: readyApproval(t, now), paused: paused(t), pinned: !!pinned(t), rush: rush(t), waitingOn: wait };
+  }
+  // Việc đang giữa quy trình (đã qua bước đầu): gom một chỗ ở Nhà Sếp. rank nhỏ = cần anh trước.
+  function stage(t) {
+    if (!open(t) || !started(t)) return null;
+    const a = pipe(t), k = kind(t), n = a.length, i = Math.min((t.step || 0) + 1, n);
+    if (t.status === "cho-sep" && paused(t)) return { rank: 3, label: "Đã tạm dừng" };
+    if (t.status === "cho-sep" && k === "duyet") return { rank: 0, label: "Cần duyệt đầu ra" };
+    if (t.status === "cho-sep" && k === "dang") return { rank: 0, label: "Cần duyệt phiếu đăng" };
+    if (t.status === "cho-sep") return { rank: 1, label: "Chờ anh trả lời / gửi dữ liệu" };
+    if (t.status === "loi") return { rank: 1, label: "Lỗi, cần xem" };
+    if (t.boss_note) return { rank: 2, label: `Đang sửa theo ý anh · bước ${i}/${n}` };
+    return { rank: 2, label: `Đang hoàn thiện · bước ${i}/${n}` };
+  }
+  // Tìm việc: mã (#18 / 18), tên, brand, yêu cầu, phòng hiện tại, ghi chú. Không phân biệt dấu / hoa thường.
+  const fold = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase();
+  function matches(t, query, roomName = (r) => r) {
+    const words = fold(query).trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return true;
+    const hay = fold([`#${t.id}`, t.title, t.brand, t.brief, roomName(t.room), t.boss_note, t.ask].join(" "));
+    return words.every((w) => /^#?\d+$/.test(w) ? t.id === +w.replace("#", "") || hay.includes(w) : hay.includes(w));
   }
   // Thứ tự phòng nhận việc: việc Sếp bấm "Ưu tiên lên đầu" / "Chạy ngay" (bấm sau cùng lên trước) → thứ tự thường.
   function queueOrder(tasks, now, config) {
@@ -187,5 +208,5 @@
       (ts(a.post) || Infinity) - (ts(b.post) || Infinity) || (a.urgency || 3) - (b.urgency || 3) || a.id - b.id);
   }
   return { hold, initial, kind, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
-    started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder };
+    started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches };
 });

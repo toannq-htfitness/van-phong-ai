@@ -8,6 +8,7 @@ const { buildPrompt, ROOM_TASK, phieuVersion, pinnedFor, handoffs, inputKey, G_R
 const { esc } = require("./telegram");
 const { syncLibrary } = require("./library");
 const { parsePlan } = require("./plan");
+const TachVideo = require("./tach-video");
 const { readBundle } = require("./customer-insights");
 const LapLich = require("../../app/lap-lich.js");
 const ThuKy = require("../../app/thu-ky.js");
@@ -107,6 +108,25 @@ const INTERNAL = {
     const text = [`# Đã tạo ${ids.length} việc từ kế hoạch`, "", ...ids.map((x) => `- #${x.id} ${x.title} → ${meta.rooms[x.room] ? meta.rooms[x.room].name : x.room}`),
       ...(notes.length ? ["", "## Điều chỉnh", ...notes.map((n) => `- ${n}`)] : [])].join("\n");
     return { text, summary: `Tạo ${ids.length} việc từ kế hoạch${notes.length ? `, ${notes.length} điều chỉnh` : ""}`, extra: { created: ids.map((x) => x.id) } };
+  },
+  // Video Sếp đã duyệt → mỗi video một việc: có caption → Đăng bài → phiếu Base; chưa có → Viết content trước.
+  async "tach-video"({ t, dir, store, meta }) {
+    const editRoom = (t.pipeline || []).slice(0, t.step).reverse().find((r) => r === "edit-video");
+    const items = TachVideo.plan(t, t.step, editRoom || "edit-video");
+    const prog = path.join(dir, "tien-do.json");
+    const made = fs.existsSync(prog) ? JSON.parse(fs.readFileSync(prog, "utf8")) : {};
+    for (const it of items) {
+      if (made[it.key]) continue;
+      const row = store.insertOnce ? (await store.insertOnce(it.row, it.key)).row : await store.insert(it.row);
+      made[it.key] = { id: row.id, title: row.title, room: row.room, caption: it.hasCaption };
+      fs.writeFileSync(prog, JSON.stringify(made));
+      await store.event(row.id, "tu-video", row.room, `Tách từ việc dựng video #${t.id}`);
+    }
+    const ids = Object.values(made);
+    const rn = (k) => (meta.rooms[k] ? meta.rooms[k].name : k);
+    const text = [`# Đã tách ${ids.length} video thành ${ids.length} việc`, "",
+      ...ids.map((x) => `- #${x.id} ${x.title} → ${rn(x.room)}${x.caption ? " (đã có caption)" : " (viết caption trước)"}`)].join("\n");
+    return { text, summary: `Tách ${ids.length} video → ${ids.length} việc đăng bài + phiếu Base`, extra: { created: ids.map((x) => x.id) } };
   },
   // Báo cáo quét đối thủ đã duyệt → lưu vào Thư viện cho các phòng viết bài.
   // Lưu kết quả phòng đứng ngay trước bước duyệt (quét đối thủ, nghiên cứu tháng, kế hoạch tháng…).

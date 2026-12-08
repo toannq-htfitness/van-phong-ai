@@ -30,7 +30,7 @@ function parsePlan(raw, { meta, task, now = Date.now(), allFlows = false, suffix
     const urgency = [1, 2, 3, 4].includes(+x.urgency || +x.muc_khan) ? +x.urgency || +x.muc_khan : 4;
 
     let lich_dang = null;
-    if (flow.buoc.includes("dang-bai")) {
+    if (flow.buoc.some((r) => r === "dang-bai" || r === "tach-video")) {
       const known = new Set((meta.pages || []).map((p) => p.ten));
       const trang = (Array.isArray(x.trang) ? x.trang : x.trang ? [x.trang] : []).map(String).filter((p) => known.has(p));
       let gio = x.gio_dang || x.gio || null;

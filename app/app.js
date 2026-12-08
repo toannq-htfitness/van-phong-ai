@@ -5,6 +5,7 @@ const CFG = window.VP_CONFIG || {};
 const WF = window.VPWorkflow;
 const selectedWork = new Map();
 let workFilter = "all";
+let workQuery = ""; // ô tìm ở Nhà Sếp
 const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey || new URLSearchParams(location.search).has("demo");
 
 let META, ROOMS = {}, tasks = [], tab = "sep", openId = null, brandFilter = "";
@@ -268,16 +269,21 @@ setInterval(() => { if (tab === "sep") renderDangXuLy(); }, 30000);
 
 function renderSep() {
   const now = Date.now(), vis = visible();
-  const rows = WF.rows(vis, now, META.thoi_gian_chuan_bi_gio);
   const count = vis.filter((t) => t.status === "cho-sep").length;
+  const found = vis.filter((t) => WF.matches(t, workQuery, roomName));
+  const rows = WF.rows(found, now, META.thoi_gian_chuan_bi_gio);
   for (const [id, token] of selectedWork) if (!rows.some((r) => r.id === id && r.kind === "lam" && r.canApprove && r.gate === token)) selectedWork.delete(id);
   $("#badge").hidden = !count; $("#badge").textContent = count;
   const columns = ["Mã việc", "Brand", "Đầu ra", "Việc cần tôi làm", "Hạn bước tới", "Ngày đăng"];
   const byId = new Map(vis.map((t) => [t.id, t]));
+  const stages = new Map(vis.map((t) => [t.id, WF.stage(t)]));
+  const stageOf = (id) => stages.get(id);
   const groups = [
     { id: "all", label: "Tất cả", rows },
     { id: "early", label: "Cần xử lý sớm", rows: rows.filter((r) => r.early) },
     { id: "today", label: "Có thể hoàn thành hôm nay", rows: rows.filter((r) => !r.early) },
+    // Việc đã qua bước đầu: cần duyệt đầu ra / phiếu, đang sửa, đang hoàn thiện — gom một chỗ, việc cần anh lên trước.
+    { id: "flow", label: "Đang trong quy trình", rows: rows.filter((r) => stageOf(r.id)).sort((a, b) => stageOf(a.id).rank - stageOf(b.id).rank) },
   ];
   const shown = groups.find((g) => g.id === workFilter) || groups[0];
   const table = (rs) => rs.length ? `<div class="work-scroll"><table class="work-table" aria-label="Việc theo thứ tự ưu tiên"><thead><tr>${columns.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${
@@ -286,7 +292,8 @@ function renderSep() {
       const actions = WF.rowActions(byId.get(r.id), r);
       const buttons = actions.map((a) =>
         `<button type="button" class="${a.primary ? "primary" : "ghost"} small" data-work-action="${a.action}" data-id="${r.id}" data-gate="${r.gate}" aria-label="${esc(a.label)} ${r.code}">${esc(a.label)}</button>`).join("");
-      const marker = r.early ? '<small>Cần xử lý sớm</small>' : "";
+      const st = stageOf(r.id);
+      const marker = (st ? `<small class="stage-tag s${st.rank}">${esc(st.label)}</small>` : "") + (r.early ? '<small>Cần xử lý sớm</small>' : "");
       const cells = [`${pick}<button class="ghost small" data-open="${r.id}">${r.code}</button><small class="work-priority wp${r.priority}">${r.priority <= 4 ? `P${r.priority} · ` : ""}${esc(r.priorityLabel)}</small>`,
         esc(r.brand), `<button class="work-title" data-open="${r.id}">${esc(r.title)}</button>${marker}`,
         `${r.status === "dang-lam" ? `<b class="doing-tag">▶ Đang làm · ${esc(roomName(byId.get(r.id).room))} · ${esc(runFor(byId.get(r.id)))}</b>` : actions.some((a) => a.label === r.action) ? "" : esc(r.action)}${r.alert ? `<small class="work-alert">${esc(r.alert)}</small>` : ""}${buttons ? `<div class="work-row-actions">${buttons}</div>` : ""}`,
@@ -296,9 +303,19 @@ function renderSep() {
   $("#view-sep").innerHTML = `<div class="sec-title"><h2>Nhà Sếp</h2><small>${count} việc chờ anh</small></div>
     <div id="dangXuLy"></div>
     <div class="work-toolbar"><button class="primary small" data-work-batch ${selectedWork.size ? "" : "disabled"}>Duyệt để làm (${selectedWork.size})</button><small>Thứ tự: Gấp → Cao → Thường → Thấp → Đã dời</small></div>
+    <div class="work-search"><input type="search" id="workSearch" placeholder="Tìm việc: mã (18), tên, brand, phòng…" aria-label="Tìm việc" value="${esc(workQuery)}" autocomplete="off">${workQuery ? `<button type="button" class="ghost small" data-work-clear>Xóa</button>` : ""}</div>
     <div class="work-filters" role="group" aria-label="Lọc nhóm việc">${groups.map((g) => `<button type="button" class="${g.id === shown.id ? "primary" : "ghost"} small" data-work-filter="${g.id}" aria-pressed="${g.id === shown.id}">${g.label} (${g.rows.length})</button>`).join("")}</div>
-    <section class="work-section">${table(shown.rows)}</section>${renderThuKy(vis, now)}`;
+    <section class="work-section">${table(shown.rows)}</section>${doneMatches(vis)}${workQuery ? "" : renderThuKy(vis, now)}`;
   renderDangXuLy();
+}
+
+// Khi tìm: thêm việc đã xong / đã hủy khớp từ khóa (bảng chính chỉ có việc đang mở).
+function doneMatches(vis) {
+  if (!workQuery.trim()) return "";
+  const hit = vis.filter((t) => ["xong", "huy"].includes(t.status) && WF.matches(t, workQuery, roomName)).sort((a, b) => b.id - a.id).slice(0, 30);
+  if (!hit.length) return "";
+  return `<section class="work-section"><h3 class="sub">Đã xong / đã hủy khớp “${esc(workQuery)}” (${hit.length})</h3><ul class="done-hits">${hit.map((t) =>
+    `<li><button class="ghost small" data-open="${t.id}">#${t.id}</button> ${esc(t.brand)} · ${esc(t.title)} <small>${t.status === "huy" ? "Đã hủy" : "Xong"}</small></li>`).join("")}</ul></section>`;
 }
 
 function renderPhong() {
@@ -570,7 +587,14 @@ function wire() {
     if (x.checked) selectedWork.set(t.id, WF.gate(t)); else selectedWork.delete(t.id);
     const btn = $("#view-sep [data-work-batch]"); btn.disabled = !selectedWork.size; btn.textContent = `Duyệt để làm (${selectedWork.size})`;
   });
+  // Ô tìm: lọc ngay khi gõ; vẽ lại rồi trả con trỏ về đúng chỗ.
+  $("#view-sep").addEventListener("input", (e) => {
+    if (e.target.id !== "workSearch") return;
+    const pos = e.target.selectionStart; workQuery = e.target.value; renderSep();
+    const box = $("#workSearch"); box.focus(); try { box.setSelectionRange(pos, pos); } catch { /* type=search */ }
+  });
   $("#view-sep").addEventListener("click", async (e) => {
+    if (e.target.closest("[data-work-clear]")) { workQuery = ""; renderSep(); $("#workSearch").focus(); return; }
     const filter = e.target.closest("[data-work-filter]");
     if (filter) { workFilter = filter.dataset.workFilter; renderSep(); return; }
     const rowBtn = e.target.closest("[data-work-action]");
@@ -747,7 +771,7 @@ function wire() {
       : f.buoc[0] === "danh-gia" ? " — Tony đọc số liệu bài 14 ngày qua (Business Suite, sheet ads), báo WIN / FLOP và đề xuất dừng / test tiếp / đẩy thêm. Ghi \"tất cả\" để xem mọi brand. Tony tự chạy 1 lần / tuần vào Thứ 7 cho các bài đủ 48 giờ chưa đánh giá."
       : f.buoc[0] === "bao-cao" ? " — Để trống: báo cáo 7 ngày qua của brand này, gửi qua Telegram. Ghi \"tất cả\" để gộp mọi brand." : "";
     $("#flowHint").textContent = f.buoc.map(roomName).join(" › ") + need;
-    $("#fLich").hidden = !f.buoc.includes("dang-bai");
+    $("#fLich").hidden = !f.buoc.some((r) => r === "dang-bai" || r === "tach-video");
     $("#fPrep").hidden = !f.buoc.includes("edit-video") || !!$("#fLapKieu").value;
     if (!$("#fLich").hidden) renderTrang();
     lapHint();
@@ -775,7 +799,7 @@ function wire() {
     if (f.get("lap")) {
       const lap = readLap();
       if (!lap || !LL.nextRun(lap, Date.now())) { $("#newErr").textContent = "Lịch lặp chưa đủ: chọn giờ và ít nhất một thứ / ngày."; return; }
-      const trang = flow.buoc.includes("dang-bai") ? f.getAll("trang").map(String) : [];
+      const trang = flow.buoc.some((r) => r === "dang-bai" || r === "tach-video") ? f.getAll("trang").map(String) : [];
       const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
       try {
         await api.dkSave({ title, brand: f.get("brand"), urgency: +f.get("urgency") || 3, pipeline: flow.buoc, brief: String(f.get("brief") || "").trim(),
@@ -788,7 +812,7 @@ function wire() {
     }
     const due = f.get("due") ? new Date(f.get("due")).toISOString() : null;
     let lich_dang = null;
-    if (flow.buoc.includes("dang-bai")) {
+    if (flow.buoc.some((r) => r === "dang-bai" || r === "tach-video")) {
       const trang = f.getAll("trang").map(String), gioV = f.get("lich_gio");
       if (gioV) {
         const g = new Date(gioV).getTime();
@@ -833,7 +857,7 @@ function renderTrang() {
   const now = Date.now(); $("#fLichGio").min = localInput(new Date(now + 30 * 6e4)); $("#fLichGio").max = localInput(new Date(now + 29 * 864e5));
 }
 const lichText = (t) => {
-  if (!t.pipeline.includes("dang-bai")) return "";
+  if (!t.pipeline.some((r) => r === "dang-bai" || r === "tach-video")) return "";
   const l = t.lich_dang || {};
   const trang = l.trang?.length ? l.trang.join(", ") : "phòng chọn theo danh bạ Page";
   const gio = l.gio ? new Date(l.gio).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }) : "phòng đề xuất (sau 24 giờ, khung giờ vàng)";
