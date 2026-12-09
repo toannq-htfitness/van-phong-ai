@@ -163,25 +163,7 @@
     },
     {
       "ma": "bai-viet-anh",
-      "ten": "Bài viết + ảnh",
-      "buoc": [
-        "viet-content",
-        "nha-sep",
-        "design-anh",
-        "nha-sep"
-      ]
-    },
-    {
-      "ma": "anh",
-      "ten": "Chỉ ảnh",
-      "buoc": [
-        "design-anh",
-        "nha-sep"
-      ]
-    },
-    {
-      "ma": "bai-viet-anh-dang",
-      "ten": "Bài viết + ảnh + đăng",
+      "ten": "Bài viết + ảnh → đăng → phiếu base",
       "buoc": [
         "viet-content",
         "nha-sep",
@@ -191,6 +173,26 @@
         "nha-sep",
         "dang-bai-lich",
         "phieu-base-xong"
+      ]
+    },
+    {
+      "ma": "anh",
+      "ten": "Ảnh → đăng → phiếu base",
+      "buoc": [
+        "design-anh",
+        "nha-sep",
+        "dang-bai",
+        "nha-sep",
+        "dang-bai-lich",
+        "phieu-base-xong"
+      ]
+    },
+    {
+      "ma": "anh-in",
+      "ten": "Chỉ thiết kế, KHÔNG đăng (POSM in ấn, ảnh nội bộ — chỉ khi Sếp nói rõ)",
+      "buoc": [
+        "design-anh",
+        "nha-sep"
       ]
     },
     {

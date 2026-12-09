@@ -289,7 +289,7 @@ async function run() {
   // 17. Lập kế hoạch: có dữ liệu văn phòng + danh sách quy trình; Sếp duyệt → tạo việc, sửa giờ đăng sai, bỏ quy trình lạ
   const in3d = new Date(Date.now() + 3 * 864e5).toISOString(), in40d = new Date(Date.now() + 40 * 864e5).toISOString();
   global.__plan = { viec: [
-    { title: "Bài USP chuyên gia", brand: "HFP", quy_trinh: "bai-viet-anh-dang", brief: "Góc HLV", trang: ["FB · HT Fitness Private", "Trang lạ"], gio_dang: in3d, urgency: 4 },
+    { title: "Bài USP chuyên gia", brand: "HFP", quy_trinh: "bai-viet-anh", brief: "Góc HLV", trang: ["FB · HT Fitness Private", "Trang lạ"], gio_dang: in3d, urgency: 4 },
     { title: "Video tour", brand: "HFP", quy_trinh: "video-dang", gio_dang: in40d },
     { title: "Kế hoạch lồng", brand: "HFP", quy_trinh: "ke-hoach" },
   ] };
@@ -298,7 +298,7 @@ async function run() {
   await engP.tick(); await engP.idle();
   const kpDir = path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${kp.id}`)), "lap-ke-hoach");
   const pk = fs.readFileSync(path.join(kpDir, "_prompt.txt"), "utf8");
-  assert.ok(pk.includes("ke-hoach.json") && pk.includes("bai-viet-anh-dang") && !pk.includes("ke-hoach — "), "lời dặn có danh sách quy trình, không cho kế hoạch lồng kế hoạch");
+  assert.ok(pk.includes("ke-hoach.json") && pk.includes("bai-viet-anh") && !pk.includes("ke-hoach — "), "lời dặn có danh sách quy trình, không cho kế hoạch lồng kế hoạch");
   assert.ok(pk.includes('"FB · HT Fitness Private"'), "lời dặn có danh bạ trang");
   const dv = JSON.parse(fs.readFileSync(path.join(kpDir, "du-lieu-van-phong.json"), "utf8"));
   assert.ok(dv.viec.length > 3 && !dv.viec.some((x) => x.id === kp.id), "dữ liệu văn phòng có các việc khác");
@@ -361,7 +361,7 @@ async function run() {
   // 21. Săn xu hướng: Chrome chỉ đọc, dùng Nguồn quét; Sếp duyệt → tạo việc tuần sau từ ke-hoach.json của phòng xu hướng
   const in4d = new Date(Date.now() + 4 * 864e5).toISOString();
   global.__plan = { viec: [
-    { title: "Topic 1 · bài HFA", brand: "HFA", quy_trinh: "bai-viet-anh-dang", trang: ["FB · HT Fitness Active"], gio_dang: in4d },
+    { title: "Topic 1 · bài HFA", brand: "HFA", quy_trinh: "bai-viet-anh", trang: ["FB · HT Fitness Active"], gio_dang: in4d },
     { title: "Topic 1 · video quay T3", brand: "HFA", quy_trinh: "quay-dung-dang", brief: "Source: buổi quay Thứ 3" },
     { title: "Topic 2 · bài web", brand: "HFP", quy_trinh: "bai-web", trang: ["Web · private.htfitness.vn"], gio_dang: in4d },
   ] };
@@ -513,7 +513,7 @@ async function run() {
   assert.ok(lastX().text.includes("Hạn mức Claude") && lastX().text.includes("Hôm nay: 2 lượt"), "báo hạn mức");
   // Order qua tin nhắn tự do
   global.__tony = JSON.stringify({ tra_loi: "Em giao 1 việc và chuyển lời sửa.", lenh: null,
-    viec_moi: [{ title: "3 bài HFA giờ cao điểm", brand: "HFA", quy_trinh: "bai-viet-anh-dang", brief: "Giờ cao điểm 18–20h", trang: ["FB · HT Fitness Active"], gio_dang: new Date(clockX + 3 * 864e5).toISOString() },
+    viec_moi: [{ title: "3 bài HFA giờ cao điểm", brand: "HFA", quy_trinh: "bai-viet-anh", brief: "Giờ cao điểm 18–20h", trang: ["FB · HT Fitness Active"], gio_dang: new Date(clockX + 3 * 864e5).toISOString() },
       { title: "Việc quy trình lạ", brand: "HFA", quy_trinh: "khong-co" }],
     gui_phong: [{ id: v1.id, loai: "sua", noi_dung: "Cần sửa:\n- Hook nói rõ khung 18–20h" }, { id: 999, loai: "sua", noi_dung: "x" }] });
   const nT = sX.rows.size;

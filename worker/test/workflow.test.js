@@ -132,7 +132,7 @@ test("video / ảnh thực tế (không kịch bản): bước đầu là gửi 
     assert.equal(next.outputs._sources[1], "https://drive.google.com/x");
   }
   // Quy trình có viết bài trước ảnh vẫn là duyệt bài, không phải gửi source.
-  assert.equal(WF.sourceAt({ pipeline: flow("bai-viet-anh-dang") }), -1);
+  assert.equal(WF.sourceAt({ pipeline: flow("bai-viet-anh") }), -1);
   assert.equal(WF.kind(WF.hold({ id: 8, pipeline: flow("video"), step: 0, room: "edit-video", status: "cho" })), "lam");
 });
 

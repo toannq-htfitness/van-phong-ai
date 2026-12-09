@@ -47,11 +47,11 @@ flowchart TD
 | | `hop-tuan` | Báo cáo → Kế hoạch tuần → Sếp → Tách việc |
 | | `xu-huong` | Săn xu hướng → Sếp → Tách việc |
 | | `ke-hoach`, `bao-cao`, `quet-doi-thu`, `danh-gia` | Dùng lẻ khi cần |
-| Sản xuất | `bai-viet`, `bai-viet-anh`, `anh` | Viết content / Design ảnh → Sếp |
+| Sản xuất (không đăng) | `bai-viet`, `anh-in` | Viết content / Design ảnh → Sếp (chỉ khi Sếp nói rõ không đăng, vd. POSM in ấn) |
 | | `bai-web-nhap` | Viết web → Sếp |
 | | `kich-ban` | Kịch bản → Sếp |
 | | `video` | Edit video (dựng + caption theo skill content của brand) → Sếp duyệt cả hai |
-| Sản xuất + đăng | `bai-viet-anh-dang`, `bai-web`, `video-dang`, `dang-co-san` | … → Đăng bài (phiếu) → Sếp → Lên lịch → Phiếu Base |
+| Sản xuất + đăng | `bai-viet-anh`, `anh`, `bai-web`, `video-dang`, `dang-co-san` | … → Đăng bài (phiếu) → Sếp → Lên lịch → Phiếu Base |
 | | `quay-dung-dang` | Kịch bản → Sếp duyệt → **Sếp gửi footage sau buổi quay** → Edit video → Sếp → Đăng bài → Sếp → Lên lịch → Phiếu Base |
 | Base | `phieu-base-anh`, `phieu-base-video`, `phieu-base-tao` | Đọc order → … → Phiếu Base |
 

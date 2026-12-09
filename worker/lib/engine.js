@@ -979,7 +979,7 @@ ${esc(list)}
     const b = JSON.parse(fs.readFileSync(path.join(dir, "danh-gia.json"), "utf8").replace(/^\uFEFF/, "")).bai[i];
     if (!b) throw new Error("Không thấy bài này trong bản đánh giá");
     const video = /video|reel/i.test(b.dinh_dang || "");
-    const flow = (meta.pipelines.find((f) => f.ma === (video ? "quay-dung-dang" : "bai-viet-anh-dang")) || {}).buoc;
+    const flow = (meta.pipelines.find((f) => f.ma === (video ? "quay-dung-dang" : "bai-viet-anh")) || {}).buoc;
     const trang = (meta.pages || []).some((p) => p.ten === b.trang) ? [b.trang] : [];
     const brand = brands[b.brand] ? b.brand : t.brand;
     const row = await store.insert({ title: `Biến thể WIN: ${b.ten}`.slice(0, 200), brand, urgency: 2, pipeline: flow,

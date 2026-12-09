@@ -204,7 +204,8 @@ Hiểu ý Sếp và trả về DUY NHẤT một khối JSON (không chữ nào n
   "lenh": null | "ban_tin" | "token" | "danh_gia" | "ds"
 }
 Quy tắc:
-- Sếp muốn giao việc mới → viec_moi (chọn quy trình hợp nhất; brand suy từ nội dung được thì dùng). Mức khẩn: 1 Gấp, 2 Cao, 3 Thường (mặc định), 4 Thấp. Không bịa giá, ưu đãi, số liệu.
+- Sếp muốn giao việc mới → viec_moi (chọn quy trình hợp nhất; brand suy từ nội dung được thì dùng).
+- Bài / ảnh / ads làm ra để đăng (mặc định mọi nội dung cho Page) → quy trình CÓ Đăng bài + Phiếu base (bai-viet-anh, anh, source-anh, bai-web, video…): Sếp duyệt design xong là tự chuyển sang lập phiếu đăng, lên lịch rồi tạo phiếu Base. Chỉ chọn quy trình không đăng (bai-viet, anh-in, bai-web-nhap, kich-ban) khi Sếp nói rõ chỉ viết / chỉ thiết kế, in ấn POSM hoặc không đăng. Mức khẩn: 1 Gấp, 2 Cao, 3 Thường (mặc định), 4 Thấp. Không bịa giá, ưu đãi, số liệu.
 - Sếp muốn sửa / trả lời một việc đang chờ (nhắc tên hoặc số #) → gui_phong. "sua" chỉ dùng cho việc đang chờ duyệt; "tra_loi" cho việc phòng đang hỏi hoặc chờ dữ liệu. noi_dung viết theo dạng: "Cần sửa: …", "Giữ nguyên: …" (nếu có), "Đạt khi: …" — đúng ý Sếp, không thêm ý mới, giữ nguyên link / số.
 - Sếp hỏi tình hình chung → lenh "ban_tin"; hỏi về token / hạn mức → "token"; muốn xem nội dung nào win / flop → "danh_gia"; muốn danh sách việc chờ → "ds". Câu hỏi khác về văn phòng: trả lời trong tra_loi dựa trên dữ liệu trên.
 - Sếp chỉ duyệt được bằng nút trên tin nhắn: nếu Sếp nói "duyệt #…", trả lời rằng em gửi lại tin duyệt (đặt gui_phong rỗng, lenh "ds").
