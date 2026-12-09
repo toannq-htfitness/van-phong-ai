@@ -306,3 +306,13 @@ button:disabled { opacity: .5; cursor: default; }
 .done-hits { list-style:none; padding:0; margin:0; display:grid; gap:6px; }
 .done-hits small { color:var(--muted, #697483); }
 h3.sub { font-size:14px; margin:14px 0 8px; }
+
+/* Thanh tiến độ việc đang làm */
+.prog { display: block; height: 8px; margin: 8px 0 2px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.prog-fill { display: block; height: 100%; border-radius: inherit; background: var(--ok); transition: width .8s ease; }
+.prog.done .prog-fill { background: var(--ok); }
+.prog-text { display: block; font-size: 12px; color: var(--muted); }
+.prog-text b { color: var(--ok); }
+.doing-item.done { background: transparent; border: 1px solid var(--ok); }
+.work-table .prog { margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .prog-fill { transition: none; } }

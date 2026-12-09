@@ -246,6 +246,18 @@ function renderThuKy(vis, now) {
 // Khung "Đang xử lý": việc phòng đang làm (phòng, bước, bắt đầu lúc, chạy bao lâu) + việc phòng sẽ nhận tiếp theo.
 const runFor = (t) => { const m = Math.max(0, Math.round((Date.now() - Date.parse(t.locked_at || t.updated_at || Date.now())) / 6e4)); return m < 1 ? "vừa bắt đầu" : m < 60 ? `${m} phút` : `${Math.floor(m / 60)} giờ ${m % 60} phút`; };
 const startAt = (t) => t.locked_at ? new Date(t.locked_at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "";
+// Thanh tiến độ: ước theo thời gian các lượt trước của cùng phòng (WF.runProgress). Phòng làm xong → hiện 100% ~40 giây.
+const progBar = (pct, label, done) => `<span class="prog${done ? " done" : ""}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Tiến độ ${pct}%"><span class="prog-fill" style="width:${pct}%"></span></span><span class="prog-text"><b>${pct}%</b> · ${esc(label)}</span>`;
+let lastDoing = new Map(); const justDone = new Map();
+function trackDone(vis) {
+  const now = Date.now(), cur = new Map(vis.filter((t) => t.status === "dang-lam").map((t) => [t.id, t]));
+  for (const [id, prev] of lastDoing) {
+    const t = vis.find((x) => x.id === id);
+    if (!cur.has(id) && t && !["loi", "huy"].includes(t.status) && !(t.status === "cho" && t.step === prev.step)) justDone.set(id, { t: prev, at: now });
+  }
+  for (const [id, d] of justDone) if (now - d.at > 40000 || cur.has(id)) justDone.delete(id);
+  lastDoing = cur;
+}
 const miniFlow = (t) => `<div class="flow">${t.pipeline.map((r, i) => `<span class="${i < t.step ? "done" : i === t.step ? "now" : ""}">${esc(roomName(r))}</span>`).join("<i>›</i>")}</div>`;
 function renderDangXuLy() {
   const el = $("#dangXuLy"); if (!el) return;
@@ -253,10 +265,16 @@ function renderDangXuLy() {
   const holders = WF.roomHolders(tasks);
   const queue = WF.queueOrder(vis.filter((t) => t.status === "cho" && t.room !== "nha-sep" && WF.approved(t) && !WF.deferred(t, Date.now())), Date.now(), META.thoi_gian_chuan_bi_gio);
   const ready = queue.filter((t) => !WF.waitingOn(t, null, holders).length), blocked = queue.length - ready.length;
-  const now = doing.map((t) => `<button class="doing-item" data-open="${t.id}">
+  trackDone(vis);
+  const finished = [...justDone.values()].map(({ t }) => `<button class="doing-item done" data-open="${t.id}">
+      <span class="doing-head"><b>✓ #${t.id} ${esc(t.title)}</b></span>
+      <span class="doing-meta">Phòng <b>${esc(roomName(t.room))}</b> đã làm xong bước ${t.step + 1}/${t.pipeline.length}</span>
+      ${progBar(100, "xong", true)}</button>`).join("");
+  const now = doing.map((t) => { const p = WF.runProgress(t, tasks, Date.now()); return `<button class="doing-item" data-open="${t.id}">
       <span class="doing-head"><span class="pulse" aria-hidden="true"></span><b>#${t.id} ${esc(t.title)}</b></span>
       <span class="doing-meta">${esc(t.brand)} · Phòng <b>${esc(roomName(t.room))}</b> · bước ${t.step + 1}/${t.pipeline.length}${t.locked_at ? ` · bắt đầu ${esc(startAt(t))}` : ""} · đã chạy <b>${esc(runFor(t))}</b>${t.attempts ? ` · lần thử ${t.attempts + 1}` : ""}</span>
-      ${miniFlow(t)}</button>`).join("");
+      ${progBar(p.pct, p.note + (p.samples ? ` (thường ~${Math.max(1, Math.round(p.expected / 60))} phút)` : " (chưa có lượt trước để ước)"))}
+      ${miniFlow(t)}</button>`; }).join("") + finished;
   const next = ready[0];
   el.innerHTML = `<div class="panel doing ${doing.length ? "on" : ""}" aria-live="polite">
     <h3>${doing.length ? "▶ Đang xử lý" : "⏸ Chưa có việc nào đang xử lý"}</h3>
@@ -265,7 +283,7 @@ function renderDangXuLy() {
     ${queue.length ? `<p class="muted doing-count">${queue.length} việc xếp hàng${blocked ? ` · ${blocked} việc đợi phòng làm xong việc trước` : ""}</p>` : ""}
   </div>`;
 }
-setInterval(() => { if (tab === "sep") renderDangXuLy(); }, 30000);
+setInterval(() => { if (tab === "sep") renderDangXuLy(); }, 5000);
 
 function renderSep() {
   const now = Date.now(), vis = visible();
@@ -296,7 +314,7 @@ function renderSep() {
       const marker = (st ? `<small class="stage-tag s${st.rank}">${esc(st.label)}</small>` : "") + (r.early ? '<small>Cần xử lý sớm</small>' : "");
       const cells = [`${pick}<button class="ghost small" data-open="${r.id}">${r.code}</button><small class="work-priority wp${r.priority}">${r.priority <= 4 ? `P${r.priority} · ` : ""}${esc(r.priorityLabel)}</small>`,
         esc(r.brand), `<button class="work-title" data-open="${r.id}">${esc(r.title)}</button>${marker}`,
-        `${r.status === "dang-lam" ? `<b class="doing-tag">▶ Đang làm · ${esc(roomName(byId.get(r.id).room))} · ${esc(runFor(byId.get(r.id)))}</b>` : actions.some((a) => a.label === r.action) ? "" : esc(r.action)}${r.alert ? `<small class="work-alert">${esc(r.alert)}</small>` : ""}${buttons ? `<div class="work-row-actions">${buttons}</div>` : ""}`,
+        `${r.status === "dang-lam" ? `<b class="doing-tag">▶ Đang làm · ${esc(roomName(byId.get(r.id).room))} · ${esc(runFor(byId.get(r.id)))}</b>${progBar(WF.runProgress(byId.get(r.id), tasks, now).pct, WF.runProgress(byId.get(r.id), tasks, now).note)}` : actions.some((a) => a.label === r.action) ? "" : esc(r.action)}${r.alert ? `<small class="work-alert">${esc(r.alert)}</small>` : ""}${buttons ? `<div class="work-row-actions">${buttons}</div>` : ""}`,
         `${esc(WF.stamp(r.next))}${r.proposed ? "<small>Đề xuất</small>" : ""}`, esc(WF.stamp(r.post))];
       return `<tr${r.status === "dang-lam" ? ' class="doing-row"' : ""}>${cells.map((v, i) => `<td data-label="${columns[i]}">${v}</td>`).join("")}</tr>`;
     }).join("")}</tbody></table></div>` : '<p class="empty">Không có việc.</p>';

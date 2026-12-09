@@ -135,3 +135,15 @@ test("video / ảnh thực tế (không kịch bản): bước đầu là gửi 
   assert.equal(WF.sourceAt({ pipeline: flow("bai-viet-anh-dang") }), -1);
   assert.equal(WF.kind(WF.hold({ id: 8, pipeline: flow("video"), step: 0, room: "edit-video", status: "cho" })), "lam");
 });
+
+test("thanh tiến độ: ước theo trung vị lượt trước cùng phòng, không tự lên 100%", () => {
+  const t0 = Date.parse("2026-12-09T10:00:00+07:00");
+  const past = [300, 600, 900].map((secs, i) => ({ id: 100 + i, outputs: { "viet-content": { secs, at: iso(t0 - (i + 1) * 3600e3) } } }));
+  const run = { id: 1, room: "viet-content", status: "dang-lam", locked_at: iso(t0) };
+  const half = WF.runProgress(run, past, t0 + 300e3);
+  assert.equal(half.expected, 600); assert.equal(half.pct, 50); assert.equal(half.samples, 3); assert.match(half.note, /còn khoảng 5 phút/);
+  const late = WF.runProgress(run, past, t0 + 3600e3);
+  assert.ok(late.pct >= 90 && late.pct <= 99); assert.match(late.note, /lâu hơn thường lệ/);
+  const none = WF.runProgress({ ...run, room: "edit-video" }, past, t0 + 60e3);
+  assert.equal(none.expected, 600); assert.equal(none.samples, 0); assert.equal(none.pct, 10);
+});

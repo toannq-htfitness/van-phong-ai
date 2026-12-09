@@ -214,6 +214,20 @@
       Number(!a.alert) - Number(!b.alert) || Number(a.status !== "cho-sep") - Number(b.status !== "cho-sep") || (ts(a.next) || Infinity) - (ts(b.next) || Infinity) ||
       (ts(a.post) || Infinity) - (ts(b.post) || Infinity) || (a.urgency || 3) - (b.urgency || 3) || a.id - b.id);
   }
+  // Tiến độ lượt đang chạy của một phòng (không có số thật từ Claude): ước theo thời gian.
+  // Thời gian dự kiến = trung vị thời gian các lượt trước của CÙNG phòng (outputs[phòng].secs, tối đa 15 lượt gần nhất);
+  // chưa có lịch sử → 10 phút. Tới 90% dự kiến thì chạy đều; quá đó chậm dần, không bao giờ tự lên 100% khi chưa xong.
+  function runProgress(t, all, now) {
+    const start = ts(t.locked_at) || ts(t.updated_at) || now;
+    const runs = (all || []).map((x) => x.outputs?.[t.room]).filter((o) => o && Number(o.secs) > 5 && !o.lap_bang)
+      .sort((a, b) => (ts(b.at) || 0) - (ts(a.at) || 0)).slice(0, 15).map((o) => Number(o.secs)).sort((a, b) => a - b);
+    const mid = runs.length ? (runs.length % 2 ? runs[(runs.length - 1) / 2] : (runs[runs.length / 2 - 1] + runs[runs.length / 2]) / 2) : 600;
+    const expected = Math.max(30, mid), e = Math.max(0, (now - start) / 1000), knee = 0.9 * expected;
+    const pct = e <= knee ? 100 * e / expected : 90 + 9 * (1 - Math.exp(-(e - knee) / expected));
+    const left = Math.round((expected - e) / 60);
+    const note = e < expected ? (left <= 0 ? "sắp xong" : `còn khoảng ${left} phút`) : "lâu hơn thường lệ, đang hoàn tất";
+    return { pct: Math.min(99, Math.max(1, Math.round(pct))), expected: Math.round(expected), elapsed: Math.round(e), note, samples: runs.length };
+  }
   return { hold, initial, kind, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
-    started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches };
+    started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches, runProgress };
 });
