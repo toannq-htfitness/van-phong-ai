@@ -294,7 +294,10 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       const med = readJ(medFile(), null);
       if (med && !fs.existsSync(path.join(dir, "trung-vi.json"))) fs.writeFileSync(path.join(dir, "trung-vi.json"), JSON.stringify(med, null, 1));
     }
-    try { fs.unlinkSync(ask); } catch { /* chưa có */ }
+    // Câu hỏi lượt trước: giữ lại (đổi tên) để lượt chạy sau biết Sếp trả lời "A" là A của câu nào.
+    const askPrev = path.join(dir, "can-sep.lan-truoc.md");
+    try { if (fs.existsSync(ask)) fs.renameSync(ask, askPrev); } catch { try { fs.unlinkSync(ask); } catch { /* chưa có */ } }
+    try { fs.unlinkSync(path.join(dir, "cho-tai-video.json")); } catch { /* chưa có */ }
     if (room === "dang-bai") try { fs.unlinkSync(path.join(dir, "phieu.json")); } catch { /* chưa có */ }
     if (fs.existsSync(res)) fs.renameSync(res, path.join(dir, "ket-qua.lan-truoc.md")); // bản cũ vẫn nằm trong prompt
     const started = now();
@@ -375,7 +378,12 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       try { customerFacts = readBundle(cfg, t.brand, now()); }
       catch (e) { log("  [insight] không đọc được gói tổng hợp, không đọc dữ liệu gốc thay thế"); }
     }
-    const prompt = buildPrompt({ task: t, room, customerFacts, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "", briefFolders: cfg.briefFolders || {}, driveRoot: cfg.driveRoot }, agentDocs }) + progress;
+    let askBlock = "";
+    if (t.boss_note) try {
+      const q = fs.readFileSync(path.join(dir, "can-sep.lan-truoc.md"), "utf8").trim();
+      if (q) askBlock = `\n## Câu phòng đã hỏi Sếp ở lượt trước (câu trả lời của Sếp ở trên là trả lời cho câu này)\n${q.slice(0, 4000)}\n`;
+    } catch { /* lượt trước không hỏi */ }
+    const prompt = buildPrompt({ task: t, room, customerFacts, roomName: roomName(room), dir: dir.split(path.sep).join("/"), rooms, brands, urgency, library, meta: { ...meta, planFolder: cfg.planDriveFolderId || "", briefFolders: cfg.briefFolders || {}, driveRoot: cfg.driveRoot }, agentDocs }) + askBlock + progress;
     const def = ROOM_TASK[room];
     // Phòng đọc được: thư mục cả việc (kết quả các phòng trước), Thư viện, sổ tay agent, và thư mục riêng của phòng (vd. kho kết quả, ổ Drive).
     // Ổ Google Drive đồng bộ: mọi phòng đọc được (Sếp gửi link Drive cho cả phòng Design / Viết content…), nhưng chỉ phòng có
@@ -386,8 +394,20 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     const roomTools = [...new Set([...G_READ, ...(def.tools || [])])];
     // Trong lúc phòng làm: Sếp hủy việc hoặc sửa yêu cầu → dừng ngay (không đợi làm xong mới bỏ).
     const ctl = new AbortController();
-    let changed = false;
+    let changed = false, videoPinged = "";
     const watch = setInterval(async () => {
+      // Phòng Lên lịch đang mở sẵn trình soạn và CHỜ Sếp gắn video (≥10 MB) ngay trong lượt này → nhắn Telegram ngay.
+      if (room === "dang-bai-lich") try {
+        const raw = fs.readFileSync(path.join(dir, "cho-tai-video.json"), "utf8");
+        if (raw !== videoPinged) {
+          videoPinged = raw;
+          const w = JSON.parse(raw), items = Array.isArray(w) ? w : [w];
+          const lines = items.map((x) => `• ${esc(x.nen_tang || "")} · ${esc(x.trang || "")}\n  Tab: <b>${esc(x.tab || "")}</b>\n  File: <code>${esc(x.file || "")}</code>`).join("\n");
+          await tg.send(`📎 ${label(t)}\nPhòng Lên lịch đã điền sẵn mọi thứ, chỉ còn video. Anh mở Chrome, vào đúng tab dưới, bấm "Thêm video" / "Chọn video", dán đường dẫn vào ô File name.\n${lines}\nKhông cần trả lời: tải xong 100% em tự lên lịch (em chờ khoảng 25 phút).`).catch(() => {});
+          await store.event(t.id, "cho-tai-video", room, items.map((x) => `${x.trang || ""}: ${x.file || ""}`).join("; ")).catch(() => {});
+          log(`📎 Việc #${t.id}: chờ Sếp gắn video trong Chrome`);
+        }
+      } catch { /* chưa cần gắn video */ }
       try {
         const now = await store.get(t.id);
         if (!now || now.status !== "dang-lam") ctl.abort();

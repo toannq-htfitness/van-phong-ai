@@ -62,10 +62,21 @@ async function main() {
   // Chỉ một worker trên máy: hai worker cùng đọc Telegram sẽ giành tin nhắn của nhau.
   const fs = require("fs"), path = require("path");
   const lock = path.join(__dirname, ".dang-chay.lock");
-  try {
-    const other = +fs.readFileSync(lock, "utf8");
-    if (other && other !== process.pid) { process.kill(other, 0); console.error(`Worker đã chạy ở cửa sổ khác (PID ${other}). Đóng cửa sổ này.`); process.exit(1); }
-  } catch (e) { if (e.code === "EPERM") { console.error("Worker đã chạy ở cửa sổ khác. Đóng cửa sổ này."); process.exit(1); } }
+  // PID trong lock có thể đã bị Windows cấp lại cho tiến trình khác (sau khi tắt máy / worker chết không kịp xóa lock),
+  // nên chỉ coi là đang chạy khi PID đó đúng là node.exe đang chạy worker.js.
+  const isWorker = (pid) => {
+    try {
+      const out = require("child_process").execFileSync("powershell.exe", ["-NoProfile", "-Command",
+        `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: "utf8", windowsHide: true, timeout: 15000 });
+      return /node(\.exe)?["']?\s.*worker\.js/i.test(out);
+    } catch { return false; }
+  };
+  let other = 0;
+  try { other = +fs.readFileSync(lock, "utf8"); } catch { /* chưa có lock */ }
+  if (other && other !== process.pid) {
+    if (isWorker(other)) { console.error(`Worker đã chạy ở cửa sổ khác (PID ${other}). Đóng cửa sổ này.`); process.exit(1); }
+    console.log(`Lock cũ (PID ${other}) không còn là worker — bỏ qua và chạy tiếp.`);
+  }
   fs.writeFileSync(lock, String(process.pid));
   const unlock = () => { try { if (+fs.readFileSync(lock, "utf8") === process.pid) fs.unlinkSync(lock); } catch { /* đã xóa */ } };
   process.on("exit", unlock);

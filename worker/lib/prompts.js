@@ -156,14 +156,21 @@ ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
 - Bài web (từ phòng Viết bài web): lập phiếu theo phần Website của post-scheduler (references/web-checklist.md) và quy chuẩn 15b của sổ tay SEO; phiếu ghi URL / slug, giờ hẹn GMT+7, từ khóa chính, danh mục, tag, ảnh (file + 4 trường). Nhịp web: không 2 bài web cùng ngày.`,
   },
   "dang-bai-lich": {
-    timeoutMin: 45,
+    timeoutMin: 75, // gồm tối đa 25 phút chờ Sếp gắn video ≥10 MB ngay trong lượt
     dirs: [path.resolve(__dirname, "..", "..", "ket-qua"), "G:/Drive của tôi", path.join(os.homedir(), "Videos")],
     chrome: true,
     rule4: RULE4_PUBLISH,
     task: (ctx) => `Thực hiện PHIẾU ĐĂNG Sếp đã duyệt (phiên bản phiếu ${ctx.phieuVer || "?"}) (kết quả phòng "Đăng bài · lập phiếu" trong "Kết quả các phòng trước" — dùng đúng phiếu này, không phiếu cũ) theo skill post-scheduler Bước 5–6; đọc references của skill cho từng nền tảng trước khi làm.
 - Làm ĐÚNG phiếu: đúng trang, giờ, caption, file. Khác phiếu ở bất kỳ điểm nào (không thấy trang, giờ đã qua, thiếu file…) → dừng, ghi can-sep.md.
 - Reel nhiều Page (kể cả HFP + HFA): đăng MỘT lần qua "Đăng thước phim trên các trang", tick đủ các Page trong phiếu. Không thấy Page HFA / HFP trong ô "Đăng lên" → gõ tên tìm, hoặc đổi Page chính rồi mở lại (skill post-scheduler, references/platforms.md mục "Reels nhiều Page"). Không tự tách thành lần đăng riêng; thử hết mà vẫn không chọn được → dừng, ghi can-sep.md kèm danh sách Page thấy được.
-- Ảnh và file dưới 10 MB: tự tải lên bằng file_upload, dùng đúng đường dẫn đầy đủ trong phiếu (bạn được phép đọc thư mục kết quả các việc). Video từ 10 MB: điền mọi thứ khác, để sẵn đúng tab, ghi tien-do.md, rồi ghi can-sep.md: "Anh mở Chrome tab <tên tab>, bấm Thêm video, chọn <đường dẫn đầy đủ>, xong trả lời: xong". Lần chạy sau đọc tien-do.md, kiểm tra video đã gắn rồi làm tiếp.
+- Ảnh và file dưới 10 MB: tự tải lên bằng file_upload, dùng đúng đường dẫn đầy đủ trong phiếu (bạn được phép đọc thư mục kết quả các việc).
+- Video từ 10 MB (Sếp phải tự chọn file): CHỜ NGAY TRONG LƯỢT NÀY, không kết thúc lượt để hỏi. Lý do: lượt chạy sau là phiên Chrome khác, KHÔNG thấy tab của lượt này, nên không làm tiếp được trên video Sếp đã gắn.
+  1. Mở trình soạn, chọn đúng Page, chạy đoạn bắt ô chọn file (references/platforms.md), điền caption và mọi thứ làm được trước khi có video. Ghi tien-do.md.
+  2. Ghi cho-tai-video.json trong thư mục làm việc: [ { "nen_tang": "…", "trang": "tên Page", "tab": "tên tab Chrome đang mở (tiêu đề tab)", "file": "đường dẫn đầy đủ của video" } ]. Văn phòng thấy file này sẽ tự nhắn Telegram cho Sếp; bạn KHÔNG ghi can-sep.md ở bước này.
+  3. Chờ trong khi Sếp gắn: lặp tối đa 25 phút — chạy Bash \`node -e "setTimeout(()=>{},60000)"\` (đợi 60 giây; đừng dùng sleep), rồi kiểm tra đúng tab đó (find / get_page_text / javascript_tool, không cần chụp màn hình mỗi lần) xem video đã gắn và tải đủ 100% chưa.
+  4. Video đã tải xong → xóa cho-tai-video.json, chạy lại đoạn bắt ô chọn file nếu trang đã đổi, rồi làm tiếp: ảnh bìa, phụ đề, giờ hẹn, đối chiếu phiếu, bấm "Lên lịch" / "Đăng" như bình thường.
+  5. Hết 25 phút vẫn chưa có video → KHÔNG đóng tab, KHÔNG bấm gì thêm; xóa cho-tai-video.json, ghi tien-do.md, rồi ghi can-sep.md cho Sếp chọn: (a) Sếp gắn video rồi tự làm nốt trong tab đó, kèm các bước còn lại ngắn gọn (ảnh bìa, phụ đề, chọn Lên lịch đúng giờ); (b) giao lại để phòng mở trình soạn mới và chờ Sếp gắn video lần nữa (nhắc Sếp đóng tab soạn cũ, không đăng, để tránh trùng).
+  Lô nhiều video: làm lần lượt, mỗi video một vòng chờ như trên (cho-tai-video.json chỉ ghi video đang chờ).
 - Bấm "Lên lịch" / "Đăng" chỉ sau khi đã đối chiếu lại toàn bộ với phiếu.${CHROME_RULES}${THAO_TAC(ctx.phieuVer)}
 - Ghi thêm dang-bai.json: [ { "nen_tang": "facebook-reels|facebook|instagram|tiktok|youtube|web", "trang": "tên Page / kênh đúng Danh bạ", "link": "link bài hoặc null", "id": "ID bài nếu có", "gio_dang": "giờ đăng THẬT trên nền tảng, ISO 8601 +07:00 (giờ đã hẹn hoặc giờ đã đăng)", "trang_thai": "da-hen|da-dang" } ] — Reel nhiều Page: mỗi Page một dòng. Tony dùng giờ này để đánh giá bài sau 48 giờ.
 - Bài web: hẹn giờ / đăng trên WordPress (private.htfitness.vn/wp-admin) đúng phiếu và đủ quy chuẩn 15b của sổ tay SEO (danh mục mẹ + con, tag, ảnh 4:3 đủ 4 trường, chú thích căn giữa in nghiêng, video HT Fitness link dofollow, ô từ khóa Rank Math). Không đổi bài khác, không cài plugin. Lưu xong mở bản xem trước kiểm tra lại.
