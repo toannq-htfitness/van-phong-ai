@@ -207,9 +207,23 @@ const boss = {
 const QUEUE_MSG = { top: "Đã đổi thứ tự ưu tiên.", rush: "Chạy ngay khi tới lượt, không chờ việc trước của phòng.", pause: "Đã tạm dừng. Bấm Chạy tiếp khi muốn làm lại.",
   cancel: "Đã hủy việc.", approverush: "Đã duyệt, chạy ngay khi tới lượt." };
 async function act(fn, t, okMsg, ...args) {
-  try { await fn(t, ...args); api.event?.(t.id, "sep", t.room, okMsg).catch?.(() => {}); toast(okMsg); await reload(); renderSheet(); }
-  catch (e) { toast(e.message || "Có lỗi"); }
+  try { await fn(t, ...args); api.event?.(t.id, "sep", t.room, okMsg).catch?.(() => {}); toast(okMsg); await reload(); renderSheet(); return true; }
+  catch (e) { toast(e.message || "Có lỗi"); return false; }
 }
+
+// Bản nháp ô gõ trong khung việc (trả lời / yêu cầu sửa / sửa yêu cầu): lưu trên máy theo từng việc, để
+// khung vẽ lại (worker cập nhật, tải lại mỗi phút) hay app bị tắt giữa chừng cũng không mất chữ đang gõ.
+const DRAFT_KEY = "vp-drafts", DRAFT_FIELDS = new Set(["note", "briefText"]);
+const readDrafts = () => { try { return JSON.parse(localStorage.getItem(DRAFT_KEY)) || {}; } catch { return {}; } };
+const writeDrafts = (d) => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch { /* hết chỗ / chế độ riêng tư */ } };
+function saveDraft(id, field, value) {
+  const d = readDrafts(), k = `${id}:${field}`;
+  if (String(value).trim()) d[k] = { v: value, at: Date.now() }; else delete d[k];
+  for (const [x, o] of Object.entries(d)) if (Date.now() - (o.at || 0) > 14 * 864e5) delete d[x]; // nháp quá 14 ngày: bỏ
+  writeDrafts(d);
+}
+const draftOf = (id, field) => readDrafts()[`${id}:${field}`]?.v;
+function clearDraft(id, field) { const d = readDrafts(); delete d[`${id}:${field}`]; writeDrafts(d); }
 
 // ---------- Hiển thị ----------
 function toast(msg) { const el = $("#toast"); el.textContent = msg; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, 2600); }
@@ -450,7 +464,7 @@ function renderLibSheet() {
       <div class="files">Cập nhật ${d.updated_at ? esc(ago(d.updated_at)) : ""}</div>
       <div class="toolbar"><button class="primary small" data-libedit>Sửa</button><button class="ghost small" data-libdel>Xóa</button></div>`;
   }
-  $("#sheetBody").innerHTML = h; $("#sheet").hidden = false;
+  $("#sheetBody").innerHTML = h; $("#sheet").hidden = false; sheetShown = null;
   const a = $("#sheetBody [data-libfile]");
   if (a && d.file_path) api.imageUrl(d.file_path, "thu-vien").then((url) => { if (!url) return; a.href = url; const img = a.querySelector("img"); if (img) img.src = url; });
 }
@@ -467,9 +481,10 @@ function md(s) {
   return out + (list ? "</ul>" : "");
 }
 
+let sheetShown = null; // id việc đang hiện trong khung (để biết lần vẽ lại là cùng việc)
 function renderSheet() {
   const t = taskById(openId);
-  if (!t) { $("#sheet").hidden = true; openId = null; return; }
+  if (!t) { $("#sheet").hidden = true; openId = null; sheetShown = null; return; }
   const flow = t.pipeline.map((r, i) => `<span class="${i < t.step || t.status === "xong" ? "done" : i === t.step && t.status !== "huy" ? "now" : ""}">${esc(roomName(r))}</span>`).join("<i>›</i>");
   const st = { cho: "Đang xếp hàng", "dang-lam": "Phòng đang làm", "cho-sep": KIND_TEXT[kindOf(t)], xong: "Hoàn thành", loi: "Bị lỗi", huy: "Đã hủy" }[t.status];
   let h = `<span class="meta" style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px">${urgPill(t)}<span class="pill">${esc(t.brand)}</span><span class="pill ${t.status === "xong" ? "ok" : ""}">${esc(st)}</span>${t.due_at ? `<span class="pill ${late(t) ? "late" : ""}">Hạn ${esc(dueTxt(t))}</span>` : ""}</span>
@@ -554,7 +569,19 @@ function renderSheet() {
   }
   // Giữ nguyên trình phát video đang mở khi bảng vẽ lại (dữ liệu đổi) để không bị phát lại từ đầu.
   const oldVids = new Map([...$("#sheetBody").querySelectorAll("video[data-vid]")].filter((v) => v.src).map((v) => [v.dataset.vid, v]));
-  $("#sheetBody").innerHTML = h;
+  // Vẽ lại cùng một việc: giữ chữ đang gõ (kể cả ô ngày giờ), ô đang mở, con trỏ và vị trí cuộn.
+  const same = sheetShown === t.id, card = $("#sheet .sheet-card"), body = $("#sheetBody");
+  const kept = same ? [...body.querySelectorAll("textarea[id], input[id], select[id]")].filter((x) => x.type !== "file" && (x.type === "checkbox" ? x.checked !== x.defaultChecked : x.value !== x.defaultValue)).map((x) => [x.id, x.type === "checkbox" ? x.checked : x.value]) : [];
+  const act0 = same && body.contains(document.activeElement) && document.activeElement.id ? document.activeElement : null;
+  const focus = act0 ? { id: act0.id, a: act0.selectionStart, b: act0.selectionEnd } : null;
+  const briefOpen = same && $("#briefEdit") && !$("#briefEdit").hidden, scroll = same && card ? card.scrollTop : 0;
+  body.innerHTML = h; sheetShown = t.id;
+  let briefDraft = false;
+  for (const f of DRAFT_FIELDS) { const v = draftOf(t.id, f), el = $("#" + f); if (el && v != null && el.value === el.defaultValue && v !== el.defaultValue) { el.value = v; if (f === "briefText") briefDraft = true; } }
+  for (const [id, v] of kept) { const el = document.getElementById(id); if (el && body.contains(el)) { if (el.type === "checkbox") el.checked = v; else el.value = v; } }
+  if ((briefOpen || briefDraft) && $("#briefEdit")) { $("#briefEdit").hidden = false; $("#briefView") && ($("#briefView").hidden = true); const eb = body.querySelector('[data-a="editbrief"]'); if (eb) eb.hidden = true; }
+  if (card && same) card.scrollTop = scroll;
+  if (focus) { const el = document.getElementById(focus.id); if (el && body.contains(el)) { el.focus({ preventScroll: true }); try { el.setSelectionRange(focus.a, focus.b); } catch { /* ô không có con trỏ */ } } }
   $("#sheetBody").querySelectorAll("video[data-vid]").forEach((v) => { const old = oldVids.get(v.dataset.vid); if (old) { v.replaceWith(old); } });
   $("#sheet").hidden = false;
   $("#sheetBody").querySelectorAll("[data-ticket-storage]").forEach(async (el) => {
@@ -689,7 +716,10 @@ function wire() {
       try { await api.libDelete(d); toast("Đã xóa"); libOpen = null; $("#sheet").hidden = true; await reload(); } catch (err) { toast(err.message || "Không xóa được"); }
     }
   });
-  $("#sheetBody").addEventListener("input", (e) => { if (e.target.closest("#libForm")) $("#libErr").textContent = ""; });
+  $("#sheetBody").addEventListener("input", (e) => {
+    if (e.target.closest("#libForm")) $("#libErr").textContent = "";
+    if (openId && DRAFT_FIELDS.has(e.target.id)) saveDraft(openId, e.target.id, e.target.value);
+  });
   $("#sheetBody").addEventListener("submit", async (e) => {
     if (e.target.id !== "libForm") return; e.preventDefault();
     const f = new FormData(e.target), title = String(f.get("title") || "").trim(), file = f.get("file");
@@ -735,13 +765,14 @@ function wire() {
       const needsTicket = ticketStep >= 0 && t.step > ticketStep && t.outputs?.["dang-bai"];
       return act((x) => api.update(x.id, { lich_dang, ...(needsTicket ? { step: ticketStep, status: "cho", ask: null, boss_note: null } : {}) }, cas(x)), t, needsTicket ? "Đã đổi giờ; phiếu mới phải duyệt lại" : "Đã đổi giờ đăng");
     }
-    if (b.dataset.a === "revise") { if (!note) return toast("Ghi cần sửa gì trước đã"); return act(boss.revise, t, "Đã gửi yêu cầu sửa", note); }
-    if (b.dataset.a === "answer") { if (!note) return toast("Nhập câu trả lời trước đã"); return act(boss.answer, t, "Đã gửi", note); }
+    if (b.dataset.a === "revise") { if (!note) return toast("Ghi cần sửa gì trước đã"); if (await act(boss.revise, t, "Đã gửi yêu cầu sửa", note)) { clearDraft(t.id, "note"); if ($("#note")) $("#note").value = ""; } return; }
+    if (b.dataset.a === "answer") { if (!note) return toast("Nhập câu trả lời trước đã"); if (await act(boss.answer, t, "Đã gửi", note)) { clearDraft(t.id, "note"); if ($("#note")) $("#note").value = ""; } return; }
     if (b.dataset.a === "retry") return act(boss.retry, t, "Đã giao lại");
     if (b.dataset.a === "editbrief") { $("#briefEdit").hidden = false; $("#briefView").hidden = true; b.hidden = true; $("#briefText").focus(); return; }
     if (b.dataset.a === "savebrief") {
       const text = $("#briefText").value.trim(); if (!text) return toast("Yêu cầu không được để trống");
-      return act((x) => api.update(x.id, { brief: text }), t, "Đã sửa yêu cầu");
+      if (await act((x) => api.update(x.id, { brief: text }), t, "Đã sửa yêu cầu")) { clearDraft(t.id, "briefText"); sheetShown = null; renderSheet(); }
+      return;
     }
     if (b.dataset.a === "cancel") { if (confirm(`Hủy việc #${t.id}?`)) return act(boss.cancel, t, "Đã hủy việc"); }
   });
