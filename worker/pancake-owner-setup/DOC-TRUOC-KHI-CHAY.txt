@@ -1,0 +1,6 @@
+13 Page đúng theo ảnh, không gồm hai Page HFI.
+Giải nén rồi mở CAU-HINH-PANCAKE.cmd trên máy Windows đang chạy worker.
+Công cụ lần lượt hiện tên Page. Nhập ID hiển thị trong Pancake, sau đó sao chép token đúng Page và nhấn Enter (không dán token vào cửa sổ). Nhấn Enter ở bước ID để bỏ qua Page chưa có quyền, gõ q để lưu các Page xong trước.
+Công cụ dùng GET chính thức để kiểm tra, không ghi hay đánh dấu đã đọc trên Pancake. Sau khi duyệt lưu, token nằm trong Local AppData trên máy; không gửi lên Google Drive, GitHub hay ChatGPT. Chỉ khởi động lại worker khi an toàn.
+HT Fitness Vietnam được thu thập riêng, chưa nhập vào số của HFP/HFA/TLG vì là Page dùng chung. Hai Page tổng khác có thể gồm nhu cầu liên thương hiệu, nên dùng tham khảo ở cấp Page, không suy ra cơ sở hoặc kết quả chốt.
+Nếu chưa thấy ID, xem đường dẫn mở Page trong Pancake (số Page ID, không phải tên @username). Không dùng link có kèm token như một câu trả lời trên chat.
