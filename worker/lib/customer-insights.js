@@ -85,9 +85,19 @@ function summarize(deals, inbox, brand, now, pancakeThrough = now) {
     // Phân bố một trường danh mục: chỉ nhóm ≥ 5, tối đa 8 nhóm. Bản ghi cũ (trước khi có trường) không tính.
     const dist = (xs, f) => { const m = new Map(); for (const d of xs) for (const v of [].concat(f(d) || [])) if (v) m.set(v, (m.get(v) || 0) + 1); return [...m].filter(([, n]) => n >= 5).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 8); };
     const lost = closed.filter((d) => d.status === "lost");
+    // Chất lượng lead: mỗi nguồn / cơ sở → số deal tạo, tới hẹn (Meeting/FC trở đi hoặc won), won, rơi sớm (lost khi còn
+    // Chờ/Đã liên hệ), không liên lạc được, lead rác. Mẫu số = deal TẠO trong kỳ; trạng thái là trạng thái hiện tại.
+    const EARLY = /^(cho lien he|da lien he)$/, REACHED = /(meeting|fc|coc|thanh toan|bao gia|qualify|xu ly tu choi|follow)/;
+    const quality = (keyFn, name) => { const m = new Map(); for (const d of created) { const k = keyFn(d); if (!k) continue; const pool = m.get(k) || []; pool.push(d); m.set(k, pool); }
+      return [...m].filter(([, xs]) => xs.length >= 5).sort((x, y) => y[1].length - x[1].length || x[0].localeCompare(y[0])).slice(0, 8).map(([k, xs]) => ({ [name]: k, n: xs.length,
+        // Nhóm đã ≥ 5 deal: số bên trong để chính xác (kể cả 0–4) — cần cho kiểm soát chất lượng lead; chỉ đếm, không thuộc tính cá nhân.
+        toi_hen: xs.filter((d) => d.status === "won" || REACHED.test(strip(d.stage))).length, won: xs.filter((d) => d.status === "won").length,
+        lost_som: xs.filter((d) => d.status === "lost" && EARLY.test(strip(d.stage))).length, dang_mo: xs.filter((d) => d.status === "active").length,
+        khong_lien_lac: xs.filter((d) => (d.lostThemes || []).includes("khong_lien_lac_duoc")).length, lead_rac: xs.filter((d) => (d.lostThemes || []).includes("lead_rac_trung")).length })); };
     const funnel = SERVICES.concat("unknown").map((s) => { const xs = created.filter((d) => d.service === s); return { dich_vu: s, n: suppress(xs.length), won: suppress(xs.filter((d) => d.status === "won").length), lost: suppress(xs.filter((d) => d.status === "lost").length), active: suppress(xs.filter((d) => d.status === "active").length), lost_dung_o_giai_doan: dist(xs.filter((d) => d.status === "lost"), (d) => d.stage), dang_o_giai_doan: dist(xs.filter((d) => d.status === "active"), (d) => d.stage) }; }).filter((x) => x.n !== null);
     return { tao_trong_ky: suppress(created.length), dong_trong_ky: suppress(closed.length), tao_theo_nhom_va_trang_thai_hien_tai: shape(created), dong_theo_nhom: shape(closed),
       pheu_theo_dich_vu: funnel,
+      chat_luong_lead: { theo_nguon: quality((d) => d.source, "nguon"), theo_co_so: quality((d) => d.branch !== "unknown" ? d.branch : "", "co_so") },
       chan_dung_deal_tao: { nguon: dist(created, (d) => d.source), do_tuoi: dist(created, (d) => d.age), gioi_tinh: dist(created, (d) => d.gender), muc_do_quan_tam: dist(created, (d) => d.interest), doi_tuong: dist(created, (d) => d.audience), ngan_sach: dist(created, (d) => d.budget), kinh_nghiem_tap: dist(created, (d) => d.exp), nhu_cau: dist(created, (d) => d.themes) },
       ly_do_lost_trong_ky: { n_lost: suppress(lost.length), theo_ma_base: dist(lost, (d) => d.lostId), theo_ghi_chu: dist(lost, (d) => d.lostThemes), nguon_cua_deal_lost: dist(lost, (d) => d.source) } };
   }
@@ -136,8 +146,9 @@ function readBundle(cfg, brand, now = Date.now()) {
   const dist = (a) => (Array.isArray(a) ? a : []).filter((x) => Array.isArray(x) && typeof x[0] === "string" && x[0] === label(x[0]) && x[0] !== "" && n(x[1]) !== null).slice(0, 8).map(([k, c]) => [k, c]);
   const obj = (o, keys) => Object.fromEntries(keys.map((k) => [k, dist(o?.[k])]));
   const funnel = (a) => (Array.isArray(a) ? a : []).filter((x) => x && SERVICES.concat("unknown").includes(x.dich_vu) && n(x.n) !== null).map((x) => ({ dich_vu: x.dich_vu, n: x.n, won: n(x.won), lost: n(x.lost), active: n(x.active), lost_dung_o_giai_doan: dist(x.lost_dung_o_giai_doan), dang_o_giai_doan: dist(x.dang_o_giai_doan) }));
+  const qual = (a, name, re) => (Array.isArray(a) ? a : []).filter((x) => x && typeof x[name] === "string" && re.test(x[name]) && n(x.n) !== null).slice(0, 8).map((x) => { const c = (v) => count(v) !== null && v <= x.n ? v : null; return { [name]: x[name], n: x.n, toi_hen: c(x.toi_hen), won: c(x.won), lost_som: c(x.lost_som), dang_mo: c(x.dang_mo), khong_lien_lac: c(x.khong_lien_lac), lead_rac: c(x.lead_rac) }; });
   const crm = (s = {}) => ({tao_trong_ky:n(s?.tao_trong_ky),dong_trong_ky:n(s?.dong_trong_ky),tao_theo_nhom_va_trang_thai_hien_tai:segments(s?.tao_theo_nhom_va_trang_thai_hien_tai),dong_theo_nhom:segments(s?.dong_theo_nhom),
-    pheu_theo_dich_vu:funnel(s?.pheu_theo_dich_vu), chan_dung_deal_tao:obj(s?.chan_dung_deal_tao,["nguon","do_tuoi","gioi_tinh","muc_do_quan_tam","doi_tuong","ngan_sach","kinh_nghiem_tap","nhu_cau"]),
+    pheu_theo_dich_vu:funnel(s?.pheu_theo_dich_vu), chat_luong_lead:{ theo_nguon:qual(s?.chat_luong_lead?.theo_nguon,"nguon",{ test:(v)=>v!==""&&v===label(v) }), theo_co_so:qual(s?.chat_luong_lead?.theo_co_so,"co_so",/^[\w-]{1,35}$/) }, chan_dung_deal_tao:obj(s?.chan_dung_deal_tao,["nguon","do_tuoi","gioi_tinh","muc_do_quan_tam","doi_tuong","ngan_sach","kinh_nghiem_tap","nhu_cau"]),
     ly_do_lost_trong_ky:{ n_lost:n(s?.ly_do_lost_trong_ky?.n_lost), ...obj(s?.ly_do_lost_trong_ky,["theo_ma_base","theo_ghi_chu","nguon_cua_deal_lost"]) }});
   const pc = (s) => Array.isArray(s) ? s.filter(x=>x && /^[\w-]{1,35}$/.test(x.page) && n(x.n)!==null).slice(0,8).map(x=>({page:x.page,n:x.n,co_phan_hoi:n(x.co_phan_hoi),n_co_thoi_gian:n(x.n_co_thoi_gian),phut_p50:n(x.n_co_thoi_gian)!==null && Number.isFinite(x.phut_p50) && x.phut_p50>=0 ?x.phut_p50:null,chu_de:themes(x.chu_de)})) : null;
   const iso = (s) => Number.isFinite(Date.parse(s)) ? new Date(s).toISOString() : null;
@@ -147,7 +158,7 @@ function readBundle(cfg, brand, now = Date.now()) {
   // Bảo toàn các mẫu số khi giảm kích thước: giảm số nhóm hiển thị, không cắt JSON giữa chừng.
   for (let limit = 10; limit > 0; limit--) {
     if (Buffer.byteLength(JSON.stringify(safe)) <= 14000) return safe;
-    for (const x of [safe.crm_ky_nay, safe.crm_ky_truoc_cung_so_ngay]) if (x) for (const o of [x.chan_dung_deal_tao, x.ly_do_lost_trong_ky, ...x.pheu_theo_dich_vu]) for (const [k, v] of Object.entries(o)) if (Array.isArray(v)) o[k] = v.slice(0, Math.max(3, limit - 3));
+    for (const x of [safe.crm_ky_nay, safe.crm_ky_truoc_cung_so_ngay]) if (x) for (const o of [x.chan_dung_deal_tao, x.ly_do_lost_trong_ky, x.chat_luong_lead, ...x.pheu_theo_dich_vu]) for (const [k, v] of Object.entries(o)) if (Array.isArray(v)) o[k] = v.slice(0, Math.max(3, limit - 3));
     for (const x of [safe.crm_ky_nay, safe.crm_ky_truoc_cung_so_ngay]) if(x) for (const k of ["tao_theo_nhom_va_trang_thai_hien_tai","dong_theo_nhom"]) x[k] = x[k].slice(0,limit-1);
     for (const k of ["pancake_ky_nay","pancake_ky_truoc_cung_so_ngay"]) if (safe[k]) safe[k] = safe[k].slice(0,limit-1);
   }
@@ -167,6 +178,11 @@ function insightText(b) {
   if (c) {
     L.push(`- Deal tạo ${v(c.tao_trong_ky)} (kỳ trước ${v(p?.tao_trong_ky)}); đóng ${v(c.dong_trong_ky)} (kỳ trước ${v(p?.dong_trong_ky)}).`);
     for (const f of c.pheu_theo_dich_vu || []) L.push(`- Phễu ${SVC[f.dich_vu] || f.dich_vu}: ${f.n} deal tạo → won ${v(f.won)}, lost ${v(f.lost)}, đang mở ${v(f.active)}${f.lost_dung_o_giai_doan.length ? `; lost dừng ở: ${ls(f.lost_dung_o_giai_doan)}` : ""}${f.dang_o_giai_doan.length ? `; đang mở ở: ${ls(f.dang_o_giai_doan)}` : ""}.`);
+    const pct = (a, b) => a === null || a === undefined || !b ? "<5" : `${a} (${Math.round(100 * a / b)}%)`;
+    const q = (x, k) => `${x[k]}: ${x.n} deal → tới hẹn ${pct(x.toi_hen, x.n)}, won ${pct(x.won, x.n)}, rơi sớm ${pct(x.lost_som, x.n)}, không liên lạc ${pct(x.khong_lien_lac, x.n)}, lead rác ${pct(x.lead_rac, x.n)}`;
+    const ql = c.chat_luong_lead || {};
+    if (ql.theo_nguon?.length) L.push(`- Chất lượng lead theo nguồn: ${ql.theo_nguon.map((x) => q(x, "nguon")).join(" | ")}.`);
+    if (ql.theo_co_so?.length) L.push(`- Chất lượng lead theo cơ sở: ${ql.theo_co_so.map((x) => q(x, "co_so")).join(" | ")}.`);
     const cd = c.chan_dung_deal_tao || {};
     const parts = [["Nguồn", cd.nguon], ["Tuổi", cd.do_tuoi], ["Giới", cd.gioi_tinh], ["Mức quan tâm", cd.muc_do_quan_tam], ["Đối tượng", cd.doi_tuong], ["Ngân sách", cd.ngan_sach], ["Kinh nghiệm tập", cd.kinh_nghiem_tap]].filter(([, a]) => a && a.length);
     if (parts.length) L.push(`- Chân dung deal tạo: ${parts.map(([k, a]) => `${k}: ${ls(a)}`).join(" | ")}.`);

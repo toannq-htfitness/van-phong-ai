@@ -73,6 +73,10 @@ test("chân dung + phễu + lý do lost: theo Pipeline, chỉ nhóm ≥5, không
   a.deepEqual(c.ly_do_lost_trong_ky.theo_ma_base,[["12",6]]);
   a.deepEqual(c.chan_dung_deal_tao.nhu_cau,[["giam_mo_giam_can",12]]);
   a.doesNotMatch(JSON.stringify([deals,c]),/0912345678|nguyenvana|không nghe máy/);
+  const qn=c.chat_luong_lead.theo_nguon;
+  a.deepEqual(qn.find(x=>x.nguon==="Facebook"),{nguon:"Facebook",n:6,toi_hen:0,won:0,lost_som:6,dang_mo:0,khong_lien_lac:6,lead_rac:0});
+  a.deepEqual(qn.find(x=>x.nguon==="Walk in"),{nguon:"Walk in",n:5,toi_hen:5,won:5,lost_som:0,dang_mo:0,khong_lien_lac:0,lead_rac:0});
+  a.equal(c.chat_luong_lead.theo_co_so[0].co_so,"NTT"); a.equal(c.chat_luong_lead.theo_co_so[0].n,12);
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),"toon-insight-"));
   try{
     const file=path.join(dir,"facts.json");
@@ -82,6 +86,9 @@ test("chân dung + phễu + lý do lost: theo Pipeline, chỉ nhóm ≥5, không
     const txt=insightText(b);
     a.match(txt,/Phễu thẻ tập: 12 deal tạo → won 5, lost 7, đang mở <5; lost dừng ở: Đã Liên Hệ 6/);
     a.match(txt,/không liên lạc được 6/); a.match(txt,/Nguồn: Facebook 6, Walk in 5/);
+    a.match(txt,/Chất lượng lead theo nguồn: Facebook: 6 deal → tới hẹn 0 \(0%\), won 0 \(0%\), rơi sớm 6 \(100%\), không liên lạc 6 \(100%\)/);
+    a.match(txt,/Walk in: 5 deal → tới hẹn 5 \(100%\), won 5 \(100%\)/);
+    a.match(txt,/theo cơ sở: NTT: 12 deal → tới hẹn 6 \(50%\), won 5 \(42%\)/);
     a.ok(txt.length<1500);
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
