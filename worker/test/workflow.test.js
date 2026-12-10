@@ -17,17 +17,19 @@ function make(t, runner) {
   const engine = createEngine({ store, tg, meta, cfg, runner: runner || fakeRunner([]), log() {}, now: () => now });
   return { root, store, tg, meta, engine };
 }
-test("duyệt hai việc riêng, một lần gọi Claude kể cả khi Tony app và Telegram cùng đến", async (t) => {
-  let active = 0, high = 0, release, started;
+test("duyệt hai việc riêng: phòng một làn; Tony app + Telegram vẫn trả lời khi phòng đang làm", async (t) => {
+  const active = { phong: 0, chat: 0 }, high = { phong: 0, chat: 0 };
+  let release, started;
   const workStarted = new Promise((r) => { started = r; });
   const calls = [];
   const { store, engine } = make(t, async (opts) => {
-    active++; high = Math.max(active, high); calls.push(path.basename(opts.cwd));
+    const lane = path.basename(opts.cwd) === "chat" ? "chat" : "phong";
+    active[lane]++; high[lane] = Math.max(active[lane], high[lane]); calls.push(path.basename(opts.cwd));
     try {
       if (calls.length === 1) await new Promise((r) => { release = r; started(); });
-      if (path.basename(opts.cwd) === "chat") return { ok: true, text: '{"tra_loi":"Đã nhận"}' };
+      if (lane === "chat") { await new Promise((r) => setTimeout(r, 2)); return { ok: true, text: '{"tra_loi":"Đã nhận"}' }; }
       return await fakeRunner([])(opts);
-    } finally { active--; }
+    } finally { active[lane]--; }
   });
   const w = ["STEPUP", "HFI"].map((brand) => store.insert(WF.hold({ title: brand, brand, pipeline: ["viet-content", "nha-sep"] })));
   for (const row of w) assert.equal(row.status, "cho-sep");
@@ -38,10 +40,11 @@ test("duyệt hai việc riêng, một lần gọi Claude kể cả khi Tony app
   await engine.onTelegram({ kind: "message", text: "Tư vấn một hướng làm việc" });
   store.chat.push({ id: 101, ai: "sep", noi_dung: "Nên chuẩn bị gì tiếp?", xu_ly: false });
   await engine.appChat();
-  await new Promise((r) => setTimeout(r, 8));
-  assert.deepEqual(calls, ["viet-content"]);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual(calls, ["viet-content", "chat", "chat"], "Tony trả lời cả hai kênh trong lúc phòng còn làm");
+  assert.ok(store.chat.some((m) => m.ai === "tony" && m.kenh === "app"), "app nhận được trả lời của Tony");
   release(); await engine.idle(); await engine.tick(); await engine.idle();
-  assert.equal(high, 1);
+  assert.deepEqual(high, { phong: 1, chat: 1 }, "phòng một làn, tin Tony lần lượt");
   assert.deepEqual(calls, ["viet-content", "chat", "chat", "viet-content"]);
   for (const row of w) assert.equal(WF.kind(await store.get(row.id)), "duyet");
 });

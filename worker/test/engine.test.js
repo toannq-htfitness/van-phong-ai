@@ -157,6 +157,21 @@ async function run() {
   release(); await eng3.idle();
   assert.equal(store.rows.get(d.id).status, "huy");
 
+  // 8b. Phòng đang làm việc dài → Sếp nhắn Tony vẫn được trả lời ngay (Tony có làn Claude riêng)
+  let releaseLong;
+  const longRun = async (o) => { if (path.basename(o.cwd) !== "chat") await new Promise((r) => { releaseLong = r; }); return fakeRunner(["ok"])(o); };
+  const tgL = fakeTg();
+  const engL = createEngine({ store, tg: tgL, runner: longRun, cfg, meta, log: () => {} });
+  const dl = store.insert({ title: "Video dài", brand: "HFP", pipeline: ["viet-content", "nha-sep"] });
+  await engL.tick();
+  assert.equal(store.rows.get(dl.id).status, "dang-lam");
+  global.__tony = JSON.stringify({ tra_loi: "Dạ anh, em nghe đây.", lenh: null, viec_moi: [], gui_phong: [] });
+  const answered = await Promise.race([engL.tonyChat("Tony ơi, hôm nay có gì?").then(() => true), new Promise((r) => setTimeout(() => r(false), 2000))]);
+  global.__tony = undefined;
+  assert.ok(answered, "Tony phải trả lời khi phòng đang làm");
+  assert.ok(tgL.sent.some((m) => m.text && m.text.includes("em nghe đây")));
+  releaseLong(); await engL.idle();
+
   // 9. Việc bắt đầu bằng Nhà Sếp (cần anh gửi source) → "Gửi dữ liệu" → sang phòng
   const e = store.insert({ title: "Ảnh từ source quay", brand: "HFP", pipeline: ["nha-sep", "design-anh", "nha-sep"], brief: "Gửi link Drive source" });
   assert.equal(e.status, "cho-sep"); assert.equal(eng.kindOf(e), "source");
@@ -818,7 +833,7 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   assert.match(Tony.explainError("Google Drive: invalid_grant, token expired"), /kết nối lại/);
   assert.match(Tony.explainError("Drive trả 404 File not found"), /chia sẻ/);
 
-  console.log("✓ Tất cả 35 kịch bản chạy đúng");
+  console.log("✓ Tất cả 36 kịch bản chạy đúng");
 }
 
 if (require.main === module) run().catch((e) => { console.error("✗", e); process.exit(1); });

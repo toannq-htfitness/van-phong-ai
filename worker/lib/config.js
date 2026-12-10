@@ -30,7 +30,7 @@ const DEFAULTS = {
   },
   pollSeconds: 20,
   watchSeconds: 30,           // việc đang làm: bao lâu kiểm tra Sếp có hủy / sửa yêu cầu
-  maxParallel: 1,             // tương thích config cũ; Claude luôn một làn, kể cả chat Tony
+  maxParallel: 1,             // tương thích config cũ; các phòng một làn Claude, Tony làn riêng
   ticketFileMaxMb: 45,        // file phiếu nhỏ dùng bucket kết quả riêng tư; 0 = chỉ lưu đường dẫn PC
   maxAttempts: 2,
   staleMinutes: 120,          // việc "đang làm" quá lâu (máy tắt giữa chừng) thì trả lại hàng chờ

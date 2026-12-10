@@ -156,17 +156,19 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   const running = new Map(); // id -> { room, job }
   let lastLoginWarn = 0;
   let pausedUntil = 0;
-  // Một làn gọi Claude cho cả Tony (app/Telegram) và tất cả phòng của worker.
-  let claudeTail = Promise.resolve();
+  // Hai làn gọi Claude: các phòng dùng chung MỘT làn (tiết kiệm hạn mức), Tony (app/Telegram) có làn riêng
+  // để Sếp hỏi / giao việc vẫn được trả lời ngay cả khi một phòng đang làm việc dài. Tin của Tony vẫn lần lượt.
+  const tails = { phong: Promise.resolve(), tony: Promise.resolve() };
   function runOne(options) {
-    const turn = claudeTail.then(async () => {
+    const lane = options.tony ? "tony" : "phong";
+    const turn = tails[lane].then(async () => {
       if (options.signal?.aborted) return { ok: false, cancelled: true };
       if (now() < pausedUntil) return { ok: false, limited: true, resetAt: pausedUntil };
       const result = await runner(options);
       if (result.limited && options.tony) pausedUntil = Math.max(pausedUntil, result.resetAt || now() + 30 * 60000);
       return result;
     });
-    claudeTail = turn.catch(() => {});
+    tails[lane] = turn.catch(() => {});
     return turn;
   } // hết hạn mức Claude: cả văn phòng nghỉ tới lúc reset
   const ledger = Tony.ledger(cfg.outputRoot); // sổ hạn mức của Tony
@@ -1330,7 +1332,7 @@ ${esc(list)}
     if (m) {
       const id = +m[2];
       if (!m[3]) return telegramDetails(await mustWait(id));
-      if (m[1] === "Ghi chú sửa") return tonyRevise(id, ev.text, m[3]);
+      if (m[1] === "Ghi chú sửa") { bg(tonyRevise(id, ev.text, m[3]).catch((e) => tg.send(`Lỗi: ${esc(e.message)}`))); return; } // chạy nền: không chặn tin / nút khác
       await boss.answer(id, ev.text, m[3]); return tg.send(`Đã nhận trả lời việc #${id}, phòng làm tiếp.`);
     }
     if (/^\/(tony|thuky|tk)\b/.test(ev.text)) { await digestNow(); return; }
