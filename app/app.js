@@ -47,7 +47,7 @@ async function makeSupabase() {
       if (error) throw error; return data;
     },
     async get(id) { const { data, error } = await sb.from("tasks").select("*").eq("id", id).maybeSingle(); if (error) throw error; return data; },
-    async create(t) { const { data, error } = await sb.from("tasks").insert(t).select().single(); if (error) throw error; return data; },
+    async create(t) { const { data, error } = await sb.from("tasks").insert(WF.fit(t)).select().single(); if (error) throw error; return data; },
     async update(id, fields, where = {}) {
       let q = sb.from("tasks").update(fields).eq("id", id);
       for (const [k, v] of Object.entries(where)) q = q.eq(k, v);
@@ -150,7 +150,7 @@ Em đề xuất: anh xử lý xong trên máy rồi bấm ✅, em giao lại nga
     chatSubscribe(cb) { chatListeners.push(cb); },
     async list() { return JSON.parse(JSON.stringify(rows)); },
     async get(id) { const t = rows.find((x) => x.id === id); return t ? JSON.parse(JSON.stringify(t)) : null; },
-    async create(t) { const r = normalize({ id: Math.max(0, ...rows.map((x) => x.id)) + 1, step: 0, status: "cho", outputs: {}, attempts: 0, created_at: new Date().toISOString(), ...t }); rows.push(r); save(); return r; },
+    async create(t) { const r = normalize(WF.fit({ id: Math.max(0, ...rows.map((x) => x.id)) + 1, step: 0, status: "cho", outputs: {}, attempts: 0, created_at: new Date().toISOString(), ...t })); rows.push(r); save(); return r; },
     async update(id, fields, where = {}) {
       const t = rows.find((x) => x.id === id);
       if (!t || Object.entries(where).some(([k, v]) => t[k] !== v)) throw new Error("Việc vừa thay đổi ở nơi khác, tải lại rồi thử lại.");

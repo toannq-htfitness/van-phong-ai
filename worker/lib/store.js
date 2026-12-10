@@ -3,6 +3,7 @@
 // chỉ chạy trên máy của anh.
 
 // Các khóa trong outputs mà hàng chờ cần (không kéo toàn văn kết quả).
+const WF = require("../../app/workflow.js"); // fit(): Step Up bỏ khâu phiếu base
 const KEYS = ["_prep", "_defer_until", "_approval", "_reuse", "_rush", "_pin"];
 const OUT_KEYS = KEYS.map((k) => `${k}:outputs->${k}`).join(",");
 const slim = (rows) => rows.map((r) => { const t = { ...r }, outputs = {}; for (const k of KEYS) { outputs[k] = t[k]; delete t[k]; } return { ...t, outputs }; });
@@ -88,7 +89,7 @@ function createStore({ url, key }) {
       try { await req("POST", "/rest/v1/task_events", { task_id, kind, room, message: String(message || "").slice(0, 2000) }); } catch { /* nhật ký không quan trọng */ }
     },
     async insert(row) {
-      const rows = await req("POST", "/rest/v1/tasks", row, { Prefer: "return=representation" });
+      const rows = await req("POST", "/rest/v1/tasks", WF.fit(row), { Prefer: "return=representation" });
       return rows[0];
     },
     // Tạo việc đúng MỘT lần theo khóa (outputs._k): chạy lại / hai lượt cùng lúc / worker dừng giữa chừng không tạo trùng.
@@ -98,7 +99,7 @@ function createStore({ url, key }) {
       const had = await find();
       if (had) return { row: had, created: false };
       try {
-        const rows = await req("POST", "/rest/v1/tasks", { ...row, outputs: { ...(row.outputs || {}), _k: key } }, { Prefer: "return=representation" });
+        const rows = await req("POST", "/rest/v1/tasks", WF.fit({ ...row, outputs: { ...(row.outputs || {}), _k: key } }), { Prefer: "return=representation" });
         return { row: rows[0], created: true };
       } catch (e) {
         if (/23505|duplicate key/i.test(e.message)) { const again = await find(); if (again) return { row: again, created: false }; }
@@ -139,12 +140,25 @@ function createStore({ url, key }) {
       if (!res.ok) throw new Error(`Tải file thư viện lỗi ${res.status}`);
       return Buffer.from(await res.arrayBuffer());
     },
-    async upload(objectPath, buf, contentType) {
-      const res = await fetch(`${url}/storage/v1/object/ket-qua/${objectPath.split("/").map(encodeURIComponent).join("/")}`, {
-        method: "POST", headers: { ...base, "Content-Type": contentType, "x-upsert": "true" }, body: buf,
-      });
-      if (!res.ok) throw new Error(`Tải ảnh lên lỗi ${res.status}: ${(await res.text()).slice(0, 200)}`);
-      return objectPath;
+    // Thử lại tối đa 3 lần khi mạng / Supabase chập chờn (10/12/2026: preview #37 6,7 MB tải lên thất bại một lần,
+    // thử lại thì được → app không có video để duyệt). Lỗi 4xx khác 408 / 429 là lỗi thật, không thử lại.
+    async upload(objectPath, buf, contentType, { tries = 3, waitMs = 3000 } = {}) {
+      let last;
+      for (let i = 1; i <= tries; i++) {
+        try {
+          const res = await fetch(`${url}/storage/v1/object/ket-qua/${objectPath.split("/").map(encodeURIComponent).join("/")}`, {
+            method: "POST", headers: { ...base, "Content-Type": contentType, "x-upsert": "true" }, body: buf,
+          });
+          if (res.ok) return objectPath;
+          last = new Error(`Tải file lên lỗi ${res.status}: ${(await res.text()).slice(0, 200)}`);
+          if (res.status < 500 && res.status !== 408 && res.status !== 429) throw last;
+        } catch (e) {
+          if (e === last && !/lỗi (5\d\d|408|429)/.test(e.message)) throw e;
+          last = e;
+        }
+        if (i < tries) await new Promise((r) => setTimeout(r, waitMs * i));
+      }
+      throw last;
     },
     // Xóa file trong bucket ket-qua (preview video sau khi Sếp duyệt) để không đầy 1 GB của gói Free.
     async remove(paths) {

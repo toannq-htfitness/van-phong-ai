@@ -51,6 +51,7 @@ const planSpec = (ctx) => `- BẮT BUỘC tạo thêm ke-hoach.json (UTF-8) — 
   với quy trình có đăng bài thêm "trang": [tên trang đúng y như danh sách dưới], "gio_dang": ISO 8601 +07:00 (sau bây giờ ít nhất 24 giờ, không quá 29 ngày).
   Quy trình dùng được:
 ${ctx.flows.map((f) => `    ${f.ma} — ${f.ten}: ${f.buoc.map((r) => (ctx.rooms[r] ? ctx.rooms[r].name : r)).join(" › ")}`).join("\n")}
+    (Step Up không qua Phiếu base: văn phòng tự bỏ các khâu phiếu base khỏi việc Step Up; không chọn quy trình phiếu base cho Step Up.)
   Trang đăng:
 ${ctx.pages.map((p) => `    "${p.ten}" (brand: ${p.brand.join(", ")}${p.ghi_chu ? "; " + Object.entries(p.ghi_chu).map(([b, g]) => `${b}: ${g}`).join("; ") : ""})`).join("\n")}
   Một đầu ra độc lập = một việc; nhiều Page dùng chung video và phiếu = một việc. Không gộp nhiều video riêng vào một brief.

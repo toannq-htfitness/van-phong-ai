@@ -43,6 +43,7 @@ const EXPORTS = {
     folder: (day, t) => `${day.slice(2).replace(/-/g, "")}-${t.brand}-${slug(t.title)}` },
 };
 const EXPORT_ROOMS = new Set(Object.keys(EXPORTS));
+let upSeq = 0; // số thứ tự lượt tải lên trong phiên worker (hai lượt cùng mili-giây vẫn khác thư mục)
 function exportOutput(room, root, t, dir, prev) {
   const spec = EXPORTS[room];
   const day = new Date(t.created_at || Date.now()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
@@ -463,17 +464,20 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     if (r.ok && fresh(res)) {
       const text = fs.readFileSync(res, "utf8");
       const files = [];
+      // Mỗi lượt tải lên một thư mục con riêng: bản sửa thường giữ NGUYÊN tên file, nếu ghi đè cùng đường dẫn thì
+      // CDN của Supabase (và trình phát video đang mở trong app) vẫn trả bản cũ → Sếp không thấy bản sửa (10/12/2026).
+      const upDir = `${t.id}/${room}/${new Date(now()).toISOString().replace(/[-:.]/g, "").slice(0, 18)}-${(++upSeq).toString(36)}`;
       for (const name of fs.readdirSync(dir)) {
         const p = path.join(dir, name);
         if (!KEEP.test(name) || /^(ket-qua|can-sep|tien-do|du-lieu-van-phong)|^_/.test(name) || !fs.statSync(p).isFile()) continue;
         const f = { name, local: p };
         if (IMG.test(name) && fs.statSync(p).size < 8 * 1024 * 1024) {
-          try { f.storage = await store.upload(`${t.id}/${room}/${name}`, fs.readFileSync(p), MIME[name.split(".").pop().toLowerCase()]); }
+          try { f.storage = await store.upload(`${upDir}/${name}`, fs.readFileSync(p), MIME[name.split(".").pop().toLowerCase()]); }
           catch (e) { log(`  không tải được ảnh ${name}: ${e.message}`); }
         }
         // Video preview lên app để Sếp xem / duyệt trên điện thoại (Supabase Free: tối đa 50 MB một file). Duyệt xong worker xóa.
         if (isPreviewVid(name) && fs.statSync(p).size < 45 * 1024 * 1024) {
-          try { f.storage = await store.upload(`${t.id}/${room}/${name}`, fs.readFileSync(p), /\.mov$/i.test(name) ? "video/quicktime" : "video/mp4"); }
+          try { f.storage = await store.upload(`${upDir}/${name}`, fs.readFileSync(p), /\.mov$/i.test(name) ? "video/quicktime" : "video/mp4"); }
           catch (e) { log(`  không tải được preview ${name}: ${e.message}`); }
         }
         files.push(f);
@@ -507,6 +511,10 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(reusable ? { input_key: keyIn } : {}), ...(posts ? { posts } : {}), ...(phieu ? { phieu, ticket_schema: 1, ticket_files: ticketFiles } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}) } };
       const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
+      // Bản của lượt trước trên app (bucket ket-qua) không còn dùng: xóa để không đầy 1 GB gói Free.
+      const kept = new Set(files.map((f) => f.storage).filter(Boolean));
+      const stale = (past?.files || []).map((f) => f.storage).filter((s) => s && !kept.has(s));
+      if (stale.length && store.remove) { try { await store.remove(stale); } catch (e) { log(`  không xóa được bản cũ trên app: ${e.message}`); } }
       log(`✓ ${roomName(room)} xong việc #${t.id} (${r.secs}s) → ${roomName(done.room)}`);
       await store.event(t.id, "xong", room, r.summary);
       if (r.denied && r.denied.length) await deniedAlert(done, room, r.denied).catch(() => {});

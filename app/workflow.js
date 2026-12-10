@@ -228,6 +228,25 @@
     const note = e < expected ? (left <= 0 ? "sắp xong" : `còn khoảng ${left} phút`) : "lâu hơn thường lệ, đang hoàn tất";
     return { pct: Math.min(99, Math.max(1, Math.round(pct))), expected: Math.round(expected), elapsed: Math.round(e), note, samples: runs.length };
   }
+  // Brand không qua Phiếu base (Sếp chốt 10/12/2026: mọi việc Step Up bỏ khâu tạo / cập nhật phiếu base).
+  // fit(row) bỏ các phòng phieu-base* khỏi quy trình, dời step và hạn từng bước (_prep.han_buoc) cho khớp vị trí mới.
+  const NO_BASE = new Set(["STEPUP"]);
+  const isBase = (r) => /^phieu-base/.test(String(r || ""));
+  const skipsBase = (brand) => NO_BASE.has(String(brand || "").toUpperCase());
+  function fit(row) {
+    if (!row || !skipsBase(row.brand) || !Array.isArray(row.pipeline)) return row;
+    const keep = [], map = {};
+    row.pipeline.forEach((r, i) => { if (!isBase(r)) { map[i] = keep.length; keep.push(r); } });
+    if (keep.length === row.pipeline.length || !keep.length) return row;
+    const out = { ...row, pipeline: keep };
+    if (Number.isFinite(row.step)) out.step = row.pipeline.slice(0, row.step).filter((r) => !isBase(r)).length;
+    const hb = row.outputs?._prep?.han_buoc;
+    if (hb && typeof hb === "object") {
+      const moved = Object.fromEntries(Object.entries(hb).filter(([k]) => k in map).map(([k, v]) => [String(map[k]), v]));
+      out.outputs = { ...row.outputs, _prep: { ...row.outputs._prep, han_buoc: moved } };
+    }
+    return out;
+  }
   return { hold, initial, kind, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
-    started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches, runProgress };
+    started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches, runProgress, fit, skipsBase, isBase };
 });

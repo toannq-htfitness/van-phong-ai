@@ -126,7 +126,7 @@ async function run() {
   await step();
   const ta = store.rows.get(a.id);
   assert.equal(ta.room, "nha-sep"); assert.equal(ta.outputs["design-anh"].files[0].name, "anh-1.png");
-  assert.equal(ta.outputs["design-anh"].files[0].storage, `${a.id}/design-anh/anh-1.png`);
+  assert.match(ta.outputs["design-anh"].files[0].storage, new RegExp(`^${a.id}/design-anh/[^/]+/anh-1\\.png$`));
   const designPrompt = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${a.id}`)), "design-anh", "_prompt.txt"), "utf8");
   assert.match(designPrompt, /Kết quả các phòng trước[\s\S]*_dau-vao\/viet-content\.md/, "design nhận bài viết đã duyệt (không có mục chữ lên ảnh → tóm tắt + đường dẫn toàn văn)");
   assert.ok(fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${a.id}`)), "design-anh", "_dau-vao", "viet-content.md"), "utf8").includes("Nội dung viet-content"), "toàn văn nằm sẵn trong _dau-vao");
@@ -188,11 +188,24 @@ async function run() {
   const tv = store.rows.get(v.id);
   assert.deepEqual(tv.outputs["edit-video"].files.map((f) => f.name).sort(), ["clip.mp4", "clip_cover.jpg", "clip_preview.mp4"]);
   assert.ok(tv.outputs["edit-video"].files.find((f) => f.name === "clip_cover.jpg").storage, "ảnh bìa tải lên để xem trên app");
-  const pv = tv.outputs["edit-video"].files.find((f) => f.name === "clip_preview.mp4");
-  assert.equal(pv.storage, `${v.id}/edit-video/clip_preview.mp4`, "preview tải lên app để xem trên điện thoại");
+  let pv = tv.outputs["edit-video"].files.find((f) => f.name === "clip_preview.mp4");
+  assert.match(pv.storage, new RegExp(`^${v.id}/edit-video/[^/]+/clip_preview\\.mp4$`), "preview tải lên app (thư mục riêng mỗi lượt)");
+  // 10b. Sếp yêu cầu sửa → phòng làm lại, file giữ NGUYÊN tên: bản mới phải tải lên đường dẫn MỚI (không bị CDN / trình phát
+  // trên app giữ bản cũ), bản cũ trên app bị xóa.
+  const oldUp = tv.outputs["edit-video"].files.filter((f) => f.storage).map((f) => f.storage);
+  await eng4.boss.revise(v.id, "Cắt ngắn đoạn đầu", WF.gate(store.rows.get(v.id)));
+  assert.equal(store.rows.get(v.id).room, "edit-video", "yêu cầu sửa → về phòng Edit video");
+  await eng4.tick(); await eng4.idle();
+  const tv2 = store.rows.get(v.id), pv2 = tv2.outputs["edit-video"].files.find((f) => f.name === "clip_preview.mp4");
+  assert.equal(tv2.room, "nha-sep");
+  assert.notEqual(pv2.storage, pv.storage, "bản sửa có đường dẫn mới trên app");
+  assert.ok(oldUp.every((p) => store.removed.includes(p)), "bản cũ (preview + ảnh bìa) xóa khỏi app");
+  assert.ok(tv2.outputs["edit-video"].files.filter((f) => f.storage).every((f) => !store.removed.includes(f.storage)), "không xóa bản mới");
+  assert.ok(tg.sent.filter((m) => m.video).length >= 2, "bản sửa gửi lại preview lên Telegram");
+  store.removed.length = 0; pv = pv2;
   assert.ok(!tv.outputs["edit-video"].files.find((f) => f.name === "clip.mp4").storage, "bản đầy đủ không tải lên");
   const vids = tg.sent.filter((m) => m.video);
-  assert.deepEqual(vids.map((m) => path.basename(m.video)), ["clip_preview.mp4"], "video xong → gửi ngay CHỈ bản preview lên Telegram");
+  assert.deepEqual(vids.map((m) => path.basename(m.video)), ["clip_preview.mp4", "clip_preview.mp4"], "video xong (và bản sửa) → gửi ngay CHỈ bản preview lên Telegram");
   assert.ok(tg.sent.some((m) => m.text && m.text.startsWith("🎬 Video chờ anh duyệt")));
   assert.ok(tg.sent.some((m) => m.buttons && m.buttons.flat().some((b) => b.callback_data && b.callback_data.startsWith(`ok:${v.id}:`))), "có nút Duyệt ngay dưới preview");
   const sentV = tg.sent.length;
@@ -208,7 +221,7 @@ async function run() {
   await eng4.cleanPreviews();
   assert.deepEqual(fs.readdirSync(ex.dir).sort(), ["PHIEU-DUYET.md", "clip.mp4", "clip_cover.jpg"], "duyệt xong: xóa preview, giữ bản đầy đủ");
   assert.ok(!fs.existsSync(pv.local), "duyệt xong: xóa cả preview trong thư mục làm việc");
-  assert.deepEqual(store.removed, [`${v.id}/edit-video/clip_preview.mp4`], "duyệt xong: xóa preview trên app");
+  assert.deepEqual(store.removed, [pv.storage], "duyệt xong: xóa preview trên app");
   assert.ok(!store.rows.get(v.id).outputs["edit-video"].files.some((f) => /_preview/.test(f.name)));
   await eng4.tick(); await eng4.idle();
   const pPhieu = fs.readFileSync(path.join(tmp, fs.readdirSync(tmp).find((d) => d.endsWith(`_${v.id}`)), "dang-bai", "_prompt.txt"), "utf8");

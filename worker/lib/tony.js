@@ -189,6 +189,7 @@ ${samples.length ? `\n# Tin mẫu của Sếp (học cách Sếp nhắn)\n${samp
 Thương hiệu: ${Object.entries(meta.brands).map(([k, v]) => `${k} (${v})`).join(", ")}
 Quy trình (mã — tên: các bước):
 ${flows.map((f) => `- ${f.ma} — ${f.ten}: ${f.buoc.map((r) => (meta.rooms[r] ? meta.rooms[r].name : r)).join(" › ")}`).join("\n")}
+Step Up (STEPUP) không qua Phiếu base: văn phòng tự bỏ các khâu phiếu base khỏi việc Step Up; không tạo việc phiếu base riêng cho Step Up.
 Trang đăng: ${(meta.pages || []).map((p) => `"${p.ten}" (${p.brand.join("/")})`).join(", ")}
 Nhịp: kế hoạch tháng ngày 25; họp Marketing thứ 6 (báo cáo + kế hoạch tuần); Chủ nhật săn 2 topic xu hướng; quay tại cơ sở T3 và T5; bài web SEO rải đều.
 Việc liên quan (đã lọc: việc được nhắc, đúng brand được nhắc, đang chờ Sếp / lỗi — không phải toàn bộ; xem "Tình hình" cho tổng số):
