@@ -439,7 +439,7 @@ ${pinned.length ? `Bắt buộc đọc (Ghim):\n${pinned.map((p) => `- ${slash(p
 function soTayBlock(agentDocs) {
   if (!agentDocs || !agentDocs.length) return "";
   const must = agentDocs.filter((d) => !d.optional), later = agentDocs.filter((d) => d.optional);
-  const name = (d) => (d.key === "WEB" ? "Website SEO" : d.key);
+  const name = (d) => (d.key === "WEB" ? "Website SEO" : d.key === "KPI" ? "Quy chuẩn KPI đội MKT (mọi brand: đầu ra phải phục vụ đúng KPI, đúng định nghĩa và công thức trong file)" : d.key);
   return `
 ## Sổ tay vận hành Sếp viết${must.length ? " — đọc trước khi làm" : ""}
 ${must.map((d) => `- ${name(d)}: ${slash(d.file)}${d.mode === "trich" ? ` (bản trích đúng các mục cho phòng này; file gốc: ${slash(d.source)} — chỉ mở mục cần khi thiếu dữ kiện)` : ""}`).join("\n")}${later.length ? `${must.length ? "\n" : ""}- KHÔNG đọc từ đầu. Sau khi đã chọn được chủ đề / thương hiệu phù hợp, chỉ mở sổ tay của đúng brand đó (mục liên quan): ${later.map((d) => `${name(d)}: ${slash(d.file)}`).join("; ")}` : ""}

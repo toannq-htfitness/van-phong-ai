@@ -32,6 +32,25 @@ const WEB_SECTIONS = {
   "ke-hoach-thang": ["boi canh thuong hieu", "giai doan b", "giai doan c", "15b"],
 };
 
+// Quy chuẩn KPI đội MKT (Sếp gửi 10/12/2026): dùng chung mọi brand, mỗi phòng đọc đúng mục KPI liên quan.
+// Phòng không có trong bảng thì không nạp quy chuẩn KPI.
+const KPI_COMMON = ["cach dung", "dinh nghia", "5 nguyen tac du lieu", "ap dung theo phong"];
+const KPI_SECTIONS = {
+  "viet-content": [...KPI_COMMON, "kpi content"],
+  "viet-web": [...KPI_COMMON, "kpi content"],
+  "kich-ban": [...KPI_COMMON, "kpi content", "kpi editor", "kpi digital ads"],
+  "brief-thang": [...KPI_COMMON, "kpi content", "kpi editor"],
+  "design-anh": [...KPI_COMMON, "kpi editor"],
+  "edit-video": [...KPI_COMMON, "kpi editor"],
+  "dang-bai": [...KPI_COMMON, "kpi content"],
+  "xu-huong": [...KPI_COMMON, "kpi content"],
+  "danh-gia": "full",
+  "bao-cao": "full",
+  "lap-ke-hoach": "full",
+  "ke-hoach-thang": "full",
+  "nghien-cuu-thang": "full",
+};
+
 function parse(md) {
   const lines = md.split(/\r?\n/), out = { title: "", secs: [] };
   let cur = null, sub = null;
@@ -61,7 +80,7 @@ function pick(md, keys) {
 
 // Một sổ tay cho một phòng → file cần đọc (bản trích hoặc gốc). cacheDir: nơi giữ bản trích tự sinh.
 function excerpt({ key, file, room, cacheDir }) {
-  const keys = (key === "WEB" ? WEB_SECTIONS : BRAND_SECTIONS)[room];
+  const keys = (key === "WEB" ? WEB_SECTIONS : key === "KPI" ? KPI_SECTIONS : BRAND_SECTIONS)[room];
   const st = fs.statSync(file);
   if (!keys || keys === "full") return { key, file, source: file, mode: "full", sections: [], bytes: st.size };
   const out = path.join(cacheDir, `${key}--${room}.md`), stamp = `nguon-sua: ${Math.round(st.mtimeMs)}`;
@@ -81,4 +100,4 @@ function excerpt({ key, file, room, cacheDir }) {
   return { key, file: out, source: file, mode: "trich", sections: p.sections, bytes: Buffer.byteLength(body) };
 }
 
-module.exports = { excerpt, pick, BRAND_SECTIONS, WEB_SECTIONS };
+module.exports = { excerpt, pick, BRAND_SECTIONS, WEB_SECTIONS, KPI_SECTIONS };

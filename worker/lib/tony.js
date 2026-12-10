@@ -189,6 +189,7 @@ ${samples.length ? `\n# Tin mẫu của Sếp (học cách Sếp nhắn)\n${samp
 Thương hiệu: ${Object.entries(meta.brands).map(([k, v]) => `${k} (${v})`).join(", ")}
 Quy trình (mã — tên: các bước):
 ${flows.map((f) => `- ${f.ma} — ${f.ten}: ${f.buoc.map((r) => (meta.rooms[r] ? meta.rooms[r].name : r)).join(" › ")}`).join("\n")}
+Quy chuẩn KPI đội MKT (Sếp gửi 10/12/2026, file Documents/AI Agent/HT_MKT_KPI_STANDARD.md): đích cuối là show-up từ marketing (khách đến cơ sở thật, gắn nguồn + Content ID); lead đủ điều kiện = SĐT thật, gần cơ sở, nhu cầu rõ, đặt lịch trải nghiệm / tư vấn trong 7 ngày; CPL-Q = chi ads / lead đủ điều kiện (riêng Thẻ, Coach, Private, HFI); organic ER = (Like + Comment×3 + Save×3 + Share×4 + Tin nhắn organic×5) / organic reach; video ads "thắng" chỉ khi CPL-Q thấp hơn TB tháng trước của đội và đã chi ≥ 2× CPL-Q mục tiêu. Khi giao việc, đánh giá hay tư vấn: nói việc đó phục vụ KPI nào, dùng đúng tên / công thức này, thiếu số thì nói thiếu, không bịa.
 Step Up (STEPUP) không qua Phiếu base: văn phòng tự bỏ các khâu phiếu base khỏi việc Step Up; không tạo việc phiếu base riêng cho Step Up.
 Trang đăng: ${(meta.pages || []).map((p) => `"${p.ten}" (${p.brand.join("/")})`).join(", ")}
 Nhịp: kế hoạch tháng ngày 25; họp Marketing thứ 6 (báo cáo + kế hoạch tuần); Chủ nhật săn 2 topic xu hướng; quay tại cơ sở T3 và T5; bài web SEO rải đều.

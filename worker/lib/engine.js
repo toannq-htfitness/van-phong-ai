@@ -15,7 +15,7 @@ const ThuKy = require("../../app/thu-ky.js");
 const WF = require("../../app/workflow.js");
 const Tony = require("./tony");
 const { buildTicket } = require("./phieu");
-const { excerpt } = require("./sotay");
+const { excerpt, KPI_SECTIONS } = require("./sotay");
 const { planFlows } = require("./plan");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
@@ -556,11 +556,12 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     if (!root || !fs.existsSync(root)) return [];
     const web = WEB_DOC_ROOMS.has(room) || ((room === "dang-bai" || room === "dang-bai-lich") && (t.pipeline || []).includes("viet-web"));
     const optional = room === "xu-huong";
-    const keys = optional ? Object.keys(st).filter((k) => k !== "WEB") : [t.brand, ...(web ? ["WEB"] : [])];
+    const keys = optional ? Object.keys(st).filter((k) => k !== "WEB" && k !== "KPI") : [t.brand, ...(web ? ["WEB"] : [])];
+    if (KPI_SECTIONS[room]) keys.push("KPI"); // quy chuẩn KPI đội MKT: mọi brand, bắt buộc đọc (cả ở Săn xu hướng)
     const cacheDir = path.join(cfg.outputRoot, ".so-tay");
     return [...new Set(keys)].filter((k) => st[k] && fs.existsSync(path.join(root, st[k]))).map((k) => {
       const file = path.join(root, st[k]);
-      if (optional) return { key: k, file, source: file, mode: "goi-y", sections: [], bytes: 0, optional: true };
+      if (optional && k !== "KPI") return { key: k, file, source: file, mode: "goi-y", sections: [], bytes: 0, optional: true };
       try { return excerpt({ key: k, file, room, cacheDir }); }
       catch (e) { log(`  [sổ tay] không trích được ${k}: ${e.message}`); return { key: k, file, source: file, mode: "full", sections: [], bytes: 0 }; }
     });

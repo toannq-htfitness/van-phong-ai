@@ -10,7 +10,7 @@
     "dang-bai-lich": 1,
     "design-anh": 8
   },
-  "_ghi_chu": "Danh sách phòng, quy trình và thương hiệu. App và worker cùng đọc file này. 'bat': true = phòng chạy tự động. 'nha': gộp nhiều phòng thành một ô trong ngôi nhà. 'noi_bo': worker tự làm, không gọi Claude. 'ke_hoach': false = phòng Lập kế hoạch không được dùng quy trình này cho việc con. 'so_tay': sổ tay agent của từng brand (file .md trong thư mục agentDocsRoot của worker), WEB = sổ tay SEO website.",
+  "_ghi_chu": "Danh sách phòng, quy trình và thương hiệu. App và worker cùng đọc file này. 'bat': true = phòng chạy tự động. 'nha': gộp nhiều phòng thành một ô trong ngôi nhà. 'noi_bo': worker tự làm, không gọi Claude. 'ke_hoach': false = phòng Lập kế hoạch không được dùng quy trình này cho việc con. 'so_tay': sổ tay agent của từng brand (file .md trong thư mục agentDocsRoot của worker), WEB = sổ tay SEO website, KPI = quy chuẩn KPI đội MKT (mọi brand).",
   "phong": [
     {
       "ma": "hoc-kien-thuc",
@@ -579,6 +579,7 @@
     "HFP": "HFP_MARKETING_AGENT.md",
     "HFA": "HFA_MONTHLY_MARKETING_AGENT.md",
     "TLG": "TLG_MARKETING_AGENT.md",
-    "WEB": "HT_Fitness_Website_SEO_Lead_Agent.md"
+    "WEB": "HT_Fitness_Website_SEO_Lead_Agent.md",
+    "KPI": "HT_MKT_KPI_STANDARD.md"
   }
 }
