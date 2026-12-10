@@ -24,6 +24,7 @@ Ví dụ trong `worker/config.json` (bổ sung vào phần đã có, không ghi 
     },
     "pages": { "TÊN PAGE ĐÃ XÁC NHẬN": "HFA" },
     "services": { "Thẻ hội viên": "member", "HLV": "coach", "Khoá học": "course" },
+    "pipelines": { "Tư vấn Thẻ tập": "member", "Tư vấn Huấn luyện viên": "coach", "Tư vấn Khoá học": "course", "Tái ký thẻ tập": "renew", "Tái ký Huấn luyện viên": "renew", "Chăm sóc học viên": "renew" },
     "courseBrand": "HFI"
   },
   "pancake": {
@@ -42,3 +43,20 @@ Ví dụ trong `worker/config.json` (bổ sung vào phần đã có, không ghi 
 
 ## Kiểm tra
 Cập nhật và khởi động lại worker; kiểm tra log `[insight]`, so đối chiếu một nhóm hoặc một kỳ với nguồn gốc trước khi dùng để ra quyết định. Gói tổng hợp không thay thế sổ tay/USP; khi thiếu, để **Chờ dữ liệu** thay vì gom toàn bộ lịch sử. Lần sau chỉ đổi danh bạ Page, từ điển dịch vụ hoặc nhãn sau khi kiểm tra mẫu; thay đổi ánh xạ CRM tự yêu cầu đối soát lại. Không vào Supabase migration, không sửa file nguồn.
+
+## Chân dung, phễu, lý do lost (từ 10/12/2026)
+
+File **Base CRM - HT Fitness** là bản đồng bộ tự động từ Base, cập nhật mỗi giờ, cộng dồn theo thời gian (tab Deals). Các dòng xếp theo pipeline, không theo ngày.
+
+**Cách giữ token thấp mà vẫn đúng**
+- Mọi việc đọc và đếm chạy bằng Node trong worker, qua Google Sheets API: **0 token Claude**, dù file lớn tới đâu. Mỗi lượt chỉ đọc 3 cột ngày để tìm dòng mới hoặc vừa đổi, rồi đọc đúng các ô cần của những dòng đó. Đọc chồng 7 ngày; mỗi tuần đối soát lại 95 ngày.
+- Claude chỉ nhận gói số đã gom: ≤14 KB mỗi brand cho phòng Nghiên cứu / Kế hoạch tháng, và ≈1–2 KB chữ cho Tony. Chi phí này cố định, không tăng theo kích thước file. File càng dài thì số càng chính xác, nhưng token không đổi.
+- Tony chỉ đính kèm số khách khi câu hỏi nói về khách, lead, insight, phễu hay lý do lost. Lệnh `/insight [brand]` trả số bằng code, không gọi Claude.
+
+**Thêm vào gói** (chỉ nhóm từ 5 trở lên, tối đa 8 nhóm mỗi trường)
+- `pheu_theo_dich_vu`: theo Pipeline Base, deal tạo trong kỳ → won / lost / đang mở; lost dừng ở giai đoạn nào; deal mở đang ở đâu.
+- `ly_do_lost_trong_ky`: mã "Lý do lost (ID)" của Base, nhóm từ khóa trong "Ghi chú lost" (giá/ngân sách, không liên lạc được, xa, bận, chọn nơi khác, chỉ tham khảo, lead rác) và nguồn của deal lost.
+- `chan_dung_deal_tao`: Nguồn, Độ tuổi, Giới tính, Mức độ quan tâm, Đối tượng hội viên, Ngân sách dự kiến, Kinh nghiệm tập luyện, nhu cầu (từ khóa ghi chú).
+- Không đọc: Tên deal, SĐT, 9 số cuối, link, Link Facebook khách, QR Zalo, "Vấn đề bệnh lý, sức khoẻ". Ô danh mục trông giống dữ liệu cá nhân (dãy số dài, link, email) bị gom vào "khac".
+
+**Chân dung đã duyệt**: mục "Khách hàng tháng này" của Nghiên cứu tháng (sau khi Sếp duyệt và lưu vào Thư viện) là chân dung chính thức. Tony đọc kèm bản mới nhất khi trả lời. Không cần thêm phòng Claude riêng cho dữ liệu: "phòng dữ liệu" chính là tác vụ Node này.

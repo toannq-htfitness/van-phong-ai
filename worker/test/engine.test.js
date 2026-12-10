@@ -547,6 +547,28 @@ async function run() {
   global.__tony = JSON.stringify({ tra_loi: "", lenh: "token", viec_moi: [], gui_phong: [] });
   await engX2.onTelegram({ kind: "message", text: "tuần này tốn token chưa" }); await engX2.idle();
   assert.ok(lastX().text.includes("Hạn mức Claude"));
+  // Dữ liệu khách: /insight trả bằng code (0 lượt Claude); Tony chỉ nhận số khách khi câu hỏi về khách / lead
+  {
+    const { summarize, classify } = require("../lib/customer-insights");
+    const kDir = fs.mkdtempSync(path.join(os.tmpdir(), "vp-khach-"));
+    const at = Date.now();
+    const vn = new Date(at + 7 * 3600e3), dd = `${String(vn.getUTCDate()).padStart(2, "0")}/${String(vn.getUTCMonth() + 1).padStart(2, "0")}/${vn.getUTCFullYear()}`;
+    const deals = Array.from({ length: 6 }, (_, i) => classify({ id: String(i), status: "Lost", created: dd, updated: dd, closed: dd, page: "P", pipeline: "Tư vấn Thẻ tập", stage: "Đã Liên Hệ", lostNote: "giá cao quá", source: "Facebook" }, { pages: { P: "HFA" }, pipelines: { "Tư vấn Thẻ tập": "member" } }, "s"));
+    fs.writeFileSync(path.join(kDir, "facts.json"), JSON.stringify({ HFA: { ...summarize(deals, null, "HFA", at), mode: "aggregated-only", crm_chot_den: new Date(at).toISOString() } }));
+    fs.mkdirSync(path.join(kDir, "lib", "HFA"), { recursive: true });
+    fs.writeFileSync(path.join(kDir, "lib", "HFA", "nghien-cuu__nghien-cuu-thang-25-11-2026-nc-hfa_9.md"), "# NC\n\n## Khách hàng tháng này\nNữ 25-34 văn phòng, sợ không có thời gian.\n\n## Đối thủ\nabc");
+    const tgK = fakeTg(); let seen = [];
+    const engK = createEngine({ store: sX, tg: tgK, runner: fakeRunner([]), cfg: { ...cfgX, customerInsights: { bundleFile: path.join(kDir, "facts.json") }, libraryRoot: path.join(kDir, "lib") }, meta, log: () => {} });
+    global.__tony = (p) => { seen.push(p); return JSON.stringify({ tra_loi: "Lead HFA rơi ở bước Đã liên hệ.", viec_moi: [], gui_phong: [] }); };
+    await engK.onTelegram({ kind: "message", text: "/insight HFA" }); await engK.idle();
+    assert.equal(seen.length, 0, "/insight không gọi Claude");
+    assert.match(tgK.sent.at(-1).text, /Phễu thẻ tập: 6 deal tạo/); assert.match(tgK.sent.at(-1).text, /sợ không có thời gian/);
+    await engK.onTelegram({ kind: "message", text: "Khách HFA tháng này lost nhiều vì sao?" }); await engK.idle();
+    assert.equal(seen.length, 1); assert.match(seen[0], /Dữ liệu khách hàng/); assert.match(seen[0], /giá\/ngân sách 6/); assert.match(seen[0], /Nữ 25-34/);
+    await engK.onTelegram({ kind: "message", text: "Viết giúp anh bài khai trương TLG" }); await engK.idle();
+    assert.equal(seen.length, 2); assert.doesNotMatch(seen[1], /Dữ liệu khách hàng/, "tin thường không kèm số khách");
+    global.__tony = undefined; fs.rmSync(kDir, { recursive: true, force: true });
+  }
   // Yêu cầu sửa qua nút Sửa: chuyển NGUYÊN VĂN cho phòng, không gọi Claude (giữ số, link, dấu, "giữ nguyên mặt và body")
   await engX2.tick(); await engX2.idle(); // phòng viết làm lại v1
   let tonyCalls = 0; global.__tony = () => { tonyCalls++; return "{}"; };

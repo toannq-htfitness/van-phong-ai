@@ -60,9 +60,9 @@ function cellMap(data, sheet, maxRows) {
   }
   return { id: data.properties.sheetId, map };
 }
-function clientFor(readCredentials, fetcher = fetch, clock = Date.now, scope = "https://www.googleapis.com/auth/spreadsheets") {
+function clientFor(readCredentials, fetcher = fetch, clock = Date.now, scope = "https://www.googleapis.com/auth/spreadsheets", wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
   let token, until = 0;
-  const req = (url, opts) => fetcher(url, { ...opts, signal: AbortSignal.timeout(12000), redirect: "error" });
+  const req = (url, opts, ms = 12000) => fetcher(url, { ...opts, signal: AbortSignal.timeout(ms), redirect: "error" });
   async function auth() {
     if (token && clock() < until) return token;
     const c = readCredentials();
@@ -79,14 +79,18 @@ function clientFor(readCredentials, fetcher = fetch, clock = Date.now, scope = "
     until = clock() + Math.max(0, (Number(out.expires_in) || 3600) - 60) * 1000;
     return token;
   }
+  // Hạn mức đọc Sheets ~60 yêu cầu/phút: gặp 429/503 thì chờ rồi thử lại (tối đa 3 lần).
   async function sheet(path, body) {
-    const res = await req(api + path, {
-      method: body ? "POST" : "GET",
-      headers: { Authorization: "Bearer " + await auth(), "Content-Type": "application/json" },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    if (!res.ok) throw new Error("Google Sheets HTTP " + res.status);
-    return res.json();
+    for (let tries = 0; ; tries++) {
+      const res = await req(api + path, {
+        method: body ? "POST" : "GET",
+        headers: { Authorization: "Bearer " + await auth(), "Content-Type": "application/json" },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }, body ? 12000 : 90000);
+      if ((res.status === 429 || res.status === 503) && tries < 3) { await wait(20000 * (tries + 1)); continue; }
+      if (!res.ok) throw new Error("Google Sheets HTTP " + res.status);
+      return res.json();
+    }
   }
   return {
     async values(id, ranges) {

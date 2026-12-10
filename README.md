@@ -113,6 +113,7 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 **Việc định kỳ** (tab Giao việc, mục "Lặp lại"): chọn hằng ngày / hằng tuần (thứ) / hằng tháng (ngày) và giờ; tới giờ worker tạo một việc mới chờ duyệt để làm (tên kèm ngày). Danh sách ở cuối tab Giao việc: tạm dừng, giao ngay 1 lần, xóa. Worker tắt lúc tới giờ thì bật lên sẽ tạo bù một đề xuất nếu đã có lần tới.
 
 - Phòng dùng Chrome chạy trên Chrome thật của anh (đã đăng nhập sẵn), mở tab riêng; chỉ một phòng Chrome chạy một lúc. Để Chrome mở khi muốn các phòng này làm việc.
+- Dữ liệu khách (CRM Base + Pancake): worker tự gom số, 0 token; Tony trả lời câu hỏi về khách bằng gói số này, `/insight [brand]` xem nhanh. Xem docs/CRM-PANCAKE-PLAN-THANG.md.
 - Các phòng dùng chung một làn Claude; Tony (chat app/Telegram) có làn riêng nên vẫn trả lời khi phòng đang làm. `maxParallel` chỉ còn để tương thích cấu hình cũ.
 
 ## Chat với Tony

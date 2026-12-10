@@ -12,12 +12,17 @@ function colLetter(i) {
   for (i++; i > 0; i = Math.floor((i - 1) / 26)) out = String.fromCharCode(65 + (i - 1) % 26) + out;
   return out;
 }
+// Cột danh mục thêm cho chân dung / phễu. Thiếu thì bỏ qua (CRM cũ vẫn chạy); KHÔNG đọc tên, SĐT, link, cột bệnh lý.
+const optionalCols = { pipeline: "Pipeline", stage: "Giai đoạn", source: "Nguồn", lostId: "Lý do lost (ID)", lostNote: "Ghi chú lost", age: "Độ tuổi", gender: "Giới tính", interest: "Mức độ quan tâm", audience: "Đối tượng hội viên", budget: "Ngân sách dự kiến", exp: "Kinh nghiệm tập luyện" };
 function lookup(headers) {
-  return Object.fromEntries(Object.entries(cols).map(([key, title]) => {
-    const all = headers.map((v, i) => String(v || "").trim() === title ? i : -1).filter((j) => j >= 0);
+  const find = (title) => headers.map((v, i) => String(v || "").trim() === title ? i : -1).filter((j) => j >= 0);
+  const out = Object.fromEntries(Object.entries(cols).map(([key, title]) => {
+    const all = find(title);
     if (all.length !== 1) throw new Error("Cột CRM thiếu hoặc trùng: " + title);
     return [key, colLetter(all[0])];
   }));
+  for (const [key, title] of Object.entries(optionalCols)) { const all = find(title); if (all.length === 1) out[key] = colLetter(all[0]); }
+  return out;
 }
 const chunk = (xs, n) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i*n, (i+1)*n));
 function blocks(rowNums) {
@@ -31,7 +36,7 @@ function blocks(rowNums) {
 async function loadCrm(client, cfg, prior, salt, now) {
   const id = cfg.spreadsheetId;
   if (!/^[\w-]{20,100}$/.test(id || "")) throw new Error("Chưa cấu hình ID CRM hợp lệ");
-  const [[header]] = await client.values(id, ["Deals!A1:AZ1"]);
+  const [[header]] = await client.values(id, ["Deals!A1:CZ1"]);
   const columns = lookup(header || []);
   const fields = Object.keys(columns);
   const rng = (k,a,b) => "Deals!" + columns[k] + a + ":" + columns[k] + b;
@@ -50,11 +55,16 @@ async function loadCrm(client, cfg, prior, salt, now) {
   const records = new Map(full ? [] : Object.entries(prior.records || {}).filter(([,r]) => [r.created,r.updated,r.closed].some(d=>Number.isFinite(d)&&d>=floor)));
   const seen = new Map();
   const unmapped = new Set();
-  for(const batch of chunk(blocks(pick),5)){
+  // CRM xếp theo pipeline nên dòng trong kỳ rải rác thành nhiều cụm. Nhiều cụm → đọc nguyên các cột cần trong MỘT
+  // yêu cầu rồi lọc trên máy (tránh 429 hạn mức Sheets); ít cụm → chỉ đọc đúng các cụm.
+  const want = new Set(pick);
+  const spans = blocks(pick).length > 8 ? (pick.length ? [[2, indexSize + 1]] : []) : blocks(pick);
+  for(const batch of chunk(spans,5)){
     const areas = batch.flatMap(([a,b])=>fields.map(k=>rng(k,a,b)));
     const values=await client.values(id,areas);
     batch.forEach(([a,b],i)=>{
       for(let row=a;row<=b;row++){
+        if(!want.has(row))continue;
         const d=Object.fromEntries(fields.map((k,j)=>[k,values[i*fields.length+j]?.[row-a]?.[0]]));
         if(!d.id)continue;
         const candidate=classify(d,cfg,salt);
@@ -90,7 +100,7 @@ function createCustomerRefresh({cfg,meta,log=console.log,now=Date.now,google,pan
       let state={};
       try{state=readJSON(opt.cacheFile);}catch(e){if(e.code!=="ENOENT")throw e;}
       const stamp=now(), salt=state.salt || crypto.randomBytes(32).toString("hex");
-      const stable=crypto.createHash("sha256").update(JSON.stringify([opt.crm?.spreadsheetId,opt.crm?.branches,opt.crm?.pages,opt.crm?.services,opt.crm?.courseBrand])).digest("hex");
+      const stable=crypto.createHash("sha256").update(JSON.stringify(["v2-chan-dung",opt.crm?.spreadsheetId,opt.crm?.branches,opt.crm?.pages,opt.crm?.services,opt.crm?.pipelines,opt.crm?.courseBrand])).digest("hex");
       if(optsChanged(state,stable)){delete state.crm;}
       state.salt=salt; state.crmConfig=stable;
       let errors=[];

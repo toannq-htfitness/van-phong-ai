@@ -9,7 +9,7 @@ const { esc } = require("./telegram");
 const { syncLibrary } = require("./library");
 const { parsePlan } = require("./plan");
 const TachVideo = require("./tach-video");
-const { readBundle } = require("./customer-insights");
+const { readBundle, insightText } = require("./customer-insights");
 const LapLich = require("../../app/lap-lich.js");
 const ThuKy = require("../../app/thu-ky.js");
 const WF = require("../../app/workflow.js");
@@ -1022,6 +1022,7 @@ ${esc(list)}
     const q = String(text || "").trim().toLowerCase().replace(/[?.!]+$/, "").trim();
     if (/^(ds|danh sách|việc chờ( anh)?|việc nào (đang )?chờ anh)$/.test(q)) { await listWaiting(); return true; }
     if (/^(token|hạn mức|hạn mức claude)$/.test(q)) { await usageNow(); return true; }
+    if (/^\/?(insight|dữ liệu khách|số khách)(\s+[a-z0-9-]{2,10})?$/.test(q)) { await insightNow(q); return true; }
     if (/^(bản tin|tình hình|tình hình (chung|hôm nay))$/.test(q)) { await digestNow(); return true; }
     const m = /^(?:việc\s*)?#?(\d{1,6})(?:\s+(?:sao rồi|tới đâu( rồi)?|đến đâu( rồi)?|thế nào( rồi)?|ra sao|đang ở đâu|tình hình|xong chưa))?$/.exec(q);
     if (!m) return false;
@@ -1034,6 +1035,38 @@ ${esc(list)}
     const btn = t.status === "loi" ? [[{ text: `Giao lại #${t.id}`, callback_data: `lai:${t.id}` }]] : t.status === "cho-sep" ? [[{ text: "Xem để duyệt / trả lời", callback_data: `xem:${t.id}` }]] : [];
     await tg.send(L.join("\n"), [...btn, ...appBtn()]);
     return true;
+  }
+
+  // ---- Dữ liệu khách cho Tony: gói số worker đã tổng hợp (0 token khi gom) + chân dung đã duyệt trong Thư viện ----
+  const INSIGHT_Q = /\b(khach|insight|chan dung|lead|deal|inbox|pancake|crm|chot|lost|won|ty le|nguon khach|rao can|pheu|hoi thoai|tu van|sales|nhu cau|tai ky)\b/;
+  const noAccent = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+  function portrait(brand) {
+    // Mục "Khách hàng tháng này" của bản Nghiên cứu tháng mới nhất Sếp đã duyệt (Thư viện), tối đa 1500 ký tự.
+    try {
+      const dir = path.join(cfg.libraryRoot, brand);
+      const f = fs.readdirSync(dir).filter((x) => /^nghien-cuu__nghien-cuu-thang/.test(x)).map((x) => ({ x, t: fs.statSync(path.join(dir, x)).mtimeMs })).sort((a, b) => b.t - a.t)[0];
+      if (!f) return "";
+      const md = fs.readFileSync(path.join(dir, f.x), "utf8");
+      const sec = /##\s*Khách hàng tháng này([\s\S]*?)(?=\n##\s|$)/.exec(md);
+      return sec ? `(${f.x.replace(/^nghien-cuu__|_\d+\.md$/g, "")})${sec[1].trim().slice(0, 1500)}` : "";
+    } catch { return ""; }
+  }
+  function customerContext(brandList) {
+    if (!cfg.customerInsights?.bundleFile && !cfg.libraryRoot) return "";
+    const list = brandList.length ? brandList : Object.keys(brands);
+    const out = [];
+    for (const b of list) {
+      let facts = null;
+      try { facts = readBundle(cfg, b, now()); } catch { /* chưa có gói */ }
+      const por = cfg.libraryRoot ? portrait(b) : "";
+      if (facts || por) out.push([facts ? insightText(facts) : `${b} · chưa có gói số CRM/Pancake còn hạn.`, por ? `- Chân dung đã duyệt gần nhất ${por}` : ""].filter(Boolean).join("\n"));
+    }
+    return out.join("\n\n").slice(0, 7000);
+  }
+  async function insightNow(text) {
+    const want = Object.keys(brands).filter((b) => new RegExp(`(^|[^A-Za-z])${b}([^A-Za-z]|$)`, "i").test(text || ""));
+    const ctx = customerContext(want);
+    return tg.send(ctx ? `📊 Dữ liệu khách (số tổng hợp, nhóm dưới 5 không hiện)\n\n${esc(ctx)}\n\nHỏi em để phân tích và đề xuất hướng xử lý.` : "📊 Chưa có dữ liệu khách: worker chưa được cấu hình đọc CRM / Pancake (xem docs/CRM-PANCAKE-PLAN-THANG.md).");
   }
 
   async function tonyChat(text) {
@@ -1063,8 +1096,10 @@ ${esc(list)}
     const brandsHit = Object.keys(brands).filter((b) => new RegExp(`(^|[^A-Za-z])${b}([^A-Za-z]|$)`, "i").test(text));
     const rel = open.filter((o) => ids.has(o.id) || (brandsHit.length && brandsHit.includes(o.brand)) || o.status === "cho-sep" || o.status === "loi").slice(0, 12);
     const pages = (meta.pages || []).filter((p) => !brandsHit.length || (p.brand || []).some((b) => brandsHit.includes(b)));
+    // Chỉ kèm dữ liệu khách khi Sếp hỏi về khách / insight / lead (đỡ token cho tin thường).
+    const khach = INSIGHT_Q.test(noAccent(`${text} ${history.slice(-2).join(" ")}`)) ? customerContext(brandsHit) : "";
     let out;
-    try { out = Tony.parseJson(await tonyLLM(Tony.orderPrompt({ text, now: now(), meta: { ...meta, brands, pages }, open: rel, flows: planFlows(meta, true), history, samples, errors, focus, stats }))); }
+    try { out = Tony.parseJson(await tonyLLM(Tony.orderPrompt({ text, now: now(), meta: { ...meta, brands, pages }, open: rel, flows: planFlows(meta, true), history, samples, errors, focus, stats, khach }))); }
     catch (e) { return tg.send(`🤖 ${esc(e.message)}`); }
     remember("Sếp", text);
     if (!out) { remember("Tony", "Em chưa rõ ý anh."); return tg.send("🤖 Em chưa rõ ý anh. Nói lại giúp em:\n- việc gì\n- brand / cơ sở nào\n- đăng đâu, khi nào"); }
@@ -1337,10 +1372,11 @@ ${esc(list)}
     }
     if (/^\/(tony|thuky|tk)\b/.test(ev.text)) { await digestNow(); return; }
     if (/^\/token/.test(ev.text)) { await usageNow(); return; }
+    if (/^\/insight/.test(ev.text)) { await insightNow(ev.text); return; }
     if (/^\/danhgia/.test(ev.text)) { const t = await createEvaluation(null, { manual: true }); return tg.send(t ? `Đã giao đánh giá nội dung (việc #${t.id}), xong Tony báo win / flop.` : "Hôm nay đã có việc đánh giá nội dung."); }
     if (/^\/ds/.test(ev.text)) return listWaiting();
     if (/^\/hang/.test(ev.text)) return listQueue();
-    if (/^\/(start|help|giup)/.test(ev.text)) return tg.send("🤖 Em là Tony, thư ký của anh. Anh cứ nhắn tự nhiên: giao việc, sửa bài, hỏi tình hình, token, nội dung nào win / flop. Việc mới chỉ chạy khi anh bấm Duyệt để làm. Lệnh nhanh: /tony bản tin, /ds việc chờ anh, /hang hàng chờ (ưu tiên, chạy ngay, tạm dừng, hủy), /token hạn mức, /danhgia đánh giá nội dung.");
+    if (/^\/(start|help|giup)/.test(ev.text)) return tg.send("🤖 Em là Tony, thư ký của anh. Anh cứ nhắn tự nhiên: giao việc, sửa bài, hỏi tình hình, token, nội dung nào win / flop. Việc mới chỉ chạy khi anh bấm Duyệt để làm. Lệnh nhanh: /tony bản tin, /ds việc chờ anh, /hang hàng chờ (ưu tiên, chạy ngay, tạm dừng, hủy), /token hạn mức, /danhgia đánh giá nội dung, /insight [brand] số khách hàng (lead, phễu, lý do lost, inbox).");
     bg(viaTelegram(ev.text, () => tonyChat(ev.text)));
   }
 
@@ -1365,6 +1401,7 @@ ${esc(list)}
           const text = String(row.noi_dung || "").trim(); if (!text) return;
           if (/^\/(tony|thuky|tk)\b/.test(text)) return await digestNow();
           if (/^\/token/.test(text)) return await usageNow();
+          if (/^\/insight/.test(text)) return await insightNow(text);
           if (/^\/ds/.test(text)) return await listWaiting();
           if (/^\/hang/.test(text)) return await listQueue();
           await tonyChat(text);
@@ -1382,7 +1419,7 @@ ${esc(list)}
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); await Promise.all([...jobs]); }
 
-  return { appChat, tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, ledger, pausedUntil: () => pausedUntil };
+  return { appChat, tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };
