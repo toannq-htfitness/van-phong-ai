@@ -127,7 +127,7 @@ ${CONTENT_SKILLS}
   Sếp không chỉ định thì chọn theo footage và ghi lý do ở "## Giả định".
 - Voice off giọng máy (hybrid-explainer, hoặc lời dẫn cảnh trám ở skill khác) dùng giọng đã lưu, gọi bằng bí danh trong EDL "voice":
   "narrator" = HT Narrator Nu (mặc định kit HT), "bac" = HT Nu Mien Bac (nữ miền Bắc, vlog thân mật), "nam" = HT Nu Mien Nam (nữ miền Nam, MC trang trọng).
-  Yêu cầu ghi "giọng miền Bắc / miền Nam / giọng nữ Bắc / Nam" thì dùng đúng giọng đó; không ghi thì theo kit. Ghi giọng đã dùng ở "## Chi tiết dựng".
+  Yêu cầu ghi "giọng miền Bắc / miền Nam / giọng nữ Bắc / Nam" thì dùng đúng giọng đó; không ghi thì theo kit. Giọng bac / nam không thêm "instruct" (giữ cách đọc bản thu gốc, Sếp chốt 11/12/2026) trừ khi yêu cầu cách đọc khác. Ghi giọng đã dùng ở "## Chi tiết dựng".
 - Source: link Google Drive hoặc thư mục trong yêu cầu. Link Drive thì tìm file/thư mục cùng tên trong ổ đã đồng bộ G:/Drive của tôi/ (kho Marketing: G:/Drive của tôi/[HT Fitness] Marketing). Không tìm thấy source → ghi can-sep.md, không tải footage từ nơi khác.
   Ngoại lệ Step Up: thư mục của bé thuộc tài khoản Drive Step Up, không có trên G:. Chỉ với link Sếp gửi trong yêu cầu: lấy danh sách clip bằng connector Drive (search_files parentId = id thư mục), tải từng clip vào _tam/raw/ theo mục "Nhận source" của skill kid-showcase-edit, so dung lượng với Drive. Không tải được → can-sep.md.
 - Video từ buổi quay (yêu cầu ghi "buổi quay …" hoặc có kịch bản của phòng Kịch bản quay ở "Kết quả các phòng trước"): tìm footage trong kho Drive theo ngày quay / cơ sở, dựng bám kịch bản Sếp đã duyệt. Chưa thấy footage (chưa quay hoặc chưa tải lên) → can-sep.md: "Sau buổi quay <thứ, ngày> anh gửi link thư mục footage".
