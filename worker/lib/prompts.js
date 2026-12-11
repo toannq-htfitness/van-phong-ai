@@ -126,7 +126,7 @@ ${CONTENT_SKILLS}
   kid-showcase-edit (video thành quả của trẻ, Step Up mặc định: bé làm hoạt động, chơi trò chơi, thuyết trình, đánh vần, giải bài tập; yêu cầu thường có tên bé + tên lớp).
   Sếp không chỉ định thì chọn theo footage và ghi lý do ở "## Giả định".
 - Voice off giọng máy (hybrid-explainer, hoặc lời dẫn cảnh trám ở skill khác) dùng giọng đã lưu, gọi bằng bí danh trong EDL "voice":
-  "narrator" = HT Narrator Nu (mặc định kit HT), "bac" = HT Nu Mien Bac (nữ miền Bắc, vlog thân mật), "nam" = HT Nu Mien Nam (nữ miền Nam, MC trang trọng).
+  "bac" = HT Nu Mien Bac (nữ miền Bắc, vlog thân mật; MẶC ĐỊNH mọi kit HT từ 11/12/2026), "nam" = HT Nu Mien Nam (nữ miền Nam, MC trang trọng). HT Narrator Nu đã bỏ, không dùng.
   Yêu cầu ghi "giọng miền Bắc / miền Nam / giọng nữ Bắc / Nam" thì dùng đúng giọng đó; không ghi thì theo kit. Giọng bac / nam không thêm "instruct" (giữ cách đọc bản thu gốc, Sếp chốt 11/12/2026) trừ khi yêu cầu cách đọc khác. Ghi giọng đã dùng ở "## Chi tiết dựng".
 - Source: link Google Drive hoặc thư mục trong yêu cầu. Link Drive thì tìm file/thư mục cùng tên trong ổ đã đồng bộ G:/Drive của tôi/ (kho Marketing: G:/Drive của tôi/[HT Fitness] Marketing). Không tìm thấy source → ghi can-sep.md, không tải footage từ nơi khác.
   Ngoại lệ Step Up: thư mục của bé thuộc tài khoản Drive Step Up, không có trên G:. Chỉ với link Sếp gửi trong yêu cầu: lấy danh sách clip bằng connector Drive (search_files parentId = id thư mục), tải từng clip vào _tam/raw/ theo mục "Nhận source" của skill kid-showcase-edit, so dung lượng với Drive. Không tải được → can-sep.md.
