@@ -736,23 +736,27 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     await tg.send(line(r), controlRows(r), silent ? { disable_notification: true } : {});
   }
   // Lời nhắc việc mới chờ duyệt để làm: gửi ngay (giờ yên lặng thì gửi không chuông), mỗi việc một lần.
-  async function announceNew() {
+  // waiting: danh sách "cho-sep" đã tải sẵn (remind truyền vào) để không tải lại cùng một danh sách nhiều lần mỗi phút.
+  async function announceNew(waiting) {
     if (!tg.enabled) return;
-    const list = (await store.list({ status: "eq.cho-sep" })).filter((t) => WF.kind(t) === "lam" && !t.last_reminded_at && !t.outputs?._paused && !WF.deferred(t, now()));
+    const chos = waiting || await store.list({ status: "eq.cho-sep" });
+    const list = chos.filter((t) => WF.kind(t) === "lam" && !t.last_reminded_at && !t.outputs?._paused && !WF.deferred(t, now()));
     for (const t of list.slice(0, 8)) {
       const r = summary(t);
       await tg.send(`🆕 Việc mới chờ anh duyệt\n${line(r)}\n<i>Chưa duyệt thì không phòng nào làm.</i>`, [...controlRows(r), ...appBtn()], quiet() ? { disable_notification: true } : {});
       await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
+      t.last_reminded_at = iso(now()); // remind() dùng chung danh sách: không nhắc lại việc vừa báo
     }
     // Video / ảnh thực tế (không kịch bản) chưa có hạn: báo một lần là đang chờ anh gửi source.
     // Có hạn thì remind() nhắc khi đến hạn gửi source.
-    const src = (await store.list({ status: "eq.cho-sep" })).filter((t) => WF.kind(t) === "source" && !t.last_reminded_at && !WF.deferred(t, now()) && !summary(t).next);
+    const src = chos.filter((t) => WF.kind(t) === "source" && !t.last_reminded_at && !WF.deferred(t, now()) && !summary(t).next);
     for (const t of src.slice(0, 8)) {
       const r = summary(t);
       await tg.send(`📥 Chờ anh gửi source
 ${line(r)}
 <i>Không có kịch bản. Anh gửi link Drive footage / ảnh thì phòng làm luôn.</i>`, [...controlRows(r), ...appBtn()], quiet() ? { disable_notification: true } : {});
       await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
+      t.last_reminded_at = iso(now()); // remind() dùng chung danh sách: không nhắc lại việc vừa báo
     }
   }
   // Ảnh + video để Sếp xem trên điện thoại. Video: chỉ bản _preview (nhẹ); không có preview mới gửi bản đầy đủ nếu < 49 MB.
@@ -825,11 +829,13 @@ ${line(r)}
     }
   }
 
+  // Dọn preview cần tải đủ nội dung việc 3 ngày gần nhất: 15 phút một lần là đủ (trước đây mỗi phút).
+  let lastClean = 0;
   async function remind() {
-    try { await cleanPreviews(); } catch (e) { log(`[dọn preview] ${e.message}`); }
+    if (now() - lastClean >= 15 * 60000) { lastClean = now(); try { await cleanPreviews(); } catch (e) { log(`[dọn preview] ${e.message}`); } }
     if (!tg.enabled) return;
-    await announceNew();
     const list = await store.list({ status: "eq.cho-sep" });
+    await announceNew(list);
     const fresh = [];
     for (const t of list) {
       const r = summary(t);

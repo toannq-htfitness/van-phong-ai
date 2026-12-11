@@ -41,9 +41,12 @@ async function makeSupabase() {
     async session() { return (await sb.auth.getSession()).data.session; },
     async login(email, password) { const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; },
     async logout() { await sb.auth.signOut(); },
-    async list() {
-      const since = new Date(Date.now() - 30 * 864e5).toISOString();
-      const { data, error } = await sb.from("tasks").select("*").or(`status.not.in.(xong,huy),updated_at.gt.${since}`).order("updated_at", { ascending: false }).limit(400);
+    // changedSince: chỉ tải các việc đổi từ lần đồng bộ trước (nhẹ). Không có: tải cả danh sách 30 ngày.
+    async list(changedSince) {
+      let q = sb.from("tasks").select("*");
+      if (changedSince) q = q.gte("updated_at", changedSince);
+      else { const since = new Date(Date.now() - 30 * 864e5).toISOString(); q = q.or(`status.not.in.(xong,huy),updated_at.gt.${since}`); }
+      const { data, error } = await q.order("updated_at", { ascending: false }).limit(400);
       if (error) throw error; return data;
     },
     async get(id) { const { data, error } = await sb.from("tasks").select("*").eq("id", id).maybeSingle(); if (error) throw error; return data; },
@@ -604,14 +607,36 @@ function render() {
   if (openId) renderSheet();
 }
 
-async function reload() {
-  try {
-    [tasks, docs, dinhKy] = await Promise.all([api.list(), api.libList().catch(() => docs), api.dkList().catch(() => dinhKy)]);
-    if (openId && !tasks.some((t) => t.id === openId)) linkedTask = await api.get(openId);
-    render();
-  }
-  catch (e) { toast("Không tải được việc: " + (e.message || e)); }
+// Giảm lưu lượng Supabase: thường chỉ tải các việc vừa đổi (theo updated_at), 10 phút tải đủ một lần
+// để bỏ việc đã xóa / ra ngoài 30 ngày. Thư viện + việc định kỳ chỉ tải lúc mở, sau khi anh sửa, hoặc 30 phút một lần.
+const FULL_EVERY = 10 * 60000, LIB_EVERY = 30 * 60000;
+let lastSync = null, lastFull = 0, lastLib = 0, reloading = null, reloadAgain = false;
+function syncMark(rows) { for (const r of rows) if (r.updated_at && (!lastSync || r.updated_at > lastSync)) lastSync = r.updated_at; }
+function mergeTasks(rows) {
+  const m = new Map(tasks.map((t) => [t.id, t]));
+  for (const r of rows) m.set(r.id, r);
+  tasks = [...m.values()].sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
 }
+async function reload({ full = false, lib = false } = {}) {
+  if (reloading) { reloadAgain = { full: full || !!reloadAgain?.full, lib: lib || !!reloadAgain?.lib }; return reloading; }
+  reloading = (async () => {
+    try {
+      const now = Date.now(), whole = full || !lastSync || now - lastFull > FULL_EVERY, withLib = lib || !lastLib || (whole && now - lastLib > LIB_EVERY);
+      const [rows, d, k] = await Promise.all([api.list(whole ? undefined : lastSync), withLib ? api.libList().catch(() => docs) : docs, withLib ? api.dkList().catch(() => dinhKy) : dinhKy]);
+      if (whole) { tasks = rows; lastSync = null; lastFull = now; } else mergeTasks(rows);
+      syncMark(rows);
+      if (withLib) { docs = d; dinhKy = k; lastLib = now; }
+      if (openId && !tasks.some((t) => t.id === openId)) linkedTask = await api.get(openId);
+      render();
+    }
+    catch (e) { toast("Không tải được việc: " + (e.message || e)); }
+  })();
+  try { await reloading; } finally { reloading = null; }
+  if (reloadAgain) { const o = reloadAgain; reloadAgain = false; await reload(o); }
+}
+// Realtime báo việc đổi: gom các báo trong 1 giây rồi tải phần đổi một lần.
+let rtTimer = null;
+function onTaskChange() { clearTimeout(rtTimer); rtTimer = setTimeout(() => { void reload(); }, 1000); }
 
 async function openTask(id) {
   if (!(Number.isSafeInteger(id) && id > 0)) return;
@@ -713,7 +738,7 @@ function wire() {
     if (e.target.closest("[data-libedit]")) { libOpen = { edit: d.id }; renderLibSheet(); return; }
     if (e.target.closest("[data-libcopy]")) { try { await navigator.clipboard.writeText(d.content); toast("Đã chép"); } catch { toast("Không chép được"); } return; }
     if (e.target.closest("[data-libdel]") && confirm(`Xóa tư liệu "${d.title}"? File đi kèm cũng bị xóa, không lấy lại được.`)) {
-      try { await api.libDelete(d); toast("Đã xóa"); libOpen = null; $("#sheet").hidden = true; await reload(); } catch (err) { toast(err.message || "Không xóa được"); }
+      try { await api.libDelete(d); toast("Đã xóa"); libOpen = null; $("#sheet").hidden = true; await reload({ lib: true }); } catch (err) { toast(err.message || "Không xóa được"); }
     }
   });
   $("#sheetBody").addEventListener("input", (e) => {
@@ -733,7 +758,7 @@ function wire() {
       const row = { brand: f.get("brand"), loai: f.get("loai"), title, content, ghim: !!f.get("ghim") };
       if (cur) row.id = cur.id;
       const saved = await api.libSave(row, hasFile ? file : null);
-      toast("Đã lưu vào Thư viện"); await reload(); libOpen = saved.id || null; if (libOpen) renderLibSheet(); else $("#sheet").hidden = true;
+      toast("Đã lưu vào Thư viện"); await reload({ lib: true }); libOpen = saved.id || null; if (libOpen) renderLibSheet(); else $("#sheet").hidden = true;
     } catch (err) { $("#libErr").textContent = err.message || "Không lưu được"; btn.disabled = false; btn.textContent = "Lưu"; }
   });
   $("#sheetBody").addEventListener("click", async (e) => {
@@ -795,7 +820,7 @@ function wire() {
         if (!confirm(`Xóa việc định kỳ "${d.title}"? Các việc đã giao trước đó vẫn giữ nguyên.`)) return;
         await api.dkDelete(d.id); toast("Đã xóa");
       }
-      await reload();
+      await reload({ lib: true });
     } catch (err) { toast(err.message || "Có lỗi"); }
   });
 
@@ -855,7 +880,7 @@ function wire() {
         await api.dkSave({ title, brand: f.get("brand"), urgency: +f.get("urgency") || 3, pipeline: flow.buoc, brief: String(f.get("brief") || "").trim(),
           lich_dang: trang.length ? { trang } : null, lap, bat: true, lan_toi: new Date(LL.nextRun(lap, Date.now())).toISOString() });
         e.target.reset(); setUrgDefault(); hint(); toast(`Đã đặt việc định kỳ: ${LL.describe(lap)}`);
-        await reload(); $("#dinhKy").scrollIntoView({ behavior: "smooth" });
+        await reload({ lib: true }); $("#dinhKy").scrollIntoView({ behavior: "smooth" });
       } catch (err) { $("#newErr").textContent = err.message || "Không lưu được"; }
       finally { btn.disabled = false; }
       return;
@@ -989,7 +1014,12 @@ function initChat() {
   $("#tonyForm").addEventListener("submit", (e) => { e.preventDefault(); const t = inp.value.trim(); if (!t) return; inp.value = ""; inp.style.height = "auto"; sendChat({ noi_dung: t }); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && chatOpen) open(false); });
   try { api.chatSubscribe(() => loadChat()); } catch {}
-  setInterval(() => { if (chatOpen || chat[chat.length - 1]?.ai === "sep") loadChat(); }, 5000);
+  let chatTick = 0;
+  setInterval(() => {
+    if (document.hidden) return;
+    chatTick++;
+    if (chat[chat.length - 1]?.ai === "sep" || (chatOpen && chatTick % 6 === 0)) loadChat();
+  }, 5000);
   loadChat();
 }
 
@@ -1000,8 +1030,8 @@ async function start() {
   await reload();
   const linkId = Number(new URLSearchParams(location.search).get("viec"));
   if (linkId > 0) await openTask(linkId);
-  api.subscribe(() => reload());
-  setInterval(reload, 60000);
+  api.subscribe(onTaskChange);
+  setInterval(() => { if (!document.hidden) void reload(); }, 60000);
   initChat();
 }
 
