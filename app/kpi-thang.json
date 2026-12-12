@@ -68,7 +68,7 @@
       "kieu": "ty_le"
     }
   ],
-  "_ghi_chu_gan": "Gắn việc vào chỉ tiêu khi việc chưa được anh chọn KPI tay. Một quy tắc khớp khi mọi điều kiện có ghi đều đúng: brand nằm trong danh sách; một trang đăng chứa một chuỗi trong 'trang'; tên/yêu cầu chứa một từ trong 'tu_khoa'; và không chứa từ nào trong 'tru'. MQL, Won, Show-up chưa tự gắn; anh chọn tay trong thẻ việc khi cần.",
+  "_ghi_chu_gan": "Gắn việc vào chỉ tiêu khi việc chưa được anh chọn KPI tay. Một quy tắc khớp khi mọi điều kiện có ghi đều đúng: brand nằm trong danh sách; một trang đăng chứa một chuỗi trong 'trang'; tên/yêu cầu chứa một từ trong 'tu_khoa'; và không chứa từ nào trong 'tru'. Tỷ lệ MQL tự gắn cho bài chuyển đổi (ưu đãi, quảng cáo, đăng ký…). Won và Show-up phụ thuộc Sales chốt và ghi hẹn nên không tự gắn; anh chọn tay trong thẻ việc khi cần.",
   "gan": [
     {
       "kpi": "hcm-eng-tiktok",
@@ -187,6 +187,51 @@
       "tu_khoa": [
         "thái hà",
         "lê văn lương"
+      ]
+    },
+    {
+      "kpi": "hcm-mql",
+      "brand": [
+        "TLG"
+      ],
+      "tu_khoa": [
+        "ưu đãi",
+        "khuyến mãi",
+        "quảng cáo",
+        "ads",
+        "đăng ký",
+        "trải nghiệm",
+        "tư vấn",
+        "giá",
+        "chuyển đổi",
+        "khai trương"
+      ]
+    },
+    {
+      "kpi": "hn-mql",
+      "brand": [
+        "HFA",
+        "HFP"
+      ],
+      "tu_khoa": [
+        "ưu đãi",
+        "khuyến mãi",
+        "quảng cáo",
+        "ads",
+        "đăng ký",
+        "trải nghiệm",
+        "tư vấn",
+        "giá",
+        "chuyển đổi",
+        "khai trương"
+      ],
+      "tru": [
+        "bình tây",
+        "phú nhuận",
+        "nguyễn trọng tuyển",
+        "ntt",
+        "web",
+        "seo"
       ]
     }
   ]

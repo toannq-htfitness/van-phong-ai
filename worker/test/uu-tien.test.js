@@ -28,8 +28,10 @@ test("nhóm theo việc anh cần làm", () => {
 
 test("gắn KPI theo trang đăng, brand, từ khóa", () => {
   assert.deepEqual(codes({ brand: "TLG", title: "Clip máy Panatta", lich_dang: { trang: ["TikTok · @thelegendgym"] } }), ["hcm-eng-tiktok", "hcm-lead-tlg"]);
-  assert.deepEqual(codes({ brand: "TLG", title: "Album khai trương", lich_dang: { trang: ["FB · The Legend Gym"] } }), ["hcm-eng-fb", "hcm-lead-tlg"]);
-  assert.deepEqual(codes({ brand: "HFA", title: "Ưu đãi Thái Hà", lich_dang: { trang: ["FB · HT Fitness Active"] } }), ["hn-eng-fb", "hn-lead-hfa"]);
+  assert.deepEqual(codes({ brand: "TLG", title: "Album hội viên", lich_dang: { trang: ["FB · The Legend Gym"] } }), ["hcm-eng-fb", "hcm-lead-tlg"]);
+  assert.deepEqual(codes({ brand: "HFA", title: "Bài tập Thái Hà", lich_dang: { trang: ["FB · HT Fitness Active"] } }), ["hn-eng-fb", "hn-lead-hfa"]);
+  assert.deepEqual(codes({ brand: "HFA", title: "Ưu đãi Thái Hà", lich_dang: { trang: ["FB · HT Fitness Active"] } }), ["hn-eng-fb", "hn-lead-hfa", "hn-mql"]);
+  assert.deepEqual(codes({ brand: "TLG", title: "Ads gói 6 tháng" }), ["hcm-eng-fb", "hcm-lead-tlg", "hcm-mql"]);
   assert.deepEqual(codes({ brand: "HFA", title: "Bài cơ sở Phú Nhuận", lich_dang: { trang: ["FB · The Legend Gym"] } }), ["hcm-eng-fb"]);
   assert.deepEqual(codes({ brand: "HFP", title: "Bài web SEO tăng cơ", lich_dang: { trang: ["Web · private.htfitness.vn"] } }), ["hn-lead-hfp"]);
   assert.deepEqual(codes({ brand: "HFP", title: "Feedback hội viên Bình Tây" }), ["hcm-eng-fb"]);
