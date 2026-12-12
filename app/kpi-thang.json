@@ -1,0 +1,193 @@
+{
+  "_ghi_chu": "Cấu trúc chỉ tiêu KPI và quy tắc gắn việc để xếp mức gấp ở Nhà Sếp. File này nằm trong kho công khai nên KHÔNG ghi trọng số, mục tiêu hay số thực tế. Trọng số và mục tiêu nằm ở tư liệu 'KPI tháng', tiến độ ở tư liệu 'Tiến độ KPI' trong Thư viện (Supabase, chỉ chủ xem được).",
+  "chi_tieu": [
+    {
+      "ma": "hcm-won",
+      "khu_vuc": "HCM",
+      "ten": "Tỷ lệ Won Hồng Bàng + Nơ Trang Long",
+      "kieu": "ty_le"
+    },
+    {
+      "ma": "hcm-mql",
+      "khu_vuc": "HCM",
+      "ten": "Tỷ lệ MQL Hồng Bàng + Nơ Trang Long",
+      "kieu": "ty_le"
+    },
+    {
+      "ma": "hcm-lead-tlg",
+      "khu_vuc": "HCM",
+      "ten": "Organic lead TLG (Hồng Bàng + Nơ Trang Long)",
+      "kieu": "cong_don"
+    },
+    {
+      "ma": "hcm-lead-ntt",
+      "khu_vuc": "HCM",
+      "ten": "Organic lead Nguyễn Trọng Tuyển",
+      "kieu": "cong_don"
+    },
+    {
+      "ma": "hcm-eng-fb",
+      "khu_vuc": "HCM",
+      "ten": "Engagement Facebook TLG + HFP Bình Tây",
+      "kieu": "ty_le"
+    },
+    {
+      "ma": "hcm-eng-tiktok",
+      "khu_vuc": "HCM",
+      "ten": "Engagement TikTok TLG",
+      "kieu": "ty_le"
+    },
+    {
+      "ma": "hn-showup",
+      "khu_vuc": "HN",
+      "ten": "Show-up Thái Hà + Lê Văn Lương",
+      "kieu": "ty_le"
+    },
+    {
+      "ma": "hn-mql",
+      "khu_vuc": "HN",
+      "ten": "MQL Thái Hà, LVL, Phố Huế, NGĐ, Times",
+      "kieu": "ty_le"
+    },
+    {
+      "ma": "hn-lead-hfp",
+      "khu_vuc": "HN",
+      "ten": "Organic lead HFP",
+      "kieu": "cong_don"
+    },
+    {
+      "ma": "hn-lead-hfa",
+      "khu_vuc": "HN",
+      "ten": "Organic lead HFA Thái Hà + Lê Văn Lương",
+      "kieu": "cong_don"
+    },
+    {
+      "ma": "hn-eng-fb",
+      "khu_vuc": "HN",
+      "ten": "Engagement Facebook HFP, HFA, HFP Times City",
+      "kieu": "ty_le"
+    }
+  ],
+  "_ghi_chu_gan": "Gắn việc vào chỉ tiêu khi việc chưa được anh chọn KPI tay. Một quy tắc khớp khi mọi điều kiện có ghi đều đúng: brand nằm trong danh sách; một trang đăng chứa một chuỗi trong 'trang'; tên/yêu cầu chứa một từ trong 'tu_khoa'; và không chứa từ nào trong 'tru'. MQL, Won, Show-up chưa tự gắn; anh chọn tay trong thẻ việc khi cần.",
+  "gan": [
+    {
+      "kpi": "hcm-eng-tiktok",
+      "trang": [
+        "TikTok · @thelegendgym"
+      ]
+    },
+    {
+      "kpi": "hcm-eng-tiktok",
+      "brand": [
+        "TLG"
+      ],
+      "tu_khoa": [
+        "tiktok"
+      ]
+    },
+    {
+      "kpi": "hcm-eng-fb",
+      "trang": [
+        "FB · The Legend Gym",
+        "FB · HFP Bình Tây"
+      ]
+    },
+    {
+      "kpi": "hcm-eng-fb",
+      "brand": [
+        "TLG"
+      ],
+      "tru": [
+        "tiktok",
+        "web"
+      ]
+    },
+    {
+      "kpi": "hcm-eng-fb",
+      "tu_khoa": [
+        "bình tây"
+      ]
+    },
+    {
+      "kpi": "hcm-lead-tlg",
+      "brand": [
+        "TLG"
+      ]
+    },
+    {
+      "kpi": "hcm-lead-tlg",
+      "tu_khoa": [
+        "hồng bàng",
+        "nơ trang long"
+      ]
+    },
+    {
+      "kpi": "hcm-lead-ntt",
+      "tu_khoa": [
+        "nguyễn trọng tuyển",
+        "ntt"
+      ]
+    },
+    {
+      "kpi": "hn-eng-fb",
+      "trang": [
+        "FB · HT Fitness Private",
+        "FB · HFP Times",
+        "FB · HT Fitness Active"
+      ]
+    },
+    {
+      "kpi": "hn-eng-fb",
+      "brand": [
+        "HFP",
+        "HFA"
+      ],
+      "tru": [
+        "bình tây",
+        "phú nhuận",
+        "web",
+        "seo",
+        "tiktok",
+        "nguyễn trọng tuyển",
+        "ntt"
+      ]
+    },
+    {
+      "kpi": "hn-lead-hfp",
+      "brand": [
+        "HFP"
+      ],
+      "tru": [
+        "bình tây",
+        "nguyễn trọng tuyển",
+        "ntt"
+      ]
+    },
+    {
+      "kpi": "hn-lead-hfp",
+      "tu_khoa": [
+        "phố huế",
+        "nguyễn gia định",
+        "times city"
+      ]
+    },
+    {
+      "kpi": "hn-lead-hfa",
+      "brand": [
+        "HFA"
+      ],
+      "tru": [
+        "phú nhuận",
+        "nguyễn trọng tuyển",
+        "ntt"
+      ]
+    },
+    {
+      "kpi": "hn-lead-hfa",
+      "tu_khoa": [
+        "thái hà",
+        "lê văn lương"
+      ]
+    }
+  ]
+}

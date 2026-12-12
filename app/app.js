@@ -2,9 +2,13 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const CFG = window.VP_CONFIG || {};
-const WF = window.VPWorkflow;
+const WF = window.VPWorkflow, UT = window.VPUuTien;
 const selectedWork = new Map();
 let workFilter = "all";
+// Cấu trúc KPI (app/kpi-thang.json, không có số) + trọng số và tiến độ từ Thư viện (tư liệu "KPI tháng", "Tiến độ KPI").
+// Thiếu tư liệu thì điểm KPI = 0, chỉ tính theo hạn và mức khẩn.
+let KPI_BASE = null;
+const kpiNow = () => UT.config(KPI_BASE, docs);
 let workQuery = ""; // ô tìm ở Nhà Sếp
 const DEMO = !CFG.supabaseUrl || !CFG.supabaseAnonKey || new URLSearchParams(location.search).has("demo");
 
@@ -302,6 +306,15 @@ function renderDangXuLy() {
 }
 setInterval(() => { if (tab === "sep") renderDangXuLy(); }, 5000);
 
+// Dòng nhắc bộ KPI đang dùng để chấm điểm (nói rõ khi là bản chưa duyệt hoặc không phải tháng này).
+function kpiNote(now, k) {
+  if (k.set?._loi) return `<p class="kpi-note">Tư liệu “KPI tháng” trong Thư viện không đọc được (nội dung cần là một khối JSON), điểm chỉ tính theo hạn và mức khẩn.</p>`;
+  if (!k.cfg) return `<p class="kpi-note">Thư viện chưa có tư liệu “KPI tháng”, điểm chỉ tính theo hạn và mức khẩn.</p>`;
+  const KPI = k.cfg, D = k.dat, p = UT.monthPace(now), stale = KPI.ky && KPI.ky !== p.ky;
+  const dat = D?.cap_nhat ? `Tiến độ cập nhật ${esc(WF.stamp(D.cap_nhat))}.` : "Chưa có số tiến độ, mọi chỉ tiêu coi như đúng nhịp.";
+  return `<p class="kpi-note">Điểm KPI theo ${esc(KPI.bo || "bộ KPI tháng")}${KPI.trang_thai ? `: <b>${esc(KPI.trang_thai)}</b>` : ""} ${dat}${stale ? ` <b>Tư liệu KPI tháng là của kỳ ${esc(KPI.ky)}, chưa cập nhật cho tháng này.</b>` : ""}</p>`;
+}
+
 function renderSep() {
   const now = Date.now(), vis = visible();
   const count = vis.filter((t) => t.status === "cho-sep").length;
@@ -313,14 +326,10 @@ function renderSep() {
   const byId = new Map(vis.map((t) => [t.id, t]));
   const stages = new Map(vis.map((t) => [t.id, WF.stage(t)]));
   const stageOf = (id) => stages.get(id);
-  const groups = [
-    { id: "all", label: "Tất cả", rows },
-    { id: "early", label: "Cần xử lý sớm", rows: rows.filter((r) => r.early) },
-    { id: "today", label: "Có thể hoàn thành hôm nay", rows: rows.filter((r) => !r.early) },
-    // Việc đã qua bước đầu: cần duyệt đầu ra / phiếu, đang sửa, đang hoàn thiện — gom một chỗ, việc cần anh lên trước.
-    { id: "flow", label: "Đang trong quy trình", rows: rows.filter((r) => stageOf(r.id)).sort((a, b) => stageOf(a.id).rank - stageOf(b.id).rank) },
-  ];
-  const shown = groups.find((g) => g.id === workFilter) || groups[0];
+  // 7 nhóm theo việc anh cần làm; trong nhóm xếp theo điểm 40% hạn + 40% KPI + 20% mức khẩn.
+  const kpi = kpiNow(), parts = UT.arrange(rows, byId, kpi.cfg, kpi.dat, now).filter((g) => g.rows.length);
+  const all = { id: "all", label: "Tất cả", rows: parts.flatMap((g) => g.rows) };
+  const shown = parts.find((g) => g.id === workFilter) || all;
   const table = (rs) => rs.length ? `<div class="work-scroll"><table class="work-table" aria-label="Việc theo thứ tự ưu tiên"><thead><tr>${columns.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${
     rs.map((r) => {
       const pick = r.kind === "lam" && r.canApprove ? `<input type="checkbox" aria-label="Chọn ${r.code}" data-pick-work="${r.id}" ${selectedWork.has(r.id) ? "checked" : ""}>` : "";
@@ -328,8 +337,10 @@ function renderSep() {
       const buttons = actions.map((a) =>
         `<button type="button" class="${a.primary ? "primary" : "ghost"} small" data-work-action="${a.action}" data-id="${r.id}" data-gate="${r.gate}" aria-label="${esc(a.label)} ${r.code}">${esc(a.label)}</button>`).join("");
       const st = stageOf(r.id);
-      const marker = (st ? `<small class="stage-tag s${st.rank}">${esc(st.label)}</small>` : "") + (r.early ? '<small>Cần xử lý sớm</small>' : "");
-      const cells = [`${pick}<button class="ghost small" data-open="${r.id}">${r.code}</button><small class="work-priority wp${r.priority}">${r.priority <= 4 ? `P${r.priority} · ` : ""}${esc(r.priorityLabel)}</small>`,
+      const u = r.uu, m = u?.metric;
+      const marker = (st ? `<small class="stage-tag s${st.rank}">${esc(st.label)}</small>` : "") + (r.early ? '<small>Cần xử lý sớm</small>' : "") +
+        (m ? `<small class="kpi-tag" title="${esc(m.ten)} · mục tiêu ${esc(m.muc_tieu)} · ${esc(u.note || "")}">KPI ${esc(m.khu_vuc)}: ${esc(m.ten)} · ${m.trong_so}%${m.tay ? "" : " (tự đoán)"}${u.note && u.note !== "chưa có số tiến độ" ? " · " + esc(u.note) : ""}</small>` : "");
+      const cells = [`${pick}<button class="ghost small" data-open="${r.id}">${r.code}</button><small class="work-priority wp${r.priority}" title="Hạn ${u?.han ?? 0} · KPI ${u?.kpi ?? 0} · Mức khẩn ${u?.khan ?? 0} (40% · 40% · 20%)">${u ? `${u.score} điểm · ` : ""}${esc(r.priorityLabel)}</small>`,
         esc(r.brand), `<button class="work-title" data-open="${r.id}">${esc(r.title)}</button>${marker}`,
         `${r.status === "dang-lam" ? `<b class="doing-tag">▶ Đang làm · ${esc(roomName(byId.get(r.id).room))} · ${esc(runFor(byId.get(r.id)))}</b>${progBar(WF.runProgress(byId.get(r.id), tasks, now).pct, WF.runProgress(byId.get(r.id), tasks, now).note)}` : actions.some((a) => a.label === r.action) ? "" : esc(r.action)}${r.alert ? `<small class="work-alert">${esc(r.alert)}</small>` : ""}${buttons ? `<div class="work-row-actions">${buttons}</div>` : ""}`,
         `${esc(WF.stamp(r.next))}${r.proposed ? "<small>Đề xuất</small>" : ""}`, esc(WF.stamp(r.post))];
@@ -337,10 +348,12 @@ function renderSep() {
     }).join("")}</tbody></table></div>` : '<p class="empty">Không có việc.</p>';
   $("#view-sep").innerHTML = `<div class="sec-title"><h2>Nhà Sếp</h2><small>${count} việc chờ anh</small></div>
     <div id="dangXuLy"></div>
-    <div class="work-toolbar"><button class="primary small" data-work-batch ${selectedWork.size ? "" : "disabled"}>Duyệt để làm (${selectedWork.size})</button><small>Thứ tự: Gấp → Cao → Thường → Thấp → Đã dời</small></div>
+    <div class="work-toolbar"><button class="primary small" data-work-batch ${selectedWork.size ? "" : "disabled"}>Duyệt để làm (${selectedWork.size})</button><small>Trong mỗi nhóm: điểm cao lên trước · 40% hạn, 40% KPI, 20% mức khẩn</small></div>
+    ${kpiNote(now, kpi)}
     <div class="work-search"><input type="search" id="workSearch" placeholder="Tìm việc: mã (18), tên, brand, phòng…" aria-label="Tìm việc" value="${esc(workQuery)}" autocomplete="off">${workQuery ? `<button type="button" class="ghost small" data-work-clear>Xóa</button>` : ""}</div>
-    <div class="work-filters" role="group" aria-label="Lọc nhóm việc">${groups.map((g) => `<button type="button" class="${g.id === shown.id ? "primary" : "ghost"} small" data-work-filter="${g.id}" aria-pressed="${g.id === shown.id}">${g.label} (${g.rows.length})</button>`).join("")}</div>
-    <section class="work-section">${table(shown.rows)}</section>${doneMatches(vis)}${workQuery ? "" : renderThuKy(vis, now)}`;
+    <div class="work-filters" role="group" aria-label="Lọc nhóm việc">${[all, ...parts].map((g) => `<button type="button" class="${g.id === shown.id ? "primary" : "ghost"} small" data-work-filter="${g.id}" aria-pressed="${g.id === shown.id}">${g.label} (${g.rows.length})</button>`).join("")}</div>
+    ${shown.id === "all" ? (parts.length ? parts.map((g) => `<section class="work-section"><h3 class="sub">${esc(g.label)} (${g.rows.length}) <small class="muted">${esc(g.hint)}</small></h3>${table(g.rows)}</section>`).join("") : '<p class="empty">Không có việc.</p>')
+      : `<section class="work-section"><p class="muted">${esc(shown.hint)}</p>${table(shown.rows)}</section>`}${doneMatches(vis)}${workQuery ? "" : renderThuKy(vis, now)}`;
   renderDangXuLy();
 }
 
@@ -544,6 +557,13 @@ function renderSheet() {
     <button class="ghost small" data-a="saveprep">Lưu mốc chuẩn bị</button>
     ${t.pipeline.includes("dang-bai") && !t.outputs?.["dang-bai-lich"] && !(t.pipeline[t.step] === "dang-bai-lich") ? `<label>Đổi giờ đăng (giờ máy)<input id="newPostAt" type="datetime-local" value="${t.lich_dang?.gio ? esc(localInput(new Date(t.lich_dang.gio))) : ""}"></label><button class="ghost small" data-a="savepost">Lưu giờ đăng mới</button>` : ""}
     </details>`;
+  const KPI = kpiNow().cfg;
+  if (canPrep && KPI?.chi_tieu?.length) {
+    const cur = UT.metricsFor(t, KPI), set = t.outputs?._kpi, pick = set === undefined || set === null ? "auto" : [].concat(set)[0] || "none";
+    h += `<details class="block"><summary>KPI tháng: ${cur.length ? esc(cur.map((m) => `${m.khu_vuc} ${m.ten}`).join("; ")) : "chưa gắn"}${set === undefined || set === null ? (cur.length ? " (tự đoán)" : "") : " (anh chọn)"}</summary>
+      <label>Gắn việc vào chỉ tiêu<select id="kpiPick"><option value="auto"${pick === "auto" ? " selected" : ""}>Tự đoán theo brand, trang đăng, tên việc</option><option value="none"${pick === "none" ? " selected" : ""}>Không gắn KPI</option>${KPI.chi_tieu.map((m) => `<option value="${esc(m.ma)}"${pick === m.ma ? " selected" : ""}>${esc(m.khu_vuc)} · ${esc(m.ten)} · ${m.trong_so}%</option>`).join("")}</select></label>
+      <button class="ghost small" data-a="savekpi">Lưu KPI</button></details>`;
+  }
   const ticket = t.outputs?.["dang-bai"];
   if (ticket?.phieu?.bai?.length) h += `<div class="block"><h3>Chi tiết phiếu đăng · ${esc(WF.stamp(ticket.at))}</h3>
     ${ticket.phieu.bai.map((b) => `<details open><summary>${esc(b.trang)} · ${esc(WF.stamp(b.gio || b.gio_dang))}</summary>
@@ -782,6 +802,10 @@ function wire() {
       const prep = { ...t.outputs?._prep, quay_at: asISO("#prepShoot"), source_at: asISO("#prepSourceAt"),
         source: $("#prepSource").value.trim(), source_owner: $("#prepOwner").value.trim() };
       return act((x) => api.update(x.id, { outputs: { ...x.outputs, _prep: prep } }, cas(x)), t, "Đã lưu mốc chuẩn bị");
+    }
+    if (b.dataset.a === "savekpi") {
+      const v = $("#kpiPick").value, kpi = v === "auto" ? null : v === "none" ? [] : [v];
+      return act((x) => api.update(x.id, { outputs: { ...x.outputs, _kpi: kpi } }, cas(x)), t, "Đã lưu KPI cho việc");
     }
     if (b.dataset.a === "savepost") {
       const when = $("#newPostAt").value ? new Date($("#newPostAt").value).getTime() : NaN;
@@ -1037,6 +1061,8 @@ async function start() {
 
 (async function boot() {
   META = await (await fetch("rooms.json", { cache: "no-cache" })).json();
+  const json = (f) => fetch(f, { cache: "no-cache" }).then((r) => r.ok ? r.json() : null).catch(() => null);
+  KPI_BASE = await json("kpi-thang.json");
   for (const r of META.phong) ROOMS[r.ma] = r;
   fillForm(); wire();
   $("#mode").hidden = !DEMO;

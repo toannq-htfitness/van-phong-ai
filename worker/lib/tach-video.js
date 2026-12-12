@@ -79,7 +79,7 @@ function plan(t, stepAt, editRoom = "edit-video") {
   if (!vids.length) throw new Error("Phòng Edit video chưa có file video thành phẩm (.mp4) để tách");
   const prefix = (t.pipeline || []).slice(0, stepAt);
   const DAY = 864e5, gio = t.lich_dang && Date.parse(t.lich_dang.gio);
-  const keep = Object.fromEntries(Object.entries(t.outputs || {}).filter(([k]) => !k.startsWith("_") || ["_prep", "_sources"].includes(k)));
+  const keep = Object.fromEntries(Object.entries(t.outputs || {}).filter(([k]) => !k.startsWith("_") || ["_prep", "_sources", "_kpi"].includes(k)));
   return vids.map((v, i) => {
     const { text, hasCaption } = textFor(o.text, v, i, vids.length);
     const tail = hasCaption ? TAIL_CAPTION : TAIL_NO_CAPTION;
