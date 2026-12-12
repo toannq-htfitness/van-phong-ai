@@ -475,8 +475,9 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
           try { f.storage = await store.upload(`${upDir}/${name}`, fs.readFileSync(p), MIME[name.split(".").pop().toLowerCase()]); }
           catch (e) { log(`  không tải được ảnh ${name}: ${e.message}`); }
         }
-        // Video preview lên app để Sếp xem / duyệt trên điện thoại (Supabase Free: tối đa 50 MB một file). Duyệt xong worker xóa.
-        if (isPreviewVid(name) && fs.statSync(p).size < 45 * 1024 * 1024) {
+        // Video preview lên app để Sếp xem / duyệt trên điện thoại. Duyệt xong worker xóa. Chỉ tải bản nhẹ (mặc định ≤ 15 MB)
+        // để bớt lưu lượng gói Free; bản nặng hơn Sếp vẫn xem qua Telegram (≤ 49 MB) hoặc trên PC.
+        if (isPreviewVid(name) && fs.statSync(p).size <= (cfg.previewUploadMaxMb ?? 15) * 1048576) {
           try { f.storage = await store.upload(`${upDir}/${name}`, fs.readFileSync(p), /\.mov$/i.test(name) ? "video/quicktime" : "video/mp4"); }
           catch (e) { log(`  không tải được preview ${name}: ${e.message}`); }
         }
@@ -1407,7 +1408,8 @@ ${esc(list)}
   };
   async function appChat() {
     if (!store.chatPending) return;
-    for (const row of await store.chatPending()) {
+    const rows = await store.chatPending();
+    for (const row of rows) {
       if (!(await store.chatClaim(row.id))) continue;
       const send = toApp("app");
       const job = channel.run({ send }, async () => {
@@ -1424,6 +1426,7 @@ ${esc(list)}
       });
       bg(job);
     }
+    return rows.length;
   }
   // Tin Telegram Sếp nhắn Tony: vẫn trả lời qua Telegram, đồng thời ghi vào khung chat app để xem lại.
   function viaTelegram(text, fn) {

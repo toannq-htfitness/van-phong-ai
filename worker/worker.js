@@ -125,12 +125,16 @@ async function main() {
   const tk = safe("thư ký", engine.secretary);
   await tk();
   setInterval(tk, 5 * 60000);
-  // Khung chat Tony trong app: quét tin mới mỗi 4 giây. Chưa tạo bảng tony_chat thì báo một lần, thử lại sau 10 phút.
-  let chatOffUntil = 0;
+  // Khung chat Tony trong app: đang trò chuyện (có tin trong 5 phút gần nhất) thì quét 4 giây một lần, còn lại 20 giây
+  // (trước đây luôn 4 giây ≈ 900 lần/giờ). Chưa tạo bảng tony_chat thì báo một lần, thử lại sau 10 phút.
+  let chatOffUntil = 0, chatLast = 0, chatNext = 0, chatBusy = false;
   setInterval(async () => {
-    if (Date.now() < chatOffUntil) return;
-    try { await engine.appChat(); }
+    const t = Date.now();
+    if (chatBusy || t < chatOffUntil || t < chatNext) return;
+    chatBusy = true;
+    try { if (await engine.appChat()) chatLast = Date.now(); }
     catch (e) { chatOffUntil = Date.now() + 10 * 60000; log(`[chat Tony] ${/tony_chat|PGRST205|404/.test(e.message) ? "chưa có bảng tony_chat: chạy supabase/tony-chat.sql trong Supabase" : e.message}`); }
+    finally { chatBusy = false; chatNext = Date.now() + (Date.now() - chatLast < 5 * 60000 ? 0 : 16000); }
   }, 4000);
   // Kết nối Google (claude.ai) của các phòng: kiểm tra lúc mở và mỗi 3 giờ. Hỏng → báo Sếp MỘT lần kèm cách sửa; có lại → báo.
   let gBad = false;

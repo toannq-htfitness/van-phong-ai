@@ -579,7 +579,7 @@ function renderSheet() {
     const o = t.outputs[r], imgs = (o.files || []).filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
     const vids = (o.files || []).filter((f) => f.storage && /\.(mp4|mov)$/i.test(f.name));
     h += `<div class="block"><h3><span>Kết quả · ${esc(roomName(r))}</span><button class="ghost small" data-copy="${esc(r)}">Chép chữ</button></h3>
-      ${vids.map((f) => `<div class="vid"><video data-vid="${esc(f.storage)}" controls playsinline preload="metadata" style="width:100%;max-height:70vh;background:#000;border-radius:8px"></video><div class="files">${esc(f.name)}</div></div>`).join("")}
+      ${vids.map((f) => `<div class="vid"><button class="ghost small" data-play>▶ Xem video</button><video data-vid="${esc(f.storage)}" controls playsinline preload="none" hidden style="width:100%;max-height:70vh;background:#000;border-radius:8px"></video><div class="files">${esc(f.name)}</div></div>`).join("")}
       <div class="md clamp" data-md>${md(o.text || "")}</div><button class="ghost small" data-more>Xem hết</button>
       ${imgs.length ? `<div class="imgs">${imgs.map((f) => `<a data-img="${esc(f.storage || "")}" target="_blank" rel="noopener"><img alt="${esc(f.name)}" loading="lazy"></a>`).join("")}</div>` : ""}
       ${(o.files || []).length ? `<div class="files">File trên PC: ${(o.files || []).map((f) => esc(f.local || f.name)).join(" · ")}</div>` : ""}
@@ -605,14 +605,19 @@ function renderSheet() {
   if ((briefOpen || briefDraft) && $("#briefEdit")) { $("#briefEdit").hidden = false; $("#briefView") && ($("#briefView").hidden = true); const eb = body.querySelector('[data-a="editbrief"]'); if (eb) eb.hidden = true; }
   if (card && same) card.scrollTop = scroll;
   if (focus) { const el = document.getElementById(focus.id); if (el && body.contains(el)) { el.focus({ preventScroll: true }); try { el.setSelectionRange(focus.a, focus.b); } catch { /* ô không có con trỏ */ } } }
-  $("#sheetBody").querySelectorAll("video[data-vid]").forEach((v) => { const old = oldVids.get(v.dataset.vid); if (old) { v.replaceWith(old); } });
+  $("#sheetBody").querySelectorAll("video[data-vid]").forEach((v) => { const old = oldVids.get(v.dataset.vid); if (old) { v.replaceWith(old); const b = old.parentElement?.querySelector("[data-play]"); if (b) b.hidden = true; } });
   $("#sheet").hidden = false;
   $("#sheetBody").querySelectorAll("[data-ticket-storage]").forEach(async (el) => {
     const url = await api.imageUrl(el.dataset.ticketStorage); if (url) el.href = url; else el.textContent += " (chưa mở được, xem bản PC)";
   });
-  $("#sheetBody").querySelectorAll("video[data-vid]:not([src])").forEach(async (v) => {
-    const url = await api.imageUrl(v.dataset.vid); if (url) v.src = url; else v.replaceWith(Object.assign(document.createElement("div"), { className: "files", textContent: "Bản preview đã xóa sau khi duyệt hoặc chưa tải lên — xem bản trên PC." }));
-  });
+  // Video chỉ tải khi anh bấm xem: mở chi tiết việc không còn kéo video từ Supabase (lưu lượng gói Free).
+  $("#sheetBody").querySelectorAll("[data-play]").forEach((b) => b.addEventListener("click", async () => {
+    const v = b.parentElement.querySelector("video[data-vid]"); if (!v) return;
+    b.disabled = true;
+    const url = await api.imageUrl(v.dataset.vid);
+    if (!url) { b.replaceWith(Object.assign(document.createElement("div"), { className: "files", textContent: "Bản preview đã xóa sau khi duyệt hoặc chưa tải lên — xem trên Telegram hoặc bản trên PC." })); return; }
+    b.hidden = true; v.hidden = false; v.src = url; v.play().catch(() => {});
+  }));
   $("#sheetBody").querySelectorAll("[data-img]").forEach(async (a) => {
     const url = a.dataset.img && await api.imageUrl(a.dataset.img);
     if (url) { a.href = url; a.querySelector("img").src = url; }

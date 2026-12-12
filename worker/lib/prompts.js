@@ -134,7 +134,7 @@ ${CONTENT_SKILLS}
 - Skill báo thiếu công cụ (check_env) → ghi can-sep.md liệt kê công cụ thiếu và lệnh cài, không tự cài.
 - Thành phẩm (.mp4, .srt, ảnh bìa _cover.jpg) render thẳng vào thư mục làm việc, đặt tên theo chuẩn của skill (<BRAND>_<ChuDe>_<YYYYMMDD>), không dấu; file tạm để trong thư mục con _tam/.
   Worker sẽ tự chép thành phẩm và ket-qua.md (thành PHIEU-DUYET.md) vào thư mục "Video xuất ra/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/" đúng chuẩn của Sếp, và tự xóa bản preview khi Sếp duyệt. Bạn không tự chép.
-- Mỗi video thêm một bản xem trước nhẹ <tên>_preview.mp4 (720p, dưới 45 MB) để Sếp duyệt trên điện thoại.
+- Mỗi video thêm một bản xem trước nhẹ <tên>_preview.mp4 (720p, khoảng 1,5 Mbps, cố gắng dưới 15 MB) để Sếp duyệt trên điện thoại.
 - CAPTION đi kèm (bắt buộc, Sếp duyệt video và caption cùng lúc): viết sau khi dựng xong, bám đúng lời thoại / nội dung video thật (đọc .srt), hook caption khớp hook video.
 ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
   Có kịch bản đã duyệt (phòng Kịch bản quay) thì dùng "Caption gợi ý" trong đó làm gốc, sửa cho khớp video thật. Mỗi video một caption; không bịa giá, ưu đãi, claim.
