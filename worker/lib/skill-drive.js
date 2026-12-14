@@ -84,4 +84,22 @@ function pushMissing({ skillsRoot, dest, names = DEFAULT_SYNC }) {
   return pushSkills({ skillsRoot, dest, names: names.filter((n) => !have.has(`${n}.skill`)) });
 }
 
-module.exports = { pushSkills, pushMissing, skillDriveDir, findDriveDir, zip, DEFAULT_SUB, DEFAULT_SYNC };
+// Dọn bản trùng: trong thư mục (gồm thư mục con) có nhiều file <tên>.skill cùng tên thì giữ bản sửa gần nhất,
+// xóa các bản cũ (trên ổ Drive for desktop, xóa = vào Thùng rác Drive 30 ngày). Chỉ đụng file .skill.
+function dedupe(dir) {
+  const removed = [];
+  if (!dir || !fs.existsSync(dir)) return removed;
+  const all = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.isFile() && e.name.endsWith(".skill")) { const st = fs.statSync(p); all.push({ p, ten: e.name, t: Math.max(st.mtimeMs, st.birthtimeMs || 0) }); }; } };
+  walk(dir);
+  const groups = new Map();
+  for (const f of all) groups.set(f.ten, [...(groups.get(f.ten) || []), f]);
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    list.sort((a, b) => b.t - a.t);
+    for (const old of list.slice(1)) { try { fs.unlinkSync(old.p); removed.push(old.p.split(path.sep).join("/")); } catch { /* bỏ qua */ } }
+  }
+  return removed;
+}
+
+module.exports = { pushSkills, pushMissing, dedupe, skillDriveDir, findDriveDir, zip, DEFAULT_SUB, DEFAULT_SYNC };

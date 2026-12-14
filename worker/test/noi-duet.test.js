@@ -125,3 +125,21 @@ test("skill drive: tự tìm thư mục trên ổ Drive của tài khoản thứ
   assert.equal(SkillDrive.skillDriveDir({ driveRoot: g, skillDriveDir: "X:/tay" }, [g, h]), "X:/tay");
   assert.equal(SkillDrive.skillDriveDir({ driveRoot: g }, [g]), "", "không có ổ toannq thì không đẩy, không rơi vào G:");
 });
+
+test("skill drive: dọn bản .skill trùng tên, giữ bản mới nhất, không đụng file khác", (t) => {
+  const SkillDrive = require("../lib/skill-drive");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skill-drive4-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const a = path.join(root, "Ảnh - Video"), b = path.join(root, "Hồ sơ");
+  fs.mkdirSync(a, { recursive: true }); fs.mkdirSync(b, { recursive: true });
+  const w = (p, c, sec) => { fs.writeFileSync(p, c); const d = new Date(Date.UTC(2026, 11, 14, 0, 0, sec)); fs.utimesSync(p, d, d); };
+  w(path.join(a, "image-design.skill"), "cũ", 1); w(path.join(b, "image-design.skill"), "mới", 9);
+  w(path.join(a, "long.skill"), "một", 1); w(path.join(b, "ghi-chu.md"), "x", 1); w(path.join(a, "ghi-chu.md"), "y", 9);
+  const r = SkillDrive.dedupe(root);
+  assert.equal(r.length, 1);
+  assert.ok(!fs.existsSync(path.join(a, "image-design.skill")));
+  assert.equal(fs.readFileSync(path.join(b, "image-design.skill"), "utf8"), "mới");
+  assert.ok(fs.existsSync(path.join(a, "long.skill")) && fs.existsSync(path.join(b, "ghi-chu.md")) && fs.existsSync(path.join(a, "ghi-chu.md")));
+  assert.deepEqual(SkillDrive.dedupe(path.join(root, "khong-co")), []);
+});
+

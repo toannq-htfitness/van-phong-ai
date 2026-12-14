@@ -18,6 +18,8 @@ const DEFAULTS = {
   agentDocsRoot: path.join(require("os").homedir(), "Documents", "AI Agent"), // sổ tay agent từng brand (rooms.json → so_tay)
   driveRoot: "G:/Drive của tôi", // ổ Google Drive for desktop: phòng video / đăng bài chỉ nhận việc khi ổ này có
   skillDriveDir: "",          // MỘT thư mục Drive chứa skill (.skill), bản mới ghi đè bản cũ; trống = tự tìm "Skill Claude (đầy đủ)" trên ổ Drive của toannq
+  // Thư mục skill dùng chung bên Drive vp (bản đã lọc Step Up): worker dọn bản .skill trùng tên, giữ bản mới nhất.
+  skillVpDir: "G:/Drive của tôi/[HT Fitness] Marketing/HT FITNESS VIỆT NAM/CONTENT/SKILL",
   driveLauncher: "C:/Program Files/Google/Drive File Stream/launch.bat", // tự mở Google Drive khi ổ chưa có
   // Thư mục Drive chứa brief quay tháng: HT (HFP / HFA / TLG / HFI) và Step Up (tài khoản riêng).
   briefFolders: { HT: "18uvVXW1XJFO-yXIdNHVXopXw8OZwyRKH", STEPUP: "12ItmHQ4tO8YMRWrCAK2OGdqSyqDVeM-3" },
