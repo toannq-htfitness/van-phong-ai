@@ -17,6 +17,7 @@ const DEFAULTS = {
   imageExportRoot: path.join(require("os").homedir(), "Pictures", "CLAUDE DESIGN", "Ảnh final"), // thành phẩm ảnh: <YYMMDD>-<BRAND>-<chủ-đề>/
   agentDocsRoot: path.join(require("os").homedir(), "Documents", "AI Agent"), // sổ tay agent từng brand (rooms.json → so_tay)
   driveRoot: "G:/Drive của tôi", // ổ Google Drive for desktop: phòng video / đăng bài chỉ nhận việc khi ổ này có
+  skillDriveDir: "",          // MỘT thư mục Drive chứa skill (.skill), bản mới ghi đè bản cũ; trống = <driveRoot>/Toon's Office/Skills
   driveLauncher: "C:/Program Files/Google/Drive File Stream/launch.bat", // tự mở Google Drive khi ổ chưa có
   // Thư mục Drive chứa brief quay tháng: HT (HFP / HFA / TLG / HFI) và Step Up (tài khoản riêng).
   briefFolders: { HT: "18uvVXW1XJFO-yXIdNHVXopXw8OZwyRKH", STEPUP: "12ItmHQ4tO8YMRWrCAK2OGdqSyqDVeM-3" },
@@ -58,7 +59,7 @@ function loadConfig(file = path.join(ROOT, "config.json")) {
 function loadRooms() {
   const j = JSON.parse(fs.readFileSync(path.join(ROOT, "..", "app", "rooms.json"), "utf8"));
   const rooms = {};
-  for (const r of j.phong) rooms[r.ma] = { name: r.ten, enabled: !!r.bat, human: !!r.nguoi, internal: !!r.noi_bo };
+  for (const r of j.phong) rooms[r.ma] = { name: r.ten, enabled: !!r.bat, human: !!r.nguoi, internal: !!r.noi_bo, external: r.ngoai || null };
   const brands = Object.fromEntries(j.thuong_hieu.map((b) => [b.ma, b.ten]));
   const urgency = Object.fromEntries(j.muc_khan.map((m) => [m.so, m.ten]));
   const docTypes = j.loai_tu_lieu || [];

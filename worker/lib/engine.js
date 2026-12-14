@@ -17,6 +17,7 @@ const Tony = require("./tony");
 const { buildTicket } = require("./phieu");
 const { excerpt, KPI_SECTIONS } = require("./sotay");
 const { planFlows } = require("./plan");
+const SkillDrive = require("./skill-drive");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const VID = /\.(mp4|mov)$/i;
@@ -73,9 +74,10 @@ const SAVE_DOC = {
   "ke-hoach-thang": { loai: "ke-hoach", ten: "Kế hoạch tháng" },
   "xu-huong": { loai: "nghien-cuu", ten: "Xu hướng tuần" },
   "hoc-kien-thuc": { loai: "kien-thuc", ten: "Bài học nghề content" },
+  "ghi-hop": { loai: "quyet-dinh", ten: "Biên bản họp" },
 };
 // Phòng tạo ke-hoach.json (tach-viec đọc file của phòng gần nhất trước nó trong quy trình).
-const PLAN_ROOMS = new Set(["lap-ke-hoach", "xu-huong", "ke-hoach-thang"]);
+const PLAN_ROOMS = new Set(["lap-ke-hoach", "xu-huong", "ke-hoach-thang", "ghi-hop"]);
 
 function isEmptyPlan(raw) {
   try {
@@ -99,6 +101,9 @@ const INTERNAL = {
       if (!PLAN_ROOMS.has(r)) continue;
       const f = ((t.outputs && t.outputs[r] && t.outputs[r].files) || []).find((x) => x.name === "ke-hoach.json");
       file = f && f.local && fs.existsSync(f.local) ? f.local : path.join(path.dirname(dir), r, "ke-hoach.json");
+      // Kết quả do Claude Duet ghi thẳng vào Supabase không có file trên máy: kế hoạch nằm ở outputs[phòng].ke_hoach.
+      const inline = t.outputs && t.outputs[r] && t.outputs[r].ke_hoach;
+      if (!fs.existsSync(file) && inline != null) { file = path.join(dir, "ke-hoach.json"); fs.writeFileSync(file, typeof inline === "string" ? inline : JSON.stringify(inline)); }
       break;
     }
     if (!file || !fs.existsSync(file)) throw new Error("Phòng lập kế hoạch chưa tạo ke-hoach.json. Yêu cầu phòng làm lại.");
@@ -198,7 +203,9 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     catch (e) { log(`[tony] không ghi được sổ hạn mức: ${e.message}`); }
   };
 
-  const workerRooms = () => Object.keys(rooms).filter((k) => rooms[k].enabled && !rooms[k].human && (ROOM_TASK[k] || INTERNAL[k]));
+  // Phòng "ngoai" (vd. "duet"): việc vẫn nằm trên bảng chính, nhưng Claude Duet làm và ghi kết quả vào Supabase
+  // (docs/NOI-DUET.md). Worker không nhận việc ở phòng này; phòng vẫn tính là mở cho kế hoạch và việc định kỳ.
+  const workerRooms = () => Object.keys(rooms).filter((k) => rooms[k].enabled && !rooms[k].human && !rooms[k].external && (ROOM_TASK[k] || INTERNAL[k]));
   const isChrome = (r) => !!(ROOM_TASK[r] && ROOM_TASK[r].chrome);
   const iso = (ms) => new Date(ms).toISOString();
   const vnDate = (ms, o) => new Date(ms).toLocaleString("vi-VN", { timeZone: cfg.timezone || "Asia/Ho_Chi_Minh", ...o });
@@ -500,6 +507,16 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         try { exported = exportOutput(room, exRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export); log(`  thành phẩm → ${exported.dir}`); }
         catch (e) { log(`  không chép được thành phẩm vào ${exRoot}: ${e.message}`); }
       }
+      // Cập nhật skill xong: đẩy bản mới lên MỘT thư mục Drive thống nhất, ghi đè bản cũ (skill-drive.js).
+      let skillDrive = null;
+      if (room === "cap-nhat-skill") {
+        const list = readJ(path.join(dir, "skill-da-sua.json"), null);
+        const names = Array.isArray(list) ? list : list && Array.isArray(list.skill) ? list.skill : [];
+        if (names.length) {
+          try { skillDrive = SkillDrive.pushSkills({ skillsRoot: cfg.skillsRoot || path.join(require("os").homedir(), ".claude", "skills"), dest: SkillDrive.skillDriveDir(cfg), names }); skillDrive.thu_muc = SkillDrive.skillDriveDir(cfg).split(path.sep).join("/"); log(`  skill → ${skillDrive.thu_muc}: ${skillDrive.done.map((x) => x.ten).join(", ") || "không có"}`); }
+          catch (e) { log(`  không đẩy được skill lên Drive: ${e.message}`); skillDrive = { done: [], skipped: names.map((n) => ({ ten: n, ly_do: e.message })) }; }
+        }
+      }
       let posts = null, phieu = null;
       if (room === "dang-bai") phieu = readJ(path.join(dir, "phieu.json"), null);
       if (room === "dang-bai-lich") { const p = readJ(path.join(dir, "dang-bai.json"), null); posts = Array.isArray(p) ? p : p && Array.isArray(p.bai) ? p.bai : null; }
@@ -520,7 +537,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
           } catch (e) { log(`[phiếu] không lưu được tệp riêng tư: ${e.message}`); }
         }
       }
-      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(reusable ? { input_key: keyIn } : {}), ...(posts ? { posts } : {}), ...(phieu ? { phieu, ticket_schema: 1, ticket_files: ticketFiles } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}) } };
+      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(reusable ? { input_key: keyIn } : {}), ...(posts ? { posts } : {}), ...(phieu ? { phieu, ticket_schema: 1, ticket_files: ticketFiles } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}), ...(skillDrive ? { skill_drive: skillDrive } : {}) } };
       const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
       // Bản của lượt trước trên app (bucket ket-qua) không còn dùng: xóa để không đầy 1 GB gói Free.

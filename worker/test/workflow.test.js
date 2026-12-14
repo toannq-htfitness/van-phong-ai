@@ -13,6 +13,8 @@ function make(t, runner) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tony-workflow-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const store = fakeStore(), tg = fakeTg(), meta = loadRooms();
+  // Các kịch bản ở đây giả lập phòng Claude Duet (kich-ban, ghi-hop) bằng runner như phòng thường; worker bỏ qua phòng Duet có test riêng (noi-duet.test.js).
+  for (const r of Object.values(meta.rooms)) r.external = null;
   const cfg = { ...DEFAULTS, maxParallel: 8, appUrl: "https://test.invalid/app/", outputRoot: root, libraryRoot: null, imageExportRoot: null, videoExportRoot: null, driveRoot: root, quietHours: [0, 0] };
   const engine = createEngine({ store, tg, meta, cfg, runner: runner || fakeRunner([]), log() {}, now: () => now });
   return { root, store, tg, meta, engine };

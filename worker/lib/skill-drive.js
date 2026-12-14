@@ -1,0 +1,58 @@
+"use strict";
+// Đẩy skill vừa cập nhật lên MỘT thư mục Drive thống nhất (Sếp chốt 14/12/2026):
+// mỗi skill là một file <tên>.skill (zip, gốc là thư mục <tên>/), bản mới GHI ĐÈ bản cũ cùng tên, không tạo bản trùng.
+// Thư mục cố định trong config.json: "skillDriveDir" (mặc định <driveRoot>/Toon's Office/Skills).
+const fs = require("fs");
+const path = require("path");
+const zlib = require("zlib");
+
+const DEFAULT_SUB = "Toon's Office/Skills";
+const skillDriveDir = (cfg) => cfg.skillDriveDir || (cfg.driveRoot ? path.join(cfg.driveRoot, DEFAULT_SUB) : "");
+
+const CRC = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
+const crc32 = (b) => { let c = -1; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+
+// Zip tối giản (deflate), đủ cho claude.ai đọc file .skill. Không dùng thư viện ngoài.
+function zip(entries) {
+  const parts = [], central = []; let off = 0;
+  for (const { name, data } of entries) {
+    const n = Buffer.from(name, "utf8"), z = zlib.deflateRawSync(data), crc = crc32(data);
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(8, 8);
+    h.writeUInt32LE(0, 10); h.writeUInt32LE(crc, 14); h.writeUInt32LE(z.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(n.length, 26); h.writeUInt16LE(0, 28);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8); c.writeUInt16LE(8, 10);
+    c.writeUInt32LE(0, 12); c.writeUInt32LE(crc, 16); c.writeUInt32LE(z.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(off, 42);
+    parts.push(h, n, z); central.push(c, n); off += 30 + n.length + z.length;
+  }
+  const cd = Buffer.concat(central), e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(entries.length, 8); e.writeUInt16LE(entries.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+  return Buffer.concat([...parts, cd, e]);
+}
+
+function files(dir, base) {
+  const out = [];
+  for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (d.name === ".git" || d.name === "node_modules" || d.name === ".trash") continue;
+    const p = path.join(dir, d.name), rel = `${base}/${d.name}`;
+    if (d.isDirectory()) out.push(...files(p, rel)); else if (d.isFile()) out.push({ name: rel, data: fs.readFileSync(p) });
+  }
+  return out;
+}
+
+// names: tên skill (thư mục trong skillsRoot). Bỏ tên lạ, skill đồng bộ (synced) và skill không có SKILL.md.
+function pushSkills({ skillsRoot, dest, names }) {
+  const done = [], skipped = [];
+  if (!dest) return { done, skipped: names.map((n) => ({ ten: n, ly_do: "chưa đặt thư mục Drive" })) };
+  for (const ten of [...new Set(names)]) {
+    const src = path.join(skillsRoot, String(ten));
+    if (!/^[\w.-]+$/.test(String(ten)) || ten === "synced") { skipped.push({ ten, ly_do: "tên không hợp lệ" }); continue; }
+    if (!fs.existsSync(path.join(src, "SKILL.md"))) { skipped.push({ ten, ly_do: "không có SKILL.md" }); continue; }
+    fs.mkdirSync(dest, { recursive: true });
+    const file = path.join(dest, `${ten}.skill`), tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, zip(files(src, ten)));
+    fs.renameSync(tmp, file); // ghi đè bản cũ cùng tên
+    done.push({ ten, file: file.split(path.sep).join("/") });
+  }
+  return { done, skipped };
+}
+
+module.exports = { pushSkills, skillDriveDir, zip, DEFAULT_SUB };
