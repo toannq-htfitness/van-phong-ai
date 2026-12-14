@@ -37,6 +37,6 @@ Dùng `duet_tao_viec(...)`: việc đặt sẵn ở bước Nhà Sếp với `ou
 
 ## Skill trên Drive
 - Phòng `cap-nhat-skill` ghi `skill-da-sua.json` (mảng tên skill). Worker đóng gói từng skill thành `<tên>.skill` và đẩy vào **một** thư mục:
-  `skillDriveDir` trong config.json, mặc định `<driveRoot>/Toon's Office/Skills` (tức `G:/Drive của tôi/Toon's Office/Skills`).
+  `skillDriveDir` trong config.json, mặc định `<driveRoot>/Skill Claude (đầy đủ)` (tức `G:/Drive của tôi/Skill Claude (đầy đủ)`): lối tắt tới thư mục bên Drive toannq, chia sẻ quyền sửa cho vp.htfitness. Khi khởi động, worker đẩy các skill tự xây chưa có trên thư mục này (danh sách `skillDongBo`, mặc định 11 skill của repo edit-video-skill); image-design kèm brand kit của talking-head-edit (bỏ outro/popup).
 - Bản mới ghi đè bản cũ cùng tên; không tạo bản trùng. Đường dẫn ghi ở `outputs['cap-nhat-skill'].skill_drive`.
 - Các file `.skill` cũ rải ở thư mục khác trên Drive không bị đụng tới; anh tự gom hoặc xóa nếu muốn.

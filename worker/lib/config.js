@@ -17,7 +17,7 @@ const DEFAULTS = {
   imageExportRoot: path.join(require("os").homedir(), "Pictures", "CLAUDE DESIGN", "Ảnh final"), // thành phẩm ảnh: <YYMMDD>-<BRAND>-<chủ-đề>/
   agentDocsRoot: path.join(require("os").homedir(), "Documents", "AI Agent"), // sổ tay agent từng brand (rooms.json → so_tay)
   driveRoot: "G:/Drive của tôi", // ổ Google Drive for desktop: phòng video / đăng bài chỉ nhận việc khi ổ này có
-  skillDriveDir: "",          // MỘT thư mục Drive chứa skill (.skill), bản mới ghi đè bản cũ; trống = <driveRoot>/Toon's Office/Skills
+  skillDriveDir: "",          // MỘT thư mục Drive chứa skill (.skill), bản mới ghi đè bản cũ; trống = <driveRoot>/Skill Claude (đầy đủ) (lối tắt tới thư mục bên toannq)
   driveLauncher: "C:/Program Files/Google/Drive File Stream/launch.bat", // tự mở Google Drive khi ổ chưa có
   // Thư mục Drive chứa brief quay tháng: HT (HFP / HFA / TLG / HFI) và Step Up (tài khoản riêng).
   briefFolders: { HT: "18uvVXW1XJFO-yXIdNHVXopXw8OZwyRKH", STEPUP: "12ItmHQ4tO8YMRWrCAK2OGdqSyqDVeM-3" },

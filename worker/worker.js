@@ -120,6 +120,13 @@ async function main() {
   }
   const insights = createCustomerRefresh({ cfg, meta, log });
   if (insights) { const refresh = safe("insight", insights); void refresh(); setInterval(refresh, 3600000); }
+  // Skill tự xây chưa có trên thư mục Drive chung thì đẩy bản đầu tiên (một lần khi khởi động, sau 1 phút).
+  setTimeout(safe("skill drive", () => {
+    const SkillDrive = require("./lib/skill-drive"), dest = SkillDrive.skillDriveDir(cfg);
+    const skillsRoot = cfg.skillsRoot || require("path").join(require("os").homedir(), ".claude", "skills");
+    const r = SkillDrive.pushMissing({ skillsRoot, dest, names: cfg.skillDongBo });
+    if (r.done.length) log(`skill → ${dest}: ${r.done.map((x) => x.ten).join(", ")}`);
+  }), 60000);
   // Dọn kho Supabase 6 giờ một lần (lần đầu sau 2 phút để worker khởi động xong).
   const donKho = createDonKho({ store, cfg, log });
   if (donKho) { const run = safe("dọn kho", donKho); setTimeout(run, 2 * 60000); setInterval(run, 6 * 3600e3); }

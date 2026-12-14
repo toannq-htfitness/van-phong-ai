@@ -1,12 +1,16 @@
 "use strict";
 // Đẩy skill vừa cập nhật lên MỘT thư mục Drive thống nhất (Sếp chốt 14/12/2026):
 // mỗi skill là một file <tên>.skill (zip, gốc là thư mục <tên>/), bản mới GHI ĐÈ bản cũ cùng tên, không tạo bản trùng.
-// Thư mục cố định trong config.json: "skillDriveDir" (mặc định <driveRoot>/Toon's Office/Skills).
+// Thư mục cố định trong config.json: "skillDriveDir". Mặc định <driveRoot>/Skill Claude (đầy đủ): thư mục bên Drive
+// toannq (bản đầy đủ, có cả Step Up), chia sẻ quyền sửa cho vp.htfitness và thêm lối tắt vào "Drive của tôi" bên vp (14/12/2026).
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
 
-const DEFAULT_SUB = "Toon's Office/Skills";
+const DEFAULT_SUB = "Skill Claude (đầy đủ)";
+// Skill tự xây (repo edit-video-skill): worker khởi động thì đẩy skill nào CHƯA có trên thư mục Drive (bản đầu tiên).
+const DEFAULT_SYNC = ["brand-architecture", "brand-audit", "brand-context", "competitor-branding", "hybrid-explainer", "image-design",
+  "kid-showcase-edit", "long-to-shorts", "post-scheduler", "talking-head-edit", "vlog-review-edit"];
 const skillDriveDir = (cfg) => cfg.skillDriveDir || (cfg.driveRoot ? path.join(cfg.driveRoot, DEFAULT_SUB) : "");
 
 const CRC = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
@@ -28,13 +32,24 @@ function zip(entries) {
   return Buffer.concat([...parts, cd, e]);
 }
 
-function files(dir, base) {
+const SKIP_DIRS = new Set([".git", "node_modules", ".trash", "__pycache__"]);
+const skipFile = (n) => n.endsWith(".pyc") || n.includes(".bak");
+function files(dir, base, skipExt) {
   const out = [];
   for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (d.name === ".git" || d.name === "node_modules" || d.name === ".trash") continue;
+    if (SKIP_DIRS.has(d.name)) continue;
     const p = path.join(dir, d.name), rel = `${base}/${d.name}`;
-    if (d.isDirectory()) out.push(...files(p, rel)); else if (d.isFile()) out.push({ name: rel, data: fs.readFileSync(p) });
+    if (d.isDirectory()) out.push(...files(p, rel, skipExt));
+    else if (d.isFile() && !skipFile(d.name) && !(skipExt && skipExt.test(d.name))) out.push({ name: rel, data: fs.readFileSync(p) });
   }
+  return out;
+}
+
+// image-design dùng brand kit của talking-head-edit; bản đóng gói kèm bản sao ở brands/ (bỏ video outro/popup cho nhẹ).
+function entries(skillsRoot, ten) {
+  const src = path.join(skillsRoot, ten), out = files(src, ten);
+  const kit = path.join(skillsRoot, "talking-head-edit", "brands");
+  if (ten === "image-design" && !fs.existsSync(path.join(src, "brands")) && fs.existsSync(kit)) out.push(...files(kit, `${ten}/brands`, /\.(mp4|mov)$/i));
   return out;
 }
 
@@ -48,11 +63,18 @@ function pushSkills({ skillsRoot, dest, names }) {
     if (!fs.existsSync(path.join(src, "SKILL.md"))) { skipped.push({ ten, ly_do: "không có SKILL.md" }); continue; }
     fs.mkdirSync(dest, { recursive: true });
     const file = path.join(dest, `${ten}.skill`), tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, zip(files(src, ten)));
+    fs.writeFileSync(tmp, zip(entries(skillsRoot, String(ten))));
     fs.renameSync(tmp, file); // ghi đè bản cũ cùng tên
     done.push({ ten, file: file.split(path.sep).join("/") });
   }
   return { done, skipped };
 }
 
-module.exports = { pushSkills, skillDriveDir, zip, DEFAULT_SUB };
+// Đẩy những skill trong danh sách mà thư mục Drive chưa có file <tên>.skill (không ghi đè bản đã có).
+function pushMissing({ skillsRoot, dest, names = DEFAULT_SYNC }) {
+  if (!dest || !fs.existsSync(dest)) return { done: [], skipped: [] };
+  const have = new Set(fs.readdirSync(dest));
+  return pushSkills({ skillsRoot, dest, names: names.filter((n) => !have.has(`${n}.skill`)) });
+}
+
+module.exports = { pushSkills, pushMissing, skillDriveDir, zip, DEFAULT_SUB, DEFAULT_SYNC };

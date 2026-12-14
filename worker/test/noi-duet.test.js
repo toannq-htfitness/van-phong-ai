@@ -74,7 +74,7 @@ test("cập nhật skill: đẩy <tên>.skill vào MỘT thư mục Drive, bản
   const r1 = SkillDrive.pushSkills({ skillsRoot: skills, dest, names: ["hfa-ads", "../ngoai", "synced", "khong-co"] });
   assert.deepEqual(r1.done.map((x) => x.ten), ["hfa-ads"]);
   assert.equal(r1.skipped.length, 3);
-  assert.ok(dest.split(path.sep).join("/").endsWith("Toon's Office/Skills"));
+  assert.ok(dest.split(path.sep).join("/").endsWith("Skill Claude (đầy đủ)"));
   fs.writeFileSync(path.join(skills, "hfa-ads", "SKILL.md"), "---\nname: hfa-ads\n---\nbản 2");
   SkillDrive.pushSkills({ skillsRoot: skills, dest, names: ["hfa-ads"] });
   assert.deepEqual(fs.readdirSync(dest), ["hfa-ads.skill"], "chỉ một file, không bản trùng");
@@ -93,4 +93,24 @@ test("học kiến thức là phòng Duet; cập nhật skill vẫn chạy trên
   const meta = loadRooms();
   assert.equal(meta.rooms["hoc-kien-thuc"].external, "duet");
   assert.equal(meta.rooms["cap-nhat-skill"].external, null);
+});
+
+test("skill drive: bỏ file rác, image-design kèm brand kit, chỉ đẩy skill chưa có", (t) => {
+  const SkillDrive = require("../lib/skill-drive");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skill-drive2-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const skills = path.join(root, "skills"), dest = path.join(root, "dest");
+  const w = (p, c = "x") => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, c); };
+  w(path.join(skills, "image-design", "SKILL.md")); w(path.join(skills, "image-design", "__pycache__", "a.pyc"));
+  w(path.join(skills, "talking-head-edit", "SKILL.md")); w(path.join(skills, "talking-head-edit", "SKILL.md.bak-1"));
+  w(path.join(skills, "talking-head-edit", "brands", "hfa", "kit.json"), "{}"); w(path.join(skills, "talking-head-edit", "brands", "hfa", "outro.mp4"));
+  w(path.join(skills, "long-to-shorts", "SKILL.md"));
+  w(path.join(dest, "long-to-shorts.skill"), "cũ");
+  const r = SkillDrive.pushMissing({ skillsRoot: skills, dest, names: ["image-design", "talking-head-edit", "long-to-shorts"] });
+  assert.deepEqual(r.done.map((x) => x.ten).sort(), ["image-design", "talking-head-edit"]);
+  assert.equal(fs.readFileSync(path.join(dest, "long-to-shorts.skill"), "utf8"), "cũ", "không ghi đè bản đã có");
+  const list = (f) => { const b = fs.readFileSync(path.join(dest, f)), n = []; for (let o = 0; b.readUInt32LE(o) === 0x04034b50;) { const cs = b.readUInt32LE(o + 18), nl = b.readUInt16LE(o + 26); n.push(b.slice(o + 30, o + 30 + nl).toString()); o += 30 + nl + cs; } return n.sort(); };
+  assert.deepEqual(list("image-design.skill"), ["image-design/SKILL.md", "image-design/brands/hfa/kit.json"]);
+  assert.deepEqual(list("talking-head-edit.skill"), ["talking-head-edit/SKILL.md", "talking-head-edit/brands/hfa/kit.json", "talking-head-edit/brands/hfa/outro.mp4"]);
+  assert.deepEqual(SkillDrive.pushMissing({ skillsRoot: skills, dest: path.join(root, "khong-co"), names: ["image-design"] }).done, []);
 });
