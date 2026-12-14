@@ -67,7 +67,7 @@ test("cập nhật skill: đẩy <tên>.skill vào MỘT thư mục Drive, bản
   const SkillDrive = require("../lib/skill-drive");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "skill-drive-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const skills = path.join(root, "skills"), dest = SkillDrive.skillDriveDir({ driveRoot: path.join(root, "G") });
+  const skills = path.join(root, "skills"), dest = SkillDrive.skillDriveDir({ driveRoot: path.join(root, "G") }, []);
   fs.mkdirSync(path.join(skills, "hfa-ads", "references"), { recursive: true });
   fs.writeFileSync(path.join(skills, "hfa-ads", "SKILL.md"), "---\nname: hfa-ads\n---\nbản 1");
   fs.writeFileSync(path.join(skills, "hfa-ads", "references", "a.md"), "tham khảo");
@@ -113,4 +113,15 @@ test("skill drive: bỏ file rác, image-design kèm brand kit, chỉ đẩy ski
   assert.deepEqual(list("image-design.skill"), ["image-design/SKILL.md", "image-design/brands/hfa/kit.json"]);
   assert.deepEqual(list("talking-head-edit.skill"), ["talking-head-edit/SKILL.md", "talking-head-edit/brands/hfa/kit.json", "talking-head-edit/brands/hfa/outro.mp4"]);
   assert.deepEqual(SkillDrive.pushMissing({ skillsRoot: skills, dest: path.join(root, "khong-co"), names: ["image-design"] }).done, []);
+});
+
+test("skill drive: tự tìm thư mục trên ổ Drive của tài khoản thứ hai", (t) => {
+  const SkillDrive = require("../lib/skill-drive");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skill-drive3-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const g = path.join(root, "G", "Drive của tôi"), h = path.join(root, "H", "My Drive");
+  fs.mkdirSync(path.join(h, SkillDrive.DEFAULT_SUB), { recursive: true }); fs.mkdirSync(g, { recursive: true });
+  assert.equal(SkillDrive.skillDriveDir({ driveRoot: g }, [g, h]), path.join(h, SkillDrive.DEFAULT_SUB));
+  assert.equal(SkillDrive.skillDriveDir({ driveRoot: g, skillDriveDir: "X:/tay" }, [g, h]), "X:/tay");
+  assert.equal(SkillDrive.skillDriveDir({ driveRoot: g }, [g]), path.join(g, SkillDrive.DEFAULT_SUB));
 });
