@@ -73,9 +73,10 @@ const SAVE_DOC = {
   "ke-hoach-thang": { loai: "ke-hoach", ten: "Kế hoạch tháng" },
   "xu-huong": { loai: "nghien-cuu", ten: "Xu hướng tuần" },
   "hoc-kien-thuc": { loai: "kien-thuc", ten: "Bài học nghề content" },
+  "ghi-hop": { loai: "quyet-dinh", ten: "Biên bản họp" },
 };
 // Phòng tạo ke-hoach.json (tach-viec đọc file của phòng gần nhất trước nó trong quy trình).
-const PLAN_ROOMS = new Set(["lap-ke-hoach", "xu-huong", "ke-hoach-thang"]);
+const PLAN_ROOMS = new Set(["lap-ke-hoach", "xu-huong", "ke-hoach-thang", "ghi-hop"]);
 
 function isEmptyPlan(raw) {
   try {
@@ -99,6 +100,9 @@ const INTERNAL = {
       if (!PLAN_ROOMS.has(r)) continue;
       const f = ((t.outputs && t.outputs[r] && t.outputs[r].files) || []).find((x) => x.name === "ke-hoach.json");
       file = f && f.local && fs.existsSync(f.local) ? f.local : path.join(path.dirname(dir), r, "ke-hoach.json");
+      // Kết quả do Claude Duet ghi thẳng vào Supabase không có file trên máy: kế hoạch nằm ở outputs[phòng].ke_hoach.
+      const inline = t.outputs && t.outputs[r] && t.outputs[r].ke_hoach;
+      if (!fs.existsSync(file) && inline != null) { file = path.join(dir, "ke-hoach.json"); fs.writeFileSync(file, typeof inline === "string" ? inline : JSON.stringify(inline)); }
       break;
     }
     if (!file || !fs.existsSync(file)) throw new Error("Phòng lập kế hoạch chưa tạo ke-hoach.json. Yêu cầu phòng làm lại.");
@@ -198,7 +202,9 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     catch (e) { log(`[tony] không ghi được sổ hạn mức: ${e.message}`); }
   };
 
-  const workerRooms = () => Object.keys(rooms).filter((k) => rooms[k].enabled && !rooms[k].human && (ROOM_TASK[k] || INTERNAL[k]));
+  // Phòng "ngoai" (vd. "duet"): việc vẫn nằm trên bảng chính, nhưng Claude Duet làm và ghi kết quả vào Supabase
+  // (docs/NOI-DUET.md). Worker không nhận việc ở phòng này; phòng vẫn tính là mở cho kế hoạch và việc định kỳ.
+  const workerRooms = () => Object.keys(rooms).filter((k) => rooms[k].enabled && !rooms[k].human && !rooms[k].external && (ROOM_TASK[k] || INTERNAL[k]));
   const isChrome = (r) => !!(ROOM_TASK[r] && ROOM_TASK[r].chrome);
   const iso = (ms) => new Date(ms).toISOString();
   const vnDate = (ms, o) => new Date(ms).toLocaleString("vi-VN", { timeZone: cfg.timezone || "Asia/Ho_Chi_Minh", ...o });

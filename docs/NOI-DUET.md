@@ -1,0 +1,36 @@
+# Nối Claude Duet với Toon's Office
+
+Toon's Office (bảng `tasks` trên Supabase, app Nhà Sếp) là **bảng chính**. Claude Duet làm việc chữ bằng tín dụng riêng,
+nhưng mọi kết quả đều ghi vào bảng này, đi qua Nhà Sếp duyệt và chạy tiếp dây chuyền như phòng thường.
+
+## Chia việc
+| Duet làm | Toon's Office (worker trên máy TOON) làm |
+|---|---|
+| Kịch bản (phòng `kich-ban`), biên bản họp (`ghi-hop`) | Dựng video, xuất ảnh/POSM, đẩy Drive G:, phiếu duyệt Telegram |
+| Bài học kiến thức mới, insight/nghiên cứu khi anh giao lẻ | `cap-nhat-skill` (sửa skill trên máy), việc cần Chrome/Business Suite trên TOON |
+
+## Phòng `ngoai: "duet"` (app/rooms.json)
+- Worker không nhận việc ở phòng này; phòng vẫn **mở** nên lập kế hoạch, tách việc và việc định kỳ vẫn tạo việc vào đó.
+- Duet nhận việc: `room` thuộc phòng Duet, `status = 'cho'`, đã duyệt (`step > 0` hoặc `outputs._approval = 'approved'`), không `_paused`.
+- Duet nộp bằng `duet_nop_ket_qua(id, phòng, text, tóm tắt[, ke_hoach])` → việc sang bước kế (thường là Nhà Sếp).
+- Anh bấm "Yêu cầu sửa": việc quay lại phòng Duet với `boss_note`, Duet làm lại theo ghi chú.
+
+## Việc Duet làm lẻ (ngoài dây chuyền)
+Dùng `duet_tao_viec(...)`: việc đặt sẵn ở bước Nhà Sếp với `outputs[phòng]` đúng định dạng phòng đó, nên các bước sau chạy như cũ.
+
+| Loại | Dây chuyền | Sau khi anh duyệt |
+|---|---|---|
+| Học kiến thức | `hoc-kien-thuc → nha-sep → luu-thu-vien → cap-nhat-skill` | Lưu Thư viện (Bài học), máy TOON cập nhật skill |
+| Insight / nghiên cứu | `nghien-cuu-thang → nha-sep → luu-thu-vien` | Lưu Thư viện (Nghiên cứu) |
+| Biên bản họp | `ghi-hop → nha-sep → luu-thu-vien → tach-viec` | Lưu Thư viện (Quyết định & biên bản họp), tạo việc từ `ke_hoach` |
+| Kịch bản lẻ | `kich-ban → nha-sep → edit-video → nha-sep` | Phòng dựng nhận nguyên văn kịch bản |
+
+- Định dạng `text` theo đúng prompt của phòng (vd. học kiến thức: Tóm tắt, Bài học, Đề xuất cập nhật skill, Đề xuất khác, Giả định).
+- `ke_hoach` (biên bản họp) có dạng `{ "viec": [{ "title", "brand", "quy_trinh" }] }` giống `ke-hoach.json` của phòng lập kế hoạch.
+- Khóa chống trùng `_k = duet:<loại>:<yyyy-mm-dd>:<slug>`; gọi lại cùng khóa trả về việc cũ.
+- Mọi kết quả Duet có `nguon: "duet"` và nhật ký `task_events.kind = 'duet'`.
+
+## Quy tắc
+- Duet chỉ ghi qua 2 hàm trong `supabase/duet.sql`, không sửa bảng trực tiếp, không xóa việc.
+- Không ghi số KPI, tên/số điện thoại khách vào repo (repo công khai).
+- Chưa chạy `duet.sql` và chưa cho Duet ghi tự động khi anh chưa đồng ý.
