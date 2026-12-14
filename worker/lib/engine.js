@@ -165,7 +165,7 @@ const INTERNAL = {
   },
 };
 
-function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, now = () => Date.now(), driveExists, launchDrive }) {
+function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, now = () => Date.now(), driveExists, launchDrive, voiceHealth, launchVoice }) {
   // Tin Tony gửi đi theo kênh Sếp đang nhắn: Telegram, hoặc khung chat Tony trong app (bảng tony_chat).
   const channel = new AsyncLocalStorage();
   const tg = new Proxy(tgRaw, { get(o, k) { if (k === "send") { const c = channel.getStore(); if (c) return c.send; } const v = o[k]; return typeof v === "function" ? v.bind(o) : v; } });
@@ -254,6 +254,42 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     return free.filter((r) => !DRIVE_ROOMS.has(r));
   }
 
+  // ---- Máy giọng (VoiceStudio, localhost:3900): việc Edit video cần giọng máy chỉ giao phòng khi máy giọng chạy ----
+  // 10–14/12/2026 việc #23 bị chặn 5 lần: mỗi lần mở cả phiên Claude, soạn lại EDL, chờ giọng 25 phút rồi hỏi Sếp, tốn hạn mức.
+  // Giờ: kiểm máy giọng bằng code (không gọi Claude); chưa chạy thì giữ việc, báo Sếp MỘT lần; chạy lại thì tự giao tiếp.
+  const VOICE_ERR = /VoiceStudio|localhost:3900|vo_tts|setup_required|VoxCPM|MÁY GIỌNG/i;
+  const VOICE_WANT = /voice[ -]?off|giọng máy|vo_tts|VoiceStudio/i;
+  const VOICE_RETRY = cfg.voiceRetry ?? 2; // số lần tự giao lại khi phòng báo lỗi máy giọng; quá thì hỏi Sếp như cũ
+  const needsVoice = (t) => t.room === "edit-video" && !WF.rush(t) && (!!t.outputs?._may_giong || VOICE_WANT.test(`${t.brief || ""}\n${t.boss_note || ""}`));
+  // Chỉ worker.js thật truyền voiceHealth / launchVoice. Mặc định coi như máy giọng chạy, không bật chương trình nào.
+  const voiceUp = voiceHealth || (async () => true);
+  const startVoice = launchVoice || (() => false);
+  const vce = { ok: true, checked: 0, launched: 0, warned: false, ids: new Set() };
+  async function voiceGate(list) {
+    const need = list.filter(needsVoice);
+    if (!need.length) return list;
+    if (now() - vce.checked > 60000) { vce.ok = !!(await Promise.resolve().then(voiceUp).catch(() => false)); vce.checked = now(); }
+    if (vce.ok) {
+      if (vce.warned) {
+        vce.warned = false; log("✓ Máy giọng VoiceStudio đã chạy lại");
+        await tg.send(`✅ Máy giọng (VoiceStudio) đã chạy lại. Phòng Edit video làm tiếp ${[...vce.ids].map((x) => "#" + x).join(", ")}.`).catch(() => {});
+        vce.ids.clear();
+      }
+      return list;
+    }
+    if (now() - vce.launched > 20 * 60000) { vce.launched = now(); const ok = (() => { try { return startVoice(); } catch { return false; } })(); log(`⚠ Máy giọng chưa chạy: ${ok ? "đã thử bật VoiceStudio chạy ngầm" : "không bật được VoiceStudio"}, giữ việc cần giọng máy`); }
+    const fresh = need.filter((t) => !vce.ids.has(t.id));
+    for (const t of fresh) { vce.ids.add(t.id); await store.event(t.id, "cho-may", t.room, "Chờ máy giọng VoiceStudio chạy, chưa giao phòng (không gọi Claude)").catch(() => {}); }
+    if (!vce.warned || fresh.length) {
+      vce.warned = true;
+      await tg.send(`⚠️ Máy giọng (VoiceStudio) trên máy văn phòng chưa chạy, nên ${fresh.map((t) => "#" + t.id).join(", ") || "việc cần giọng máy"} giữ trong hàng chờ, CHƯA mở phòng Edit video (không tốn hạn mức Claude).
+- Em đã thử bật VoiceStudio chạy ngầm. Nếu vẫn không lên: anh mở cửa sổ VoiceStudio trên máy, làm xong màn hình cài đặt tới khi đọc thử được giọng.
+- Máy giọng chạy lại là em tự giao phòng làm tiếp, anh không cần trả lời.
+- Muốn làm luôn không chờ máy (vd. dùng giọng thu thật): bấm ⚡ Chạy ngay trên app.`).catch(() => {});
+    }
+    return list.filter((t) => !needsVoice(t));
+  }
+
   let claiming = false;
   async function tick() {
     if (claiming) return false;
@@ -290,11 +326,12 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     if (options) {
       // Chỉ việc Sếp đã duyệt; phòng còn giữ việc chưa xong hết các bước thì việc mới đợi (trừ việc Sếp bấm Chạy ngay).
       const holders = WF.roomHolders(typeof store.openBrief === "function" ? await store.openBrief() : options);
-      t = WF.queueOrder(options.filter((x) => WF.approved(x) && !WF.deferred(x, now())), now(), meta.prepHours)
+      t = WF.queueOrder(await voiceGate(options.filter((x) => WF.approved(x) && !WF.deferred(x, now()))), now(), meta.prepHours)
         .find((x) => !WF.waitingOn(x, null, holders).length);
     } else {
       t = await store.nextTask(free);
       if (t && !WF.approved(t)) t = null;
+      if (t && !(await voiceGate([t])).length) t = null;
     }
     if (!t) return false;
     const claimed = await store.claim(t.id);
@@ -538,6 +575,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         }
       }
       const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(reusable ? { input_key: keyIn } : {}), ...(posts ? { posts } : {}), ...(phieu ? { phieu, ticket_schema: 1, ticket_files: ticketFiles } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}), ...(skillDrive ? { skill_drive: skillDrive } : {}) } };
+      if (room === "edit-video") delete outputs._may_giong; // máy giọng đã chạy được: bỏ cờ chờ máy
       const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
       // Bản của lượt trước trên app (bucket ket-qua) không còn dùng: xóa để không đầy 1 GB gói Free.
@@ -558,6 +596,20 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
 
     if (r.ok && fresh(ask)) {
       const q = fs.readFileSync(ask, "utf8").trim().slice(0, 3000);
+      // Phòng chỉ vướng máy giọng: không hỏi Sếp, giữ việc chờ máy (voiceGate), máy chạy lại thì tự giao tiếp.
+      // Giữ boss_note và câu hỏi lượt trước (can-sep.lan-truoc.md) để lượt sau vẫn biết Sếp đã trả lời gì.
+      const mg = t.outputs?._may_giong || {};
+      if (room === "edit-video" && VOICE_ERR.test(q) && (mg.lan || 0) < VOICE_RETRY) {
+        const lan = (mg.lan || 0) + 1;
+        try { fs.renameSync(ask, path.join(dir, "can-sep.may-giong.md")); } catch { /* giữ nguyên */ }
+        const u = await store.patch(t.id, { status: "cho", outputs: { ...(t.outputs || {}), _may_giong: { lan, at: iso(now()), loi: q.slice(0, 1500) } } }, { status: "dang-lam" });
+        if (u) {
+          vce.ok = false; vce.checked = now();
+          await store.event(t.id, "cho-may", room, `Máy giọng lỗi (lần ${lan}/${VOICE_RETRY}): giữ việc chờ máy, không hỏi Sếp`);
+          log(`⏸ Việc #${t.id}: máy giọng lỗi, chờ máy chạy lại (lần ${lan}/${VOICE_RETRY})`);
+        }
+        return;
+      }
       await store.patch(t.id, { status: "cho-sep", ask: q }, { status: "dang-lam" });
       log(`? ${roomName(room)} cần Sếp trả lời việc #${t.id}`);
       await store.event(t.id, "hoi-sep", room, q);

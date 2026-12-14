@@ -21,6 +21,8 @@ const DEFAULTS = {
   // Thư mục skill dùng chung bên Drive vp (bản đã lọc Step Up): worker dọn bản .skill trùng tên, giữ bản mới nhất.
   skillVpDir: "G:/Drive của tôi/[HT Fitness] Marketing/HT FITNESS VIỆT NAM/CONTENT/SKILL",
   driveLauncher: "C:/Program Files/Google/Drive File Stream/launch.bat", // tự mở Google Drive khi ổ chưa có
+  voiceUrl: "http://localhost:3900", // máy giọng VoiceStudio: việc Edit video cần giọng máy chỉ giao phòng khi máy này trả lời
+  voiceRetry: 2, // số lần tự giao lại khi phòng báo lỗi máy giọng; quá thì hỏi Sếp
   // Thư mục Drive chứa brief quay tháng: HT (HFP / HFA / TLG / HFI) và Step Up (tài khoản riêng).
   briefFolders: { HT: "18uvVXW1XJFO-yXIdNHVXopXw8OZwyRKH", STEPUP: "12ItmHQ4tO8YMRWrCAK2OGdqSyqDVeM-3" },
   planDriveFolderId: "",      // ID thư mục PLAN trên Google Drive (PLAN/<năm>/T<tháng>/PLAN <BRAND> MM.YY)

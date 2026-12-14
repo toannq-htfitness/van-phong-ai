@@ -96,7 +96,25 @@ async function main() {
     cp.spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true }).unref();
     return true;
   };
-  const engine = createEngine({ store, tg, runner, cfg, meta, log, launchDrive });
+  // Máy giọng VoiceStudio (localhost:3900): kiểm bằng HTTP, không gọi Claude. Không chạy thì bật chạy ngầm (tắt tự cập nhật);
+  // KHÔNG tắt cửa sổ VoiceStudio đang mở (có thể Sếp đang làm màn hình cài đặt).
+  const voiceHealth = () => new Promise((resolve) => {
+    const url = (cfg.voiceUrl || "http://localhost:3900").replace(/\/$/, "") + "/health";
+    const req = require("http").get(url, { timeout: 5000 }, (res) => { res.resume(); resolve(res.statusCode === 200); });
+    req.on("timeout", () => { req.destroy(); resolve(false); });
+    req.on("error", () => resolve(false));
+  });
+  const launchVoice = () => {
+    if (process.platform !== "win32") return false;
+    const fs = require("fs"), path = require("path"), cp = require("child_process");
+    const running = cp.spawnSync("tasklist", ["/FI", "IMAGENAME eq VoiceStudio.exe", "/NH"], { encoding: "utf8", windowsHide: true });
+    if (/VoiceStudio\.exe/i.test(running.stdout || "")) return true;
+    const exe = path.join(process.env.LOCALAPPDATA || "", "Programs", "VoiceStudio", "VoiceStudio.exe");
+    if (!fs.existsSync(exe)) return false;
+    cp.spawn(exe, ["--voicestudio-background"], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, VOICESTUDIO_DISABLE_UPDATER: "1" } }).unref();
+    return true;
+  };
+  const engine = createEngine({ store, tg, runner, cfg, meta, log, launchDrive, voiceHealth, launchVoice });
 
   log(`Toon's Office — worker chạy. Claude: ${bin}`);
   log(`Phòng tự động: ${Object.entries(meta.rooms).filter(([k, r]) => r.enabled && !r.human).map(([, r]) => r.name).join(", ")}`);
