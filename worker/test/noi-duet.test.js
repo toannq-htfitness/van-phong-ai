@@ -62,3 +62,35 @@ test("biên bản họp Duet: duyệt → lưu Thư viện (Quyết định) →
   assert.equal(kid.title, "Viết bài ưu đãi Tết HFA");
   assert.ok(calls.every((c) => !["ghi-hop", "kich-ban"].includes(path.basename(c.cwd))), "không gọi Claude cho phòng Duet");
 });
+
+test("cập nhật skill: đẩy <tên>.skill vào MỘT thư mục Drive, bản mới ghi đè bản cũ", async (t) => {
+  const SkillDrive = require("../lib/skill-drive");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "skill-drive-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const skills = path.join(root, "skills"), dest = SkillDrive.skillDriveDir({ driveRoot: path.join(root, "G") });
+  fs.mkdirSync(path.join(skills, "hfa-ads", "references"), { recursive: true });
+  fs.writeFileSync(path.join(skills, "hfa-ads", "SKILL.md"), "---\nname: hfa-ads\n---\nbản 1");
+  fs.writeFileSync(path.join(skills, "hfa-ads", "references", "a.md"), "tham khảo");
+  const r1 = SkillDrive.pushSkills({ skillsRoot: skills, dest, names: ["hfa-ads", "../ngoai", "synced", "khong-co"] });
+  assert.deepEqual(r1.done.map((x) => x.ten), ["hfa-ads"]);
+  assert.equal(r1.skipped.length, 3);
+  assert.ok(dest.split(path.sep).join("/").endsWith("Toon's Office/Skills"));
+  fs.writeFileSync(path.join(skills, "hfa-ads", "SKILL.md"), "---\nname: hfa-ads\n---\nbản 2");
+  SkillDrive.pushSkills({ skillsRoot: skills, dest, names: ["hfa-ads"] });
+  assert.deepEqual(fs.readdirSync(dest), ["hfa-ads.skill"], "chỉ một file, không bản trùng");
+  // Giải nén bằng zlib để chắc file zip đọc được và là bản mới.
+  const buf = fs.readFileSync(path.join(dest, "hfa-ads.skill"));
+  const names = [], texts = {};
+  for (let o = 0; buf.readUInt32LE(o) === 0x04034b50;) {
+    const csize = buf.readUInt32LE(o + 18), nlen = buf.readUInt16LE(o + 26), name = buf.slice(o + 30, o + 30 + nlen).toString();
+    texts[name] = require("zlib").inflateRawSync(buf.slice(o + 30 + nlen, o + 30 + nlen + csize)).toString(); names.push(name); o += 30 + nlen + csize;
+  }
+  assert.deepEqual(names.sort(), ["hfa-ads/SKILL.md", "hfa-ads/references/a.md"]);
+  assert.match(texts["hfa-ads/SKILL.md"], /bản 2/);
+});
+
+test("học kiến thức là phòng Duet; cập nhật skill vẫn chạy trên máy", () => {
+  const meta = loadRooms();
+  assert.equal(meta.rooms["hoc-kien-thuc"].external, "duet");
+  assert.equal(meta.rooms["cap-nhat-skill"].external, null);
+});

@@ -6,8 +6,8 @@ nhưng mọi kết quả đều ghi vào bảng này, đi qua Nhà Sếp duyệt
 ## Chia việc
 | Duet làm | Toon's Office (worker trên máy TOON) làm |
 |---|---|
-| Kịch bản (phòng `kich-ban`), biên bản họp (`ghi-hop`) | Dựng video, xuất ảnh/POSM, đẩy Drive G:, phiếu duyệt Telegram |
-| Bài học kiến thức mới, insight/nghiên cứu khi anh giao lẻ | `cap-nhat-skill` (sửa skill trên máy), việc cần Chrome/Business Suite trên TOON |
+| Kịch bản (`kich-ban`), biên bản họp (`ghi-hop`), học kiến thức mới (`hoc-kien-thuc`, cả việc định kỳ thứ Hai) | Dựng video, xuất ảnh/POSM, đẩy Drive G:, phiếu duyệt Telegram |
+| Insight/nghiên cứu khi anh giao lẻ | `cap-nhat-skill` (sửa skill trên máy, đẩy bản mới lên Drive), việc cần Chrome/Business Suite trên TOON |
 
 ## Phòng `ngoai: "duet"` (app/rooms.json)
 - Worker không nhận việc ở phòng này; phòng vẫn **mở** nên lập kế hoạch, tách việc và việc định kỳ vẫn tạo việc vào đó.
@@ -34,3 +34,9 @@ Dùng `duet_tao_viec(...)`: việc đặt sẵn ở bước Nhà Sếp với `ou
 - Duet chỉ ghi qua 2 hàm trong `supabase/duet.sql`, không sửa bảng trực tiếp, không xóa việc.
 - Không ghi số KPI, tên/số điện thoại khách vào repo (repo công khai).
 - Chưa chạy `duet.sql` và chưa cho Duet ghi tự động khi anh chưa đồng ý.
+
+## Skill trên Drive
+- Phòng `cap-nhat-skill` ghi `skill-da-sua.json` (mảng tên skill). Worker đóng gói từng skill thành `<tên>.skill` và đẩy vào **một** thư mục:
+  `skillDriveDir` trong config.json, mặc định `<driveRoot>/Toon's Office/Skills` (tức `G:/Drive của tôi/Toon's Office/Skills`).
+- Bản mới ghi đè bản cũ cùng tên; không tạo bản trùng. Đường dẫn ghi ở `outputs['cap-nhat-skill'].skill_drive`.
+- Các file `.skill` cũ rải ở thư mục khác trên Drive không bị đụng tới; anh tự gom hoặc xóa nếu muốn.
