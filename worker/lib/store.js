@@ -160,6 +160,29 @@ function createStore({ url, key }) {
       }
       throw last;
     },
+    // Liệt kê một tầng trong bucket ket-qua: { folders: ["12", …], files: ["12/x/a.png", …] }.
+    async listFolder(prefix = "") {
+      const folders = [], files = [];
+      for (let offset = 0; ; offset += 1000) {
+        const res = await fetch(`${url}/storage/v1/object/list/ket-qua`, {
+          method: "POST", headers: { ...base, "Content-Type": "application/json" },
+          body: JSON.stringify({ prefix, limit: 1000, offset, sortBy: { column: "name", order: "asc" } }),
+        });
+        if (!res.ok) throw new Error(`Liệt kê kho lỗi ${res.status}: ${(await res.text()).slice(0, 200)}`);
+        const rows = await res.json();
+        for (const r of rows) (r.id ? files : folders).push(prefix ? `${prefix}/${r.name}` : r.name);
+        if (rows.length < 1000) break;
+      }
+      return { folders, files };
+    },
+    // Trạng thái gọn của các việc (không kéo nội dung): để biết thư mục kho nào đã hết hạn giữ.
+    async taskStates(ids) {
+      const out = [];
+      for (let i = 0; i < ids.length; i += 100) {
+        out.push(...await req("GET", `/rest/v1/tasks?${q({ select: "id,status,updated_at", id: `in.(${ids.slice(i, i + 100).join(",")})` })}`));
+      }
+      return out;
+    },
     // Xóa file trong bucket ket-qua (preview video sau khi Sếp duyệt) để không đầy 1 GB của gói Free.
     async remove(paths) {
       if (!paths.length) return;

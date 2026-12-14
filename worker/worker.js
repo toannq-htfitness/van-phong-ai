@@ -12,6 +12,7 @@ const { findClaude, runClaude, checkConnectors } = require("./lib/claude");
 const { createEngine } = require("./lib/engine");
 const { createCalendarSync } = require("./lib/calendar");
 const { createCustomerRefresh } = require("./lib/customer-feed");
+const { createDonKho } = require("./lib/don-kho");
 
 const args = process.argv.slice(2);
 const stamp = () => new Date().toLocaleTimeString("vi-VN", { hour12: false });
@@ -119,6 +120,9 @@ async function main() {
   }
   const insights = createCustomerRefresh({ cfg, meta, log });
   if (insights) { const refresh = safe("insight", insights); void refresh(); setInterval(refresh, 3600000); }
+  // Dọn kho Supabase 6 giờ một lần (lần đầu sau 2 phút để worker khởi động xong).
+  const donKho = createDonKho({ store, cfg, log });
+  if (donKho) { const run = safe("dọn kho", donKho); setTimeout(run, 2 * 60000); setInterval(run, 6 * 3600e3); }
   const rec = safe("việc định kỳ", engine.recurring);
   await rec();
   setInterval(rec, 60000);

@@ -53,6 +53,17 @@ async function makeSupabase() {
       const { data, error } = await q.order("updated_at", { ascending: false }).limit(400);
       if (error) throw error; return data;
     },
+    // Lần tải đủ (10 phút): chỉ lấy mã + giờ sửa của cả danh sách, rồi tải đầy đủ đúng những việc đã đổi (byIds).
+    async stamps() {
+      const since = new Date(Date.now() - 30 * 864e5).toISOString();
+      const { data, error } = await sb.from("tasks").select("id,updated_at").or(`status.not.in.(xong,huy),updated_at.gt.${since}`).order("updated_at", { ascending: false }).limit(400);
+      if (error) throw error; return data;
+    },
+    async byIds(ids) {
+      const out = [];
+      for (let i = 0; i < ids.length; i += 100) { const { data, error } = await sb.from("tasks").select("*").in("id", ids.slice(i, i + 100)); if (error) throw error; out.push(...data); }
+      return out;
+    },
     async get(id) { const { data, error } = await sb.from("tasks").select("*").eq("id", id).maybeSingle(); if (error) throw error; return data; },
     async create(t) { const { data, error } = await sb.from("tasks").insert(WF.fit(t)).select().single(); if (error) throw error; return data; },
     async update(id, fields, where = {}) {
@@ -578,8 +589,10 @@ function renderSheet() {
   for (const r of outs.reverse()) {
     const o = t.outputs[r], imgs = (o.files || []).filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
     const vids = (o.files || []).filter((f) => f.storage && /\.(mp4|mov)$/i.test(f.name));
+    const vidOff = !vids.length && (o.files || []).some((f) => /\.(mp4|mov)$/i.test(f.name));
     h += `<div class="block"><h3><span>Kết quả · ${esc(roomName(r))}</span><button class="ghost small" data-copy="${esc(r)}">Chép chữ</button></h3>
       ${vids.map((f) => `<div class="vid"><button class="ghost small" data-play>▶ Xem video</button><video data-vid="${esc(f.storage)}" controls playsinline preload="none" hidden style="width:100%;max-height:70vh;background:#000;border-radius:8px"></video><div class="files">${esc(f.name)}</div></div>`).join("")}
+      ${vidOff ? `<div class="files">Video không tải lên app để tiết kiệm lưu lượng: xem bản preview trên Telegram hoặc bản trên PC.</div>` : ""}
       <div class="md clamp" data-md>${md(o.text || "")}</div><button class="ghost small" data-more>Xem hết</button>
       ${imgs.length ? `<div class="imgs">${imgs.map((f) => `<a data-img="${esc(f.storage || "")}" target="_blank" rel="noopener"><img alt="${esc(f.name)}" loading="lazy"></a>`).join("")}</div>` : ""}
       ${(o.files || []).length ? `<div class="files">File trên PC: ${(o.files || []).map((f) => esc(f.local || f.name)).join(" · ")}</div>` : ""}
@@ -621,6 +634,7 @@ function renderSheet() {
   $("#sheetBody").querySelectorAll("[data-img]").forEach(async (a) => {
     const url = a.dataset.img && await api.imageUrl(a.dataset.img);
     if (url) { a.href = url; a.querySelector("img").src = url; }
+    else if (a.dataset.img) a.replaceWith(Object.assign(document.createElement("div"), { className: "files", textContent: "Ảnh trên app đã dọn (việc xong quá 14 ngày): xem bản trên PC / Drive." }));
   });
   $("#sheetBody").querySelectorAll("[data-md]").forEach((el) => { if (el.scrollHeight <= 270) { el.classList.remove("clamp"); el.nextElementSibling.hidden = true; } });
 }
@@ -642,13 +656,23 @@ function mergeTasks(rows) {
   for (const r of rows) m.set(r.id, r);
   tasks = [...m.values()].sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
 }
+async function lightReload() {
+  const stamps = await api.stamps(), have = new Map(tasks.map((t) => [t.id, t]));
+  const changed = stamps.filter((s) => have.get(s.id)?.updated_at !== s.updated_at).map((s) => s.id);
+  const fresh = new Map((changed.length ? await api.byIds(changed) : []).map((t) => [t.id, t]));
+  // Giữ đúng tập việc máy chủ trả (việc đã xóa / ra ngoài 30 ngày tự rơi khỏi danh sách), đúng thứ tự giờ sửa.
+  return stamps.map((s) => fresh.get(s.id) || have.get(s.id)).filter(Boolean);
+}
 async function reload({ full = false, lib = false } = {}) {
   if (reloading) { reloadAgain = { full: full || !!reloadAgain?.full, lib: lib || !!reloadAgain?.lib }; return reloading; }
   reloading = (async () => {
     try {
       const now = Date.now(), whole = full || !lastSync || now - lastFull > FULL_EVERY, withLib = lib || !lastLib || (whole && now - lastLib > LIB_EVERY);
-      const [rows, d, k] = await Promise.all([api.list(whole ? undefined : lastSync), withLib ? api.libList().catch(() => docs) : docs, withLib ? api.dkList().catch(() => dinhKy) : dinhKy]);
-      if (whole) { tasks = rows; lastSync = null; lastFull = now; } else mergeTasks(rows);
+      // Đã có danh sách trong máy: lần tải đủ chỉ so mã + giờ sửa, không kéo lại nội dung các việc không đổi.
+      const light = whole && !full && tasks.length && api.stamps;
+      const [rows, d, k] = await Promise.all([light ? lightReload() : api.list(whole ? undefined : lastSync), withLib ? api.libList().catch(() => docs) : docs, withLib ? api.dkList().catch(() => dinhKy) : dinhKy]);
+      if (light) { tasks = rows; lastFull = now; }
+      else if (whole) { tasks = rows; lastSync = null; lastFull = now; } else mergeTasks(rows);
       syncMark(rows);
       if (withLib) { docs = d; dinhKy = k; lastLib = now; }
       if (openId && !tasks.some((t) => t.id === openId)) linkedTask = await api.get(openId);

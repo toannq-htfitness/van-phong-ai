@@ -75,7 +75,7 @@ function fakeRunner(script) {
 
 async function run() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-test-"));
-  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"), agentDocsRoot: path.join(tmp, "so-tay"), driveRoot: tmp, appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0] };
+  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"), agentDocsRoot: path.join(tmp, "so-tay"), driveRoot: tmp, appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0], previewUploadMaxMb: 15 }; // bật tải preview để thử đường tải lên (mặc định thật là 0)
   const meta = loadRooms();
   const store = fakeStore(), tg = fakeTg();
   const script = ["ok", "hoi", "ok", "ok"];

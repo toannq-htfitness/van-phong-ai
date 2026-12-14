@@ -475,9 +475,9 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
           try { f.storage = await store.upload(`${upDir}/${name}`, fs.readFileSync(p), MIME[name.split(".").pop().toLowerCase()]); }
           catch (e) { log(`  không tải được ảnh ${name}: ${e.message}`); }
         }
-        // Video preview lên app để Sếp xem / duyệt trên điện thoại. Duyệt xong worker xóa. Chỉ tải bản nhẹ (mặc định ≤ 15 MB)
-        // để bớt lưu lượng gói Free; bản nặng hơn Sếp vẫn xem qua Telegram (≤ 49 MB) hoặc trên PC.
-        if (isPreviewVid(name) && fs.statSync(p).size <= (cfg.previewUploadMaxMb ?? 15) * 1048576) {
+        // Video preview: mặc định KHÔNG tải lên Supabase (14/12/2026, giảm lưu lượng gói Free trước hạn 10/1/2027).
+        // Sếp xem qua Telegram (≤ 49 MB) hoặc trên PC. Muốn xem lại trên app: đặt previewUploadMaxMb (vd 15) trong config.json.
+        if (isPreviewVid(name) && fs.statSync(p).size <= (cfg.previewUploadMaxMb ?? 0) * 1048576) {
           try { f.storage = await store.upload(`${upDir}/${name}`, fs.readFileSync(p), /\.mov$/i.test(name) ? "video/quicktime" : "video/mp4"); }
           catch (e) { log(`  không tải được preview ${name}: ${e.message}`); }
         }

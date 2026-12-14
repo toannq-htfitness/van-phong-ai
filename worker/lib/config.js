@@ -38,6 +38,8 @@ const DEFAULTS = {
   quietHours: [22, 7],        // từ 22h tới 7h: nhắc lại thì không kêu chuông
   timezone: "Asia/Ho_Chi_Minh",
   model: "",                  // để trống = model mặc định của Claude Code
+  previewUploadMaxMb: 0,      // video preview tải lên app (MB); 0 = không tải, Sếp xem qua Telegram
+  storageKeepDays: 14,        // dọn ảnh / preview trên Supabase của việc Xong / Hủy quá N ngày; 0 = tắt
 };
 
 function loadConfig(file = path.join(ROOT, "config.json")) {

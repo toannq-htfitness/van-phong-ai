@@ -72,7 +72,7 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 4. Phòng thiếu thông tin → nó hỏi anh (Telegram + mục Nhà Sếp), anh trả lời là nó làm tiếp.
 5. Gõ `/ds` cho bot để xem việc đang chờ anh.
 
-**Kết quả** nằm ở `ket-qua/<ngày>_<BRAND>_<tên-việc>_<số>/<phòng>/` trên PC. Ảnh cũng được đưa lên Supabase để xem trên điện thoại.
+**Kết quả** nằm ở `ket-qua/<ngày>_<BRAND>_<tên-việc>_<số>/<phòng>/` trên PC. Ảnh cũng được đưa lên Supabase để xem trên điện thoại. Video preview mặc định chỉ gửi qua Telegram, không tải lên Supabase (bật lại bằng `previewUploadMaxMb`, ví dụ `15`, trong `worker/config.json`). Ảnh, preview và tệp phiếu trên Supabase của việc Xong / Hủy quá 14 ngày được worker tự dọn 6 giờ một lần (`storageKeepDays`, `0` = tắt); bản trên PC và Drive giữ nguyên.
 
 **Nhắc lại** theo giờ bản tin; việc gấp hoặc có nguy cơ lỡ mốc được nhắc riêng; từ 22h–7h nhắc không kêu chuông (đổi trong `worker/config.json`).
 
