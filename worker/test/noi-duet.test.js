@@ -67,7 +67,7 @@ test("cập nhật skill: đẩy <tên>.skill vào MỘT thư mục Drive, bản
   const SkillDrive = require("../lib/skill-drive");
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "skill-drive-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const skills = path.join(root, "skills"), dest = SkillDrive.skillDriveDir({ driveRoot: path.join(root, "G") }, []);
+  const skills = path.join(root, "skills"), dest = SkillDrive.skillDriveDir({ skillDriveDir: path.join(root, "G", "Skill Claude (đầy đủ)") }, []);
   fs.mkdirSync(path.join(skills, "hfa-ads", "references"), { recursive: true });
   fs.writeFileSync(path.join(skills, "hfa-ads", "SKILL.md"), "---\nname: hfa-ads\n---\nbản 1");
   fs.writeFileSync(path.join(skills, "hfa-ads", "references", "a.md"), "tham khảo");
@@ -123,5 +123,5 @@ test("skill drive: tự tìm thư mục trên ổ Drive của tài khoản thứ
   fs.mkdirSync(path.join(h, SkillDrive.DEFAULT_SUB), { recursive: true }); fs.mkdirSync(g, { recursive: true });
   assert.equal(SkillDrive.skillDriveDir({ driveRoot: g }, [g, h]), path.join(h, SkillDrive.DEFAULT_SUB));
   assert.equal(SkillDrive.skillDriveDir({ driveRoot: g, skillDriveDir: "X:/tay" }, [g, h]), "X:/tay");
-  assert.equal(SkillDrive.skillDriveDir({ driveRoot: g }, [g]), path.join(g, SkillDrive.DEFAULT_SUB));
+  assert.equal(SkillDrive.skillDriveDir({ driveRoot: g }, [g]), "", "không có ổ toannq thì không đẩy, không rơi vào G:");
 });

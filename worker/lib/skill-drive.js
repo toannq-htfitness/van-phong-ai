@@ -2,7 +2,7 @@
 // Đẩy skill vừa cập nhật lên MỘT thư mục Drive thống nhất (Sếp chốt 14/12/2026):
 // mỗi skill là một file <tên>.skill (zip, gốc là thư mục <tên>/), bản mới GHI ĐÈ bản cũ cùng tên, không tạo bản trùng.
 // Thư mục: "skillDriveDir" trong config.json nếu đặt; không thì tự tìm "Skill Claude (đầy đủ)" trên các ổ Google Drive
-// for desktop (tài khoản toannq đăng nhập thêm, ổ riêng cạnh G:), cuối cùng là <driveRoot>/Skill Claude (đầy đủ) (14/12/2026).
+// for desktop (tài khoản toannq đăng nhập thêm, ổ riêng cạnh G:) (14/12/2026).
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
@@ -17,7 +17,8 @@ function findDriveDir(roots) {
   for (const r of list) { const d = path.join(r, DEFAULT_SUB); try { if (fs.statSync(d).isDirectory()) return d; } catch { /* không có */ } }
   return "";
 }
-const skillDriveDir = (cfg, roots) => cfg.skillDriveDir || findDriveDir(roots) || (cfg.driveRoot ? path.join(cfg.driveRoot, DEFAULT_SUB) : "");
+// Không tìm thấy thì để trống (không đẩy), để bản đầy đủ có Step Up không rơi vào Drive vp.htfitness (G:).
+const skillDriveDir = (cfg, roots) => cfg.skillDriveDir || findDriveDir(roots);
 
 const CRC = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
 const crc32 = (b) => { let c = -1; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ -1) >>> 0; };
