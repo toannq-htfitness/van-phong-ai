@@ -1,4 +1,4 @@
--- Nối Claude Duet với Toon's Office (docs/NOI-DUET.md). CHƯA CHẠY: anh duyệt rồi mới chạy trong SQL Editor.
+-- Nối Claude Duet với Toon's Office (docs/NOI-DUET.md). Đã chạy trên Supabase 14/12/2026 (Sếp duyệt).
 -- Duet chỉ ghi qua 2 hàm dưới, không sửa bảng tasks trực tiếp, để bảng chính (Toon's Office) không lệch.
 -- Hai hàm chạy bằng quyền chủ CSDL; khóa với anon/authenticated, chỉ service_role và chủ CSDL gọi được.
 
