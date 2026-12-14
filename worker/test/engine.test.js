@@ -744,6 +744,14 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   Object.assign(s30.rows.get(k31.id), { step: 2, status: "cho", room: "tach-viec" });
   await e30.tick(); await e30.idle();
   assert.equal(count31(), 2, "tách việc chạy lại không tạo trùng");
+  // Kế hoạch chỉ cập nhật plan (viec rỗng) → tách việc xong, không lỗi, không tạo việc
+  const planE = path.join(cfgX.outputRoot, "ke-hoach-rong.json");
+  fs.writeFileSync(planE, JSON.stringify({ viec: [], ghi_chu: "đã giao riêng" }));
+  const kE = s30.insert({ title: "Cập nhật plan rỗng", brand: "HFP", pipeline: ["lap-ke-hoach", "nha-sep", "tach-viec"], step: 2, status: "cho", outputs: { "lap-ke-hoach": { text: "kh", files: [{ name: "ke-hoach.json", local: planE }] } } });
+  Object.assign(s30.rows.get(kE.id), { status: "cho", room: "tach-viec" });
+  await e30.tick(); await e30.idle();
+  assert.notEqual(s30.rows.get(kE.id).status, "loi", "kế hoạch rỗng không báo lỗi");
+  assert.deepEqual(s30.rows.get(kE.id).outputs["tach-viec"].created, []);
 
   // 32. Bàn giao gọn: Design chỉ nhận mục cần dùng; Lên lịch nhận nguyên văn phiếu (caption dài không bị cắt), phòng khác chỉ tóm tắt + đường dẫn
   const { buildPrompt: bp } = require("../lib/prompts");

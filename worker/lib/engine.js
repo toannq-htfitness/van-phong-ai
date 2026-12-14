@@ -77,6 +77,14 @@ const SAVE_DOC = {
 // Phòng tạo ke-hoach.json (tach-viec đọc file của phòng gần nhất trước nó trong quy trình).
 const PLAN_ROOMS = new Set(["lap-ke-hoach", "xu-huong", "ke-hoach-thang"]);
 
+function isEmptyPlan(raw) {
+  try {
+    const d = JSON.parse(String(raw).replace(/^﻿/, "").trim() || "[]");
+    const list = Array.isArray(d) ? d : d && Array.isArray(d.viec) ? d.viec : null;
+    return !!list && list.length === 0;
+  } catch { return false; }
+}
+
 // Phòng có kết quả cần lưu: phòng gần nhất trước bước hiện tại nằm trong SAVE_DOC.
 function saveSource(t) {
   return (t.pipeline || []).slice(0, t.step).reverse().find((r) => SAVE_DOC[r]) || null;
@@ -94,7 +102,10 @@ const INTERNAL = {
       break;
     }
     if (!file || !fs.existsSync(file)) throw new Error("Phòng lập kế hoạch chưa tạo ke-hoach.json. Yêu cầu phòng làm lại.");
-    const { items, notes } = parsePlan(fs.readFileSync(file, "utf8"), { meta, task: t, now: now() });
+    const raw = fs.readFileSync(file, "utf8");
+    // Kế hoạch chỉ cập nhật plan (việc đã giao riêng) → ke-hoach.json rỗng là hợp lệ: xong, không tạo việc.
+    if (isEmptyPlan(raw)) return { text: "# Không tạo việc mới\n\nKế hoạch chỉ cập nhật plan, không có việc mới cần giao.", summary: "Không tạo việc mới (kế hoạch chỉ cập nhật plan)", extra: { created: [] } };
+    const { items, notes } = parsePlan(raw, { meta, task: t, now: now() });
     const prog = path.join(dir, "tien-do.json");
     const made = fs.existsSync(prog) ? JSON.parse(fs.readFileSync(prog, "utf8")) : {};
     for (let i = 0; i < items.length; i++) {
