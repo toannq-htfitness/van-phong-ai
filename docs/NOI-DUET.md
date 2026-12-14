@@ -40,3 +40,17 @@ Dùng `duet_tao_viec(...)`: việc đặt sẵn ở bước Nhà Sếp với `ou
   `skillDriveDir` trong config.json, để trống thì worker tự tìm thư mục `Skill Claude (đầy đủ)` trong `Drive của tôi` (hoặc `My Drive`) trên mọi ổ Google Drive for desktop; thư mục này nằm ở Drive toannq, đăng nhập thêm vào Drive for desktop trên TOON thành một ổ riêng cạnh G:. Khi khởi động, worker đẩy các skill tự xây chưa có trên thư mục này (danh sách `skillDongBo`, mặc định 11 skill của repo edit-video-skill); image-design kèm brand kit của talking-head-edit (bỏ outro/popup).
 - Bản mới ghi đè bản cũ cùng tên; không tạo bản trùng. Đường dẫn ghi ở `outputs['cap-nhat-skill'].skill_drive`.
 - Các file `.skill` cũ rải ở thư mục khác trên Drive không bị đụng tới; anh tự gom hoặc xóa nếu muốn.
+
+## Ghép việc trùng (14/12/2026)
+
+File `supabase/duet-ghep-viec.sql`, đã chạy trên Supabase. Sếp thả source hoặc biên bản họp trong Claude Duet,
+Duet đọc cả bảng, liệt kê việc khớp, Sếp xác nhận một lần, rồi Duet mới gọi hàm.
+
+- `duet_cho_source(t)`: đúng / sai, việc đang chờ Sếp gửi source (giống `WF.kind(t) === "source"`).
+- `duet_gui_source(ids[], text)`: gắn một source cho nhiều việc, như Sếp bấm 📥 Gửi source. Việc không đang chờ
+  source thì bỏ qua, trả về trong `bo_qua` kèm lý do.
+- `duet_bo_sung(id, note, ca_dang_lam = false)`: nối "Bổ sung ngày… (Sếp qua Claude Duet)" vào cuối yêu cầu.
+  Việc phòng đang làm mặc định trả `dang-lam` để Duet áp lại sau; `ca_dang_lam = true` thì ghi luôn và worker
+  làm lại bước đang chạy theo yêu cầu mới. Việc đang chờ Sếp đổi yêu cầu thì nút Telegram cũ hết hiệu lực.
+
+Tony không đổi: vẫn chỉ gửi phòng cho việc đang chờ Sếp, tối đa 12 việc mỗi tin.
