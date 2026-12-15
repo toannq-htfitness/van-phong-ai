@@ -223,7 +223,13 @@ const boss = {
   },
 };
 const QUEUE_MSG = { top: "Đã đổi thứ tự ưu tiên.", rush: "Chạy ngay khi tới lượt, không chờ việc trước của phòng.", pause: "Đã tạm dừng. Bấm Chạy tiếp khi muốn làm lại.",
+  finish: "Đã hoàn thiện. Các bước còn lại anh tự xử lý.", tomachine: "Đã trả lại máy: làm khi hạn mức reset.",
   cancel: "Đã hủy việc.", approverush: "Đã duyệt, chạy ngay khi tới lượt." };
+// Hoàn thiện: hỏi lại, nói rõ bước nào sẽ bỏ qua (anh tự làm: đăng bài, phiếu base…).
+function finishAsk(t) {
+  const left = t.pipeline.slice(t.step).filter((r) => r !== "nha-sep").map(roomName);
+  return `Đánh dấu #${t.id} hoàn thiện?${left.length ? ` Các bước còn lại (${left.join(", ")}) sẽ bỏ qua, anh tự xử lý.` : ""}${t.status === "dang-lam" ? " Phòng đang làm sẽ dừng lượt hiện tại." : ""}`;
+}
 async function act(fn, t, okMsg, ...args) {
   try { await fn(t, ...args); api.event?.(t.id, "sep", t.room, okMsg).catch?.(() => {}); toast(okMsg); await reload(); renderSheet(); return true; }
   catch (e) { toast(e.message || "Có lỗi"); return false; }
@@ -538,7 +544,11 @@ function renderSheet() {
       const more = t.pipeline.slice(t.step + 2).filter((r) => r !== "nha-sep" && r !== "luu-thu-vien").map(roomName);
       h += `<div class="block"><h3>Sau khi duyệt</h3>Bản này được lưu vào Thư viện (loại ${esc(loai)}) để các phòng tham khảo.${more.length ? ` Sau đó chuyển tiếp: ${esc(more.join(" › "))}.` : ""}</div>`;
     }
-    if (k === "lam") h += `<div class="block ask">${WF.paused(t) ? "Anh đã tạm dừng việc này. Bấm Chạy tiếp để phòng làm tiếp từ bước đang dừng." : "Việc mới chỉ chạy khi anh duyệt. Phòng đang giữ việc chưa xong thì việc này đợi tới lượt, trừ khi anh chọn Chạy ngay."}</div>
+    if (k === "tulam") {
+      const tl = t.outputs._tu_lam;
+      h += `<div class="block ask"><h3>Anh tự làm bước ${esc(roomName(t.room))}</h3>Hạn mức Claude còn ${tl.nguon === "uoc" ? "khoảng " : ""}${esc(tl.con)}%${tl.reset ? `, reset ${esc(WF.stamp(tl.reset))}` : ""}. Em giữ phần còn lại cho việc sản xuất (edit, design, brief). Anh làm xong bấm Hoàn thiện; muốn máy làm sau giờ reset thì bấm Để máy làm.</div>
+      <div class="actions"><button class="ok-btn" data-q="finish">Hoàn thiện</button><button class="ghost" data-q="tomachine">Để máy làm</button></div>`;
+    } else if (k === "lam") h += `<div class="block ask">${WF.paused(t) ? "Anh đã tạm dừng việc này. Bấm Chạy tiếp để phòng làm tiếp từ bước đang dừng." : "Việc mới chỉ chạy khi anh duyệt. Phòng đang giữ việc chưa xong thì việc này đợi tới lượt, trừ khi anh chọn Chạy ngay."}</div>
       <div class="actions"><button class="ok-btn" data-a="approve" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>${WF.paused(t) ? "Chạy tiếp" : "Duyệt để làm"}</button>
       <button class="ghost" data-q="approverush" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>${WF.paused(t) ? "Chạy tiếp ngay" : "Duyệt, chạy ngay"}</button></div>`;
     else if (["duyet", "dang"].includes(k)) reviewActions = `<div class="actions"><button class="ok-btn" data-a="approve" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>${publish ? "Duyệt phiếu, cho đăng" : plan ? "Duyệt kế hoạch, tạo việc chờ duyệt" : "Duyệt đầu ra"}</button>
@@ -602,7 +612,7 @@ function renderSheet() {
   h += reviewActions;
   if (!["xong", "huy"].includes(t.status)) {
     h += `<div class="toolbar"><select data-a="urgency" aria-label="Đổi mức khẩn">${META.muc_khan.map((m) => `<option value="${m.so}" ${m.so === t.urgency ? "selected" : ""}>Mức: ${esc(m.ten)}</option>`).join("")}</select>
-      ${t.status === "loi" ? `<button class="primary small" data-a="retry">Giao lại</button>` : ""}<button class="ghost small" data-a="cancel">Hủy việc</button></div>`;
+      ${t.status === "loi" ? `<button class="primary small" data-a="retry">Giao lại</button>` : ""}${t.status === "dang-lam" && t.room !== "nha-sep" ? `<button class="ghost small" data-q="pause">Tạm dừng</button>` : ""}${WF.kind(t) === "tulam" ? "" : `<button class="ghost small" data-q="finish">Hoàn thiện</button>`}<button class="ghost small" data-a="cancel">Hủy việc</button></div>`;
   }
   // Giữ nguyên trình phát video đang mở khi bảng vẽ lại (dữ liệu đổi) để không bị phát lại từ đầu.
   const oldVids = new Map([...$("#sheetBody").querySelectorAll("video[data-vid]")].filter((v) => v.src).map((v) => [v.dataset.vid, v]));
@@ -734,6 +744,7 @@ function wire() {
           toast(r.kind === "lam" ? "Đã duyệt để làm." : "Đã duyệt đầu ra.");
         } else if (QUEUE_MSG[what]) {
           if (what === "cancel" && !confirm(`Hủy việc #${t.id}?`)) return;
+          if (what === "finish" && !confirm(finishAsk(t))) return;
           await boss.queue(t, what);
           selectedWork.delete(t.id);
           toast(QUEUE_MSG[what]);
@@ -818,6 +829,7 @@ function wire() {
     const cp = e.target.closest("[data-copy]");
     if (cp) { try { await navigator.clipboard.writeText(t.outputs[cp.dataset.copy].text); toast("Đã chép"); } catch { toast("Không chép được"); } return; }
     const qb = e.target.closest("button[data-q]");
+    if (qb && qb.dataset.q === "finish" && !confirm(finishAsk(t))) return;
     if (qb) { qb.disabled = true; try { return await act(boss.queue, t, QUEUE_MSG[qb.dataset.q], qb.dataset.q); } finally { qb.disabled = false; } }
     const b = e.target.closest("button[data-a]"); if (!b) return;
     const note = ($("#note")?.value || "").trim();

@@ -54,10 +54,20 @@
     const o = t.outputs || {};
     if (action === "cancel") return open(t) && t.status !== "dang-lam" ? { status: "huy" } : null;
     if (action === "approverush") { const f = approve(t, now); return f && initial(t) ? { ...f, outputs: { ...f.outputs, _rush: true, _pin: iso(now) } } : null; }
+    // Hoàn thiện (15/12/2026): Sếp tự xử lý phần còn lại (tự đăng, tự tạo phiếu base…) → bỏ qua các bước còn lại, việc Xong.
+    if (action === "finish") return open(t) ? { step: pipe(t).length, ask: null, outputs: { ...o, _tu_lam: null, _sep_hoan_thien: { at: iso(now), buoc: t.room } } } : null;
+    // Việc để Sếp tự làm vì hạn mức thấp → trả lại máy, đợi tới giờ reset hạn mức rồi mới làm.
+    if (action === "tomachine") {
+      if (kind(t) !== "tulam") return null;
+      const reset = ts(o._tu_lam.reset);
+      return { status: "cho", outputs: { ...o, _tu_lam: null, _defer_until: reset > now ? iso(reset) : null } };
+    }
+    // Tạm dừng: việc đang xếp hàng hoặc ĐANG LÀM (phòng dừng lượt hiện tại trong khoảng 30 giây).
+    if (action === "pause") return ["cho", "dang-lam"].includes(t.status) && t.room !== "nha-sep"
+      ? { status: "cho-sep", outputs: { ...o, _approval: "todo", _rush: null, _pin: null, _paused: iso(now), _tu_lam: null } } : null;
     if (t.status !== "cho") return null;
     if (action === "top") return { outputs: { ...o, _pin: pinned(t) ? null : iso(now) } };
     if (action === "rush") return { outputs: { ...o, _rush: true, _pin: iso(now) } };
-    if (action === "pause") return { status: "cho-sep", outputs: { ...o, _approval: "todo", _rush: null, _pin: null, _paused: iso(now) } };
     return null;
   }
   const pipe = (t) => t.pipeline || [];
@@ -69,8 +79,11 @@
     return d === 1 && a[0] === "nha-sep" ? 0 : -1;
   };
   const liveAsk = (t) => (t.ask && t.room !== "nha-sep" ? t.ask : null);
+  // Hạn mức thấp: worker để bước đăng bài / phiếu base cho Sếp tự làm (outputs._tu_lam, worker/lib/han-muc.js).
+  const selfDo = (t) => t.status === "cho-sep" && !!t.outputs?._tu_lam && t.outputs._tu_lam.room === t.room;
   function kind(t) {
     if (initial(t)) return "lam";
+    if (selfDo(t)) return "tulam";
     // Câu hỏi chỉ của phòng đang giữ việc. Ở ô Nhà Sếp (bước duyệt) mà còn ask là câu cũ sót lại: bỏ qua,
     // nếu không lời nhắn của Sếp bị coi là trả lời câu cũ và việc đứng yên (#23 15/12/2026).
     if (liveAsk(t)) return "hoi";
@@ -133,7 +146,7 @@
     const proposed = Number.isFinite(next) && next !== explicit && next !== due;
     return { post: iso(post), due: iso(due), next: iso(next), shoot: iso(shoot), proposed, noTime, waitingShoot, owner };
   }
-  const words = { lam: "Duyệt để làm", duyet: "Duyệt đầu ra", dang: "Duyệt phiếu đăng", hoi: "Trả lời", nhap: "Gửi dữ liệu", source: "Chờ gửi source" };
+  const words = { tulam: "Anh tự làm (hạn mức thấp) · bấm Hoàn thiện", lam: "Duyệt để làm", duyet: "Duyệt đầu ra", dang: "Duyệt phiếu đăng", hoi: "Trả lời", nhap: "Gửi dữ liệu", source: "Chờ gửi source" };
   const priorities = { 1: "Gấp", 2: "Cao", 3: "Thường", 4: "Thấp", 5: "Đã dời" };
   function priorityOf(t, date, now, alert) {
     if (deferred(t, now)) return 5;
@@ -151,8 +164,10 @@
       { action: "top", label: pinned(t) ? "Bỏ ưu tiên" : "Ưu tiên lên đầu" },
       ...(rush(t) ? [] : [{ action: "rush", label: "Chạy ngay" }]),
       { action: "pause", label: "Tạm dừng" }, { action: "cancel", label: "Hủy" }];
+    if (t.status === "dang-lam" && t.room !== "nha-sep") return [{ action: "pause", label: "Tạm dừng" }];
     if (t.status !== "cho-sep") return [];
     if (r.deferred) return [{ action: "undodefer", label: "Hiện lại" }];
+    if (r.kind === "tulam") return [{ action: "finish", label: "Hoàn thiện", primary: true }, { action: "tomachine", label: "Để máy làm" }];
     if (r.kind === "dang") return [{ action: "open", label: "Xem phiếu để duyệt", primary: true }];
     const defer = { action: "defer", label: "Dời nhắc" };
     if (r.kind === "lam") return [{ action: "approve", label: paused(t) ? "Chạy tiếp" : "Duyệt để làm", primary: true },
@@ -190,6 +205,7 @@
     if (!open(t) || !started(t)) return null;
     const a = pipe(t), k = kind(t), n = a.length, i = Math.min((t.step || 0) + 1, n);
     if (t.status === "cho-sep" && paused(t)) return { rank: 3, label: "Đã tạm dừng" };
+    if (k === "tulam") return { rank: 0, label: "Anh tự làm (hạn mức thấp)" };
     if (t.status === "cho-sep" && k === "duyet") return { rank: 0, label: "Cần duyệt đầu ra" };
     if (t.status === "cho-sep" && k === "dang") return { rank: 0, label: "Cần duyệt phiếu đăng" };
     if (t.status === "cho-sep") return { rank: 1, label: "Chờ anh trả lời / gửi dữ liệu" };

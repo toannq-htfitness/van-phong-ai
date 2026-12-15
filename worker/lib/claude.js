@@ -81,12 +81,14 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
     };
     if (signal) signal.addEventListener("abort", () => { cancelled = true; killTree(); }, { once: true });
     // Đọc từng dòng, chỉ giữ dòng kết quả + tên file đã mở (không giữ cả luồng để đỡ tốn bộ nhớ).
-    let buf = "", lastJson = null, resultJson = null; const opened = new Set();
+    let buf = "", lastJson = null, resultJson = null, rateInfo = null; const opened = new Set();
     const onLine = (line) => {
       if (!line.trim()) return;
       let j; try { j = JSON.parse(line); } catch { out = (out + line + "\n").slice(-4000); return; }
       lastJson = j;
       if (j.type === "result") resultJson = j;
+      // Tin hạn mức của tài khoản (Claude Code mới): giữ tin cuối của cửa sổ 5 giờ (han-muc.js đọc).
+      if (j.type === "rate_limit_event" && j.rate_limit_info && (!j.rate_limit_info.rateLimitType || j.rate_limit_info.rateLimitType === "five_hour")) rateInfo = j.rate_limit_info;
       if (j.type === "assistant" && j.message && Array.isArray(j.message.content)) for (const c of j.message.content) {
         if (c.type === "tool_use" && /^(Read|NotebookRead)$/.test(c.name) && c.input && (c.input.file_path || c.input.path)) opened.add(String(c.input.file_path || c.input.path));
       }
@@ -111,7 +113,7 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
       // Số token: chỉ ghi khi CLI có trả usage (cả lượt lỗi / chạm hạn mức); không có thì null = "không đo được", không ghi thành 0.
       const u = j.usage;
       const tokens = u ? { in: u.input_tokens ?? null, out: u.output_tokens ?? null, cacheRead: u.cache_read_input_tokens ?? null, cacheWrite: u.cache_creation_input_tokens ?? null } : null;
-      const meter = { tokens, costUsd: j.total_cost_usd ?? null, model: Object.keys(j.modelUsage || {})[0] || model || "", opened: [...opened] };
+      const meter = { tokens, costUsd: j.total_cost_usd ?? null, model: Object.keys(j.modelUsage || {})[0] || model || "", opened: [...opened], ...(rateInfo ? { rateLimit: rateInfo } : {}) };
       if (j.is_error || /hit your .*limit/i.test(text)) {
         const lim = parseLimit(text);
         if (lim) return resolve({ ok: false, limited: true, resetAt: lim.resetAt, error: `Hết hạn mức Claude: ${text.slice(0, 200)}`, secs, ...meter });
@@ -123,6 +125,34 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
       resolve({ ok: true, denied, summary: text.trim().slice(0, 1500), text, turns: j.num_turns || 0, secs, ...meter });
     });
     child.stdin.end(prompt, "utf8");
+  });
+}
+
+// Đo hạn mức 5 giờ còn lại: lệnh /usage chạy trong Claude Code, KHÔNG gọi model (0 token, không tốn hạn mức).
+// Claude Code mới trả usage_report (hàng "session" = cửa sổ 5 giờ, % đã dùng + giờ reset); bản cũ chỉ có chữ.
+// Trả { pct, resetAt } hoặc null khi bản Claude Code này không cho biết (khi đó han-muc.js ước từ sổ).
+function probeUsage(bin, timeoutSec = 60) {
+  const { fromUsageReport, fromUsageText, fromRateInfo } = require("./han-muc");
+  return new Promise((resolve) => {
+    const env = { ...process.env };
+    for (const k of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT",
+      "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+      "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]) delete env[k];
+    let child, buf = "", found = null, text = "";
+    try { child = spawn(bin, ["-p", "/usage", "--output-format", "stream-json", "--verbose", "--no-session-persistence"], { env, windowsHide: true, shell: /\.cmd$/i.test(bin), cwd: os.tmpdir() }); }
+    catch { return resolve(null); }
+    const onLine = (line) => {
+      let j; try { j = JSON.parse(line); } catch { return; }
+      if (j.type === "assistant" && j.usage_report) found = fromUsageReport(j.usage_report) || found;
+      if (j.type === "rate_limit_event") { const r = fromRateInfo(j.rate_limit_info); if (r && r.pct !== null && !found) found = r; }
+      if (j.type === "result" && typeof j.result === "string") text = j.result;
+    };
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* đã thoát */ } }, timeoutSec * 1000);
+    child.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); } });
+    child.stderr.on("data", () => {});
+    child.on("error", () => { clearTimeout(timer); resolve(null); });
+    child.on("close", () => { clearTimeout(timer); if (buf.trim()) onLine(buf); resolve(found || fromUsageText(text)); });
+    child.stdin.end();
   });
 }
 
@@ -156,4 +186,4 @@ function checkConnectors(bin) {
   });
 }
 
-module.exports = { findClaude, runClaude, parseLimit, checkConnectors, parseMcpList };
+module.exports = { findClaude, runClaude, parseLimit, checkConnectors, parseMcpList, probeUsage };
