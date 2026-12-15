@@ -8,7 +8,7 @@
 const { loadConfig, loadRooms } = require("./lib/config");
 const { createStore } = require("./lib/store");
 const { createTelegram } = require("./lib/telegram");
-const { findClaude, runClaude, checkConnectors } = require("./lib/claude");
+const { findClaude, runClaude, checkConnectors, probeUsage } = require("./lib/claude");
 const { createEngine } = require("./lib/engine");
 const { createCalendarSync } = require("./lib/calendar");
 const { createCustomerRefresh } = require("./lib/customer-feed");
@@ -96,7 +96,9 @@ async function main() {
     cp.spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true }).unref();
     return true;
   };
-  const engine = createEngine({ store, tg, runner, cfg, meta, log, launchDrive });
+  const engine = createEngine({ store, tg, runner, cfg, meta, log, launchDrive, probeUsage: cfg.hanMuc?.tat ? null : () => probeUsage(bin) });
+  // Thử đo hạn mức 5 giờ một lần lúc bật (lệnh /usage, không tốn hạn mức) để biết bản Claude Code này có cho số không.
+  engine.quota.refresh(true).then((m) => log(m ? `Hạn mức 5 giờ: đã dùng ${Math.round(m.pct)}% (đo từ tài khoản, gồm cả Duet)` : "Hạn mức 5 giờ: Claude Code này chưa cho số đo, văn phòng ước từ sổ hạn mức (chưa tính Duet)")).catch(() => {});
 
   log(`Toon's Office — worker chạy. Claude: ${bin}`);
   log(`Phòng tự động: ${Object.entries(meta.rooms).filter(([k, r]) => r.enabled && !r.human).map(([, r]) => r.name).join(", ")}`);

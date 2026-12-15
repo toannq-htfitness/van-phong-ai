@@ -43,12 +43,16 @@ const DEFAULTS = {
   model: "",                  // để trống = model mặc định của Claude Code
   previewUploadMaxMb: 15,     // video preview của lượt mới nhất tải lên app (MB); 0 = không tải, Sếp xem qua Telegram
   storageKeepDays: 14,        // dọn ảnh / preview trên Supabase của việc Xong / Hủy quá N ngày; 0 = tắt
+  // Hạn mức 5 giờ dùng chung (máy văn phòng + Claude Duet + chat), xem lib/han-muc.js. Mặc định: chừa 5%,
+  // việc cần X% thì phải còn ≥ 1,2X% mới bắt đầu, còn dưới 25% thì đăng bài / phiếu base để Sếp tự làm.
+  // tat: true = không đo /usage (chỉ ước từ sổ). budgetTokens: tự đặt sức chứa cửa sổ nếu muốn.
+  hanMuc: { reservePct: 5, safety: 1.2, lightBelowPct: 25, probeMinutes: 10 },
 };
 
 function loadConfig(file = path.join(ROOT, "config.json")) {
   if (!fs.existsSync(file)) return null;
   const user = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
-  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) }, thuKy: { ...DEFAULTS.thuKy, ...(user.thuKy || {}) }, roomModels: { ...DEFAULTS.roomModels, ...(user.roomModels || {}) }, briefFolders: { ...DEFAULTS.briefFolders, ...(user.briefFolders || {}) } };
+  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) }, thuKy: { ...DEFAULTS.thuKy, ...(user.thuKy || {}) }, roomModels: { ...DEFAULTS.roomModels, ...(user.roomModels || {}) }, briefFolders: { ...DEFAULTS.briefFolders, ...(user.briefFolders || {}) }, hanMuc: { ...DEFAULTS.hanMuc, ...(user.hanMuc || {}) } };
   cfg.outputRoot = path.resolve(ROOT, cfg.outputRoot);
   cfg.libraryRoot = path.resolve(ROOT, cfg.libraryRoot);
   if (cfg.videoExportRoot) cfg.videoExportRoot = path.resolve(ROOT, cfg.videoExportRoot);

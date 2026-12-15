@@ -15,6 +15,7 @@ const ThuKy = require("../../app/thu-ky.js");
 const WF = require("../../app/workflow.js");
 const Tony = require("./tony");
 const { buildTicket } = require("./phieu");
+const HanMuc = require("./han-muc");
 const { excerpt, KPI_SECTIONS } = require("./sotay");
 const { planFlows } = require("./plan");
 const SkillDrive = require("./skill-drive");
@@ -178,7 +179,7 @@ const INTERNAL = {
   },
 };
 
-function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, now = () => Date.now(), driveExists, launchDrive }) {
+function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, now = () => Date.now(), driveExists, launchDrive, probeUsage }) {
   // Tin Tony gửi đi theo kênh Sếp đang nhắn: Telegram, hoặc khung chat Tony trong app (bảng tony_chat).
   const channel = new AsyncLocalStorage();
   const tg = new Proxy(tgRaw, { get(o, k) { if (k === "send") { const c = channel.getStore(); if (c) return c.send; } const v = o[k]; return typeof v === "function" ? v.bind(o) : v; } });
@@ -202,6 +203,8 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     return turn;
   } // hết hạn mức Claude: cả văn phòng nghỉ tới lúc reset
   const ledger = Tony.ledger(cfg.outputRoot); // sổ hạn mức của Tony
+  // Hạn mức 5 giờ dùng chung (máy văn phòng + Duet + chat): đo bằng /usage nếu Claude Code cho biết, không thì ước từ sổ.
+  const quota = HanMuc.createMeter({ ledger, probe: probeUsage || null, now, cfg: cfg.hanMuc || {}, log });
   const jobs = new Set(); // việc Tony đang xử lý tin nhắn (chạy nền, không chặn Telegram)
   const bg = (p) => { const j = p.catch((e) => log(`[tony] ${e.message}`)).finally(() => jobs.delete(j)); jobs.add(j); return j; };
   // Sổ hạn mức: mỗi lượt một dòng — phòng, việc, quy trình, lần thử, kết quả, thời gian, token đo được (null = không đo được), ước tính $.
@@ -293,6 +296,40 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     }
     if (held) await announceNew();
   }
+  // ---- Hạn mức 5 giờ (Sếp 15/12/2026) ----
+  // Bước không gọi Claude (phòng nội bộ, phiếu đăng lập bằng code) luôn chạy. Bước có Claude: chỉ bắt đầu khi còn
+  // đủ làm trọn; đăng bài / phiếu base khi hạn mức còn ít thì để Sếp tự làm (task chờ Sếp, nút Hoàn thiện).
+  const usesClaude = (t) => {
+    if (INTERNAL[t.room]) return false;
+    if (t.room === "dang-bai" && !t.boss_note) { try { if (buildTicket(t, meta, now())) return false; } catch { /* để phòng làm */ } }
+    return true;
+  };
+  const pctTxt = (s) => `${s.src === "uoc" ? "khoảng " : ""}${Math.round(100 - s.pct)}%`;
+  const resetTxt = (ms) => (ms ? new Date(ms).toLocaleTimeString("vi-VN", { timeZone: cfg.timezone, hour: "2-digit", minute: "2-digit" }) : "lúc reset");
+  async function quotaGate(t) {
+    if (!usesClaude(t)) return { go: true };
+    await quota.refresh();
+    const d = quota.decide(t.room);
+    if (d.handoff) {
+      const fields = { status: "cho-sep", outputs: { ...(t.outputs || {}), _tu_lam: { room: t.room, at: iso(now()), con: Math.round(d.left), reset: d.state.resetAt ? iso(d.state.resetAt) : null, nguon: d.state.src } } };
+      if (await store.patch(t.id, fields, { status: "cho" })) {
+        await store.event(t.id, "tu-lam", t.room, `Hạn mức còn ${pctTxt(d.state)}: để Sếp tự làm bước ${roomName(t.room)}`);
+        log(`✋ Việc #${t.id}: hạn mức còn ${pctTxt(d.state)}, để Sếp tự làm ${roomName(t.room)}`);
+        await tg.send(`✋ ${label(t)}\nHạn mức Claude còn ${pctTxt(d.state)} (reset ${resetTxt(d.state.resetAt)}). Em để bước <b>${esc(roomName(t.room))}</b> cho anh tự làm, giữ hạn mức cho việc sản xuất. Làm xong anh bấm <b>Hoàn thiện</b> trên app; muốn máy làm sau reset thì bấm <b>Để máy làm</b>.`, appBtn()).catch(() => {});
+      }
+    }
+    return d;
+  }
+  let lastHoldKey = "";
+  async function noticeHold(held) {
+    const s = held[0].d.state;
+    const key = `${s.resetAt || ""}:${held.map((h) => h.t.id).join(",")}`;
+    if (key === lastHoldKey) return;
+    lastHoldKey = key;
+    const lines = held.slice(0, 5).map((h) => `• #${h.t.id} ${esc(roomName(h.t.room))}: cần ${h.d.cost.from === "mac-dinh" ? "tạm tính " : "khoảng "}${Math.round(h.d.cost.pct)}%`).join("\n");
+    log(`⏳ Hạn mức còn ${pctTxt(s)}: giữ ${held.map((h) => "#" + h.t.id).join(", ")} tới ${resetTxt(s.resetAt)}`);
+    await tg.send(`⏳ Hạn mức Claude còn ${pctTxt(s)} (${s.src === "do" ? "đo từ tài khoản, gồm cả Duet" : "ước từ máy văn phòng, chưa tính Duet"}), reset ${resetTxt(s.resetAt)}. Em giữ lại phần còn lại, không bắt đầu việc làm không trọn:\n${lines}\nTới giờ reset em tự làm tiếp. Gấp thì anh bấm Hoàn thiện để tự xử lý.`).catch(() => {});
+  }
   async function claimReady() {
     const busy = new Set([...running.values()].map((r) => r.room));
     // Chỉ một phòng dùng Chrome chạy một lúc (cùng một trình duyệt của Sếp).
@@ -303,11 +340,20 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     if (options) {
       // Chỉ việc Sếp đã duyệt; phòng còn giữ việc chưa xong hết các bước thì việc mới đợi (trừ việc Sếp bấm Chạy ngay).
       const holders = WF.roomHolders(typeof store.openBrief === "function" ? await store.openBrief() : options);
-      t = WF.queueOrder(options.filter((x) => WF.approved(x) && !WF.deferred(x, now())), now(), meta.prepHours)
-        .find((x) => !WF.waitingOn(x, null, holders).length);
+      const ordered = WF.queueOrder(options.filter((x) => WF.approved(x) && !WF.deferred(x, now())), now(), meta.prepHours)
+        .filter((x) => !WF.waitingOn(x, null, holders).length);
+      // Hạn mức: việc không đủ làm trọn thì giữ lại, xét việc kế tiếp (việc nhỏ hơn có thể vừa).
+      const held = [];
+      for (const x of ordered) {
+        const g = await quotaGate(x);
+        if (g.go) { t = x; break; }
+        if (g.hold) held.push({ t: x, d: g });
+      }
+      if (!t && held.length) await noticeHold(held);
     } else {
       t = await store.nextTask(free);
       if (t && !WF.approved(t)) t = null;
+      if (t) { const g = await quotaGate(t); if (!g.go) { if (g.hold) await noticeHold([{ t, d: g }]); t = null; } }
     }
     if (!t) return false;
     const claimed = await store.claim(t.id);
@@ -462,9 +508,19 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         }
       } catch (e) { log(`  không tự lập được phiếu, để phòng làm: ${e.message}`); }
     }
+    const q0 = r ? null : quota.measured();
     try { if (!r) r = await runOne({ prompt, cwd: dir, timeoutMin: def.timeoutMin, model: (cfg.roomModels || {})[room] || cfg.model, extraDirs, chrome: !!def.chrome, tools: roomTools, signal: ctl.signal }); }
     finally { clearInterval(watch); }
+    // Đo lại sau lượt có gọi Claude: % trước / sau ghi vào sổ để biết mỗi phòng tốn bao nhiêu % một lần.
+    let q1 = null;
+    if (!r.code) {
+      quota.observe(HanMuc.fromRateInfo(r.rateLimit));
+      if (r.limited) quota.observe({ pct: 100, resetAt: r.resetAt });
+      else if (!r.cancelled) q1 = await quota.refresh(true);
+    }
     record(r, t.id, room, t, {
+      ...(q0 && q1 && !q1.afterReset ? { pct_truoc: q0.pct, pct_sau: q1.pct } : {}),
+      ...(r.limited && r.resetAt ? { resetAt: r.resetAt } : {}),
       prompt_ky_tu: prompt.length,
       ...(dataStat ? { du_lieu: { ky: dataStat.ky, brand: dataStat.brands, ban_ghi: dataStat.records, byte: dataStat.bytes } } : {}),
       so_tay_goi_y: agentDocs.map((d) => `${d.key}:${d.mode}${d.bytes ? `:${d.bytes}` : ""}`),
@@ -475,7 +531,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         await store.patch(t.id, { status: "cho" }, { status: "dang-lam" });
         log(`↻ Sếp sửa yêu cầu việc #${t.id}: dừng lượt cũ, làm lại theo yêu cầu mới`);
         await store.event(t.id, "lam-lai", room, "Sếp sửa yêu cầu, làm lại");
-      } else log(`■ Dừng việc #${t.id}: Sếp đã hủy`);
+      } else log(`■ Dừng việc #${t.id}: Sếp đã tạm dừng, hoàn thiện hoặc hủy`);
       return;
     }
     const fresh = (f) => fs.existsSync(f);
@@ -955,7 +1011,10 @@ ${line(r)}`, controlRows(r), quiet() ? { disable_notification: true } : {});
   }
   async function usageNow() {
     const rep = Tony.usageReport(ledger.read(now() - 7 * 864e5), now(), roomName, cfg);
-    await tg.send(Tony.usageText(rep, roomName), appBtn());
+    await quota.refresh();
+    const q = quota.state();
+    const qLine = q.pct === null ? "Hạn mức 5 giờ: chưa đo được, chưa đủ lịch sử để ước." : `Hạn mức 5 giờ: đã dùng ${q.src === "uoc" ? "khoảng " : ""}${Math.round(q.pct)}% (${q.src === "do" ? "đo từ tài khoản, gồm cả Duet" : "ước từ máy văn phòng, chưa tính Duet"})${q.resetAt ? `, reset ${resetTxt(q.resetAt)}` : ""}.`;
+    await tg.send(`${Tony.usageText(rep, roomName)}\n${qLine}`, appBtn());
     return rep;
   }
   async function listWaiting() {
@@ -1502,7 +1561,7 @@ ${esc(list)}
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); await Promise.all([...jobs]); }
 
-  return { appChat, tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
+  return { appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, newOfRun, previewsToUpload, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };

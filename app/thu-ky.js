@@ -20,11 +20,12 @@
   const ts = (iso) => (iso ? Date.parse(iso) : NaN);
 
   function kindOf(t) {
+    if (t.status === "cho-sep" && t.outputs && t.outputs._tu_lam && t.outputs._tu_lam.room === t.room) return "tulam";
     if (t.ask && t.room !== "nha-sep") return "hoi"; // ask sót lại ở bước duyệt không tính (#23 15/12/2026)
     const prev = (t.pipeline || [])[t.step - 1];
     return t.room === "nha-sep" && prev && t.outputs && t.outputs[prev] ? "duyet" : "nhap";
   }
-  const KIND = { duyet: "chờ duyệt", hoi: "chờ trả lời", nhap: "chờ dữ liệu" };
+  const KIND = { tulam: "anh tự làm (hạn mức thấp)", duyet: "chờ duyệt", hoi: "chờ trả lời", nhap: "chờ dữ liệu" };
 
   // Bài có giờ đăng mà chưa lên lịch xong.
   function postPending(t) {
