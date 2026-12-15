@@ -7,8 +7,8 @@ const { DEFAULTS } = require("../lib/config");
 
 const NOW = Date.parse("2026-12-14T09:00:00+07:00"), DAY = 864e5;
 
-test("mặc định: không tải preview video lên Supabase, giữ 14 ngày", () => {
-  assert.equal(DEFAULTS.previewUploadMaxMb, 0);
+test("mặc định: preview video ≤ 15 MB lên app (từ 15/12/2026), giữ 14 ngày", () => {
+  assert.equal(DEFAULTS.previewUploadMaxMb, 15);
   assert.equal(DEFAULTS.storageKeepDays, 14);
 });
 

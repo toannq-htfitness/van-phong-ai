@@ -75,7 +75,7 @@ function fakeRunner(script) {
 
 async function run() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-test-"));
-  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"), agentDocsRoot: path.join(tmp, "so-tay"), driveRoot: tmp, appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0], previewUploadMaxMb: 15 }; // bật tải preview để thử đường tải lên (mặc định thật là 0)
+  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"), agentDocsRoot: path.join(tmp, "so-tay"), driveRoot: tmp, appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0], previewUploadMaxMb: 15 }; // tải preview lên app (mặc định thật cũng 15 từ 15/12/2026)
   const meta = loadRooms();
   // Các kịch bản ở đây giả lập cả phòng Claude Duet (kich-ban, ghi-hop, hoc-kien-thuc) bằng runner; phần bỏ qua phòng Duet ở noi-duet.test.js.
   for (const r of Object.values(meta.rooms)) r.external = null;
