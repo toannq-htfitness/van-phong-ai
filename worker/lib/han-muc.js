@@ -123,10 +123,13 @@ function createMeter({ ledger, probe = null, now = Date.now, cfg = {}, log = () 
     return { pct: o.defaultCostPct[classOf(room)], from: "mac-dinh" };
   }
   // go: bắt đầu; hold: chưa đủ, giữ tới reset; handoff: đăng bài / phiếu base để Sếp tự làm.
-  function decide(room) {
+  // rush (Sếp bấm Chạy ngay, chốt 15/12/2026): bỏ khoản dư phòng và phần chừa lại, còn ≥ chi phí ước là chạy,
+  // không chuyển Sếp tự làm. Rủi ro: ước thấp hơn thực tế thì bước có thể chạm hạn mức giữa chừng.
+  function decide(room, { rush = false } = {}) {
     const cls = classOf(room), s = state();
     if (s.pct === null) return { go: true, cls, state: s, unknown: true };
     const left = 100 - s.pct, cost = costOf(room);
+    if (rush) return left >= cost.pct ? { go: true, cls, state: s, left, cost, need: cost.pct, rush: true } : { go: false, hold: true, cls, state: s, left, cost, need: cost.pct, rush: true };
     const need = cost.pct * o.safety + o.reservePct;
     if (cls === "light" && left < o.lightBelowPct) return { go: false, handoff: true, cls, state: s, left, cost, need };
     if (left < need) return { go: false, hold: true, cls, state: s, left, cost, need };

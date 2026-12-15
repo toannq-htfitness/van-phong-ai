@@ -128,3 +128,35 @@ test("worker: giữ việc dựng khi không đủ hạn mức, để Sếp tự
   assert.equal(row.pct_truoc, 10); assert.equal(row.pct_sau, 10);
   assert.ok(probes >= 3);
 });
+
+test("Chạy ngay: bỏ dư phòng và phần chừa lại, còn ≥ chi phí ước là chạy; việc bị giữ có dòng nhật ký lý do", async (t) => {
+  let now = Date.parse("2026-12-15T10:00:00Z");
+  const m = HM.createMeter({ ledger: memLedger(), now: () => now, cfg: { defaultCostPct: { produce: 17 } } });
+  m.observe({ pct: 78, resetAt: now + 2 * 3600e3 });
+  assert.equal(m.decide("edit-video").hold, true, "việc thường: 22% < 17×1,2+5");
+  assert.equal(m.decide("edit-video", { rush: true }).go, true, "#89: Chạy ngay, 22% ≥ 17%");
+  m.observe({ pct: 90, resetAt: now + 2 * 3600e3 });
+  assert.equal(m.decide("edit-video", { rush: true }).hold, true, "còn 10% < 17%: vẫn giữ");
+  assert.equal(m.decide("dang-bai-lich", { rush: true }).go, true, "Chạy ngay việc nhẹ: không chuyển Sếp tự làm");
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "vp-rush-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = fakeStore(), tg = fakeTg();
+  store.queueCandidates = async (rooms) => [...store.rows.values()].filter((x) => x.status === "cho" && rooms.includes(x.room)).map((x) => JSON.parse(JSON.stringify(x)));
+  const events = []; const ev = store.event.bind(store); store.event = async (id, kind, room, msg) => { events.push({ id, kind, msg }); return ev(id, kind, room, msg); };
+  const cfg = { ...DEFAULTS, outputRoot: root, videoExportRoot: null, imageExportRoot: null, driveRoot: root, quietHours: [0, 0], hanMuc: { ...DEFAULTS.hanMuc, defaultCostPct: { produce: 17 } } };
+  const meta = loadRooms();
+  for (const r of Object.values(meta.rooms)) r.external = null;
+  const engine = createEngine({ store, tg, meta, cfg, runner: fakeRunner([]), log() {}, probeUsage: async () => ({ pct: 78, resetAt: Date.now() + 2 * 3600e3 }) });
+  const v = store.insert({ title: "Reel cần gấp", brand: "HFP", urgency: 1, pipeline: ["edit-video", "nha-sep"] });
+  assert.equal(await engine.tick(), false);
+  const held = events.filter((e) => e.id === v.id && e.kind === "giu-han-muc");
+  assert.equal(held.length, 1, "có dòng nhật ký lý do");
+  assert.match(held[0].msg, /còn 22%.*cần tạm tính 17%.*Chạy ngay/);
+  await engine.tick();
+  assert.equal(events.filter((e) => e.kind === "giu-han-muc").length, 1, "không ghi lặp mỗi vòng");
+  await store.patch(v.id, { outputs: { ...store.rows.get(v.id).outputs, _rush: true } });
+  assert.equal(await engine.tick(), true, "bấm Chạy ngay → chạy");
+  await engine.idle();
+  assert.equal(store.rows.get(v.id).status, "cho-sep");
+});

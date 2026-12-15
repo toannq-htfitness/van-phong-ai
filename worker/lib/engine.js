@@ -309,7 +309,8 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   async function quotaGate(t) {
     if (!usesClaude(t)) return { go: true };
     await quota.refresh();
-    const d = quota.decide(t.room);
+    const d = quota.decide(t.room, { rush: WF.rush(t) });
+    if (d.hold) await holdEvent(t, d);
     if (d.handoff) {
       const fields = { status: "cho-sep", outputs: { ...(t.outputs || {}), _tu_lam: { room: t.room, at: iso(now()), con: Math.round(d.left), reset: d.state.resetAt ? iso(d.state.resetAt) : null, nguon: d.state.src } } };
       if (await store.patch(t.id, fields, { status: "cho" })) {
@@ -320,6 +321,15 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     }
     return d;
   }
+  // Mỗi việc bị giữ ghi một dòng nhật ký lý do (một lần cho mỗi cửa sổ hạn mức), để app thấy vì sao việc đứng (#89 15/12/2026).
+  const heldLogged = new Map();
+  async function holdEvent(t, d) {
+    const key = `${d.state.resetAt || ""}`;
+    if (heldLogged.get(t.id) === key) return;
+    heldLogged.set(t.id, key);
+    const extra = d.rush ? "" : ` (gồm dư phòng ước sai và ${quota.opts.reservePct}% chừa lại)`;
+    await store.event(t.id, "giu-han-muc", t.room, `Giữ vì hạn mức: còn ${pctTxt(d.state)}, bước ${roomName(t.room)} cần ${d.cost.from === "mac-dinh" ? "tạm tính " : "khoảng "}${Math.round(d.cost.pct)}%, phải còn ${Math.round(d.need)}%${extra}. Tự chạy sau reset ${resetTxt(d.state.resetAt)}${d.rush ? "" : "; bấm Chạy ngay để chỉ cần đủ chi phí ước"}.`).catch(() => {});
+  }
   let lastHoldKey = "";
   async function noticeHold(held) {
     const s = held[0].d.state;
@@ -328,7 +338,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     lastHoldKey = key;
     const lines = held.slice(0, 5).map((h) => `• #${h.t.id} ${esc(roomName(h.t.room))}: cần ${h.d.cost.from === "mac-dinh" ? "tạm tính " : "khoảng "}${Math.round(h.d.cost.pct)}%`).join("\n");
     log(`⏳ Hạn mức còn ${pctTxt(s)}: giữ ${held.map((h) => "#" + h.t.id).join(", ")} tới ${resetTxt(s.resetAt)}`);
-    await tg.send(`⏳ Hạn mức Claude còn ${pctTxt(s)} (${s.src === "do" ? "đo từ tài khoản, gồm cả Duet" : "ước từ máy văn phòng, chưa tính Duet"}), reset ${resetTxt(s.resetAt)}. Em giữ lại phần còn lại, không bắt đầu việc làm không trọn:\n${lines}\nTới giờ reset em tự làm tiếp. Gấp thì anh bấm Hoàn thiện để tự xử lý.`).catch(() => {});
+    await tg.send(`⏳ Hạn mức Claude còn ${pctTxt(s)} (${s.src === "do" ? "đo từ tài khoản, gồm cả Duet" : "ước từ máy văn phòng, chưa tính Duet"}), reset ${resetTxt(s.resetAt)}. Em giữ lại phần còn lại, không bắt đầu việc làm không trọn:\n${lines}\nTới giờ reset em tự làm tiếp. Gấp thì anh bấm Chạy ngay (chạy khi còn đủ chi phí ước, không tính phần dư phòng) hoặc Hoàn thiện để tự xử lý.`).catch(() => {});
   }
   async function claimReady() {
     const busy = new Set([...running.values()].map((r) => r.room));
