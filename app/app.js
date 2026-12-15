@@ -524,7 +524,7 @@ function renderSheet() {
     <button class="primary small" data-a="savebrief">Lưu yêu cầu</button></div></div>`;
   h += lichText(t);
   if (t.status === "loi") h += `<div class="block error"><h3>Lỗi</h3>${esc(t.last_error || "Không rõ")}</div>`;
-  if (t.ask) h += `<div class="block ask"><h3>Phòng ${esc(roomName(t.room))} hỏi anh</h3><div class="md">${md(t.ask)}</div></div>`;
+  if (WF.liveAsk(t)) h += `<div class="block ask"><h3>Phòng ${esc(roomName(t.room))} hỏi anh</h3><div class="md">${md(t.ask)}</div></div>`;
   if (t.boss_note && t.status !== "cho-sep") h += `<div class="block"><h3>Ghi chú của anh cho lượt này</h3><div class="md">${md(t.boss_note)}</div></div>`;
 
   let reviewActions = "";
@@ -587,7 +587,8 @@ function renderSheet() {
       }).join("")}</ul></details>`).join("")}</div>`;
   const outs = t.pipeline.filter((r, i, a) => a.indexOf(r) === i && t.outputs?.[r]);
   for (const r of outs.reverse()) {
-    const o = t.outputs[r], imgs = (o.files || []).filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+    const o = t.outputs[r], cur = (o.files || []).filter((f) => !f.cu), nOld = (o.files || []).length - cur.length; // cu: file của lượt dựng trước
+    const imgs = cur.filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
     const vids = (o.files || []).filter((f) => f.storage && /\.(mp4|mov)$/i.test(f.name));
     const vidOff = !vids.length && (o.files || []).some((f) => /\.(mp4|mov)$/i.test(f.name));
     h += `<div class="block"><h3><span>Kết quả · ${esc(roomName(r))}</span><button class="ghost small" data-copy="${esc(r)}">Chép chữ</button></h3>
@@ -595,7 +596,7 @@ function renderSheet() {
       ${vidOff ? `<div class="files">Video không tải lên app để tiết kiệm lưu lượng: xem bản preview trên Telegram hoặc bản trên PC.</div>` : ""}
       <div class="md clamp" data-md>${md(o.text || "")}</div><button class="ghost small" data-more>Xem hết</button>
       ${imgs.length ? `<div class="imgs">${imgs.map((f) => `<a data-img="${esc(f.storage || "")}" target="_blank" rel="noopener"><img alt="${esc(f.name)}" loading="lazy"></a>`).join("")}</div>` : ""}
-      ${(o.files || []).length ? `<div class="files">File trên PC: ${(o.files || []).map((f) => esc(f.local || f.name)).join(" · ")}</div>` : ""}
+      ${cur.length ? `<div class="files">File trên PC: ${cur.map((f) => esc(f.local || f.name)).join(" · ")}${nOld ? ` · (còn ${nOld} file của bản cũ trong thư mục)` : ""}</div>` : ""}
       <div class="files">${o.at ? esc(ago(o.at)) : ""}${o.secs ? ` · ${Math.round(o.secs / 60)} phút` : ""}</div></div>`;
   }
   h += reviewActions;

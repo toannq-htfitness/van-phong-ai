@@ -40,7 +40,7 @@
     for (const t of tasks) {
       if (!open(t) || paused(t) || (t.status === "cho-sep" && initial(t))) continue;
       const a = pipe(t), used = a.slice(0, t.step || 0);
-      if (["dang-lam", "loi"].includes(t.status) || (t.status === "cho-sep" && t.ask)) used.push(a[t.step || 0]);
+      if (["dang-lam", "loi"].includes(t.status) || (t.status === "cho-sep" && liveAsk(t))) used.push(a[t.step || 0]);
       for (const r of new Set(used)) if (r && !FREE_ROOMS.has(r)) m.set(r, [...(m.get(r) || []), t.id]);
     }
     return m;
@@ -68,9 +68,12 @@
     if (n >= 1 && a[n - 1] === "nha-sep" && (k < 0 || n - k >= 3)) return n - 1;
     return d === 1 && a[0] === "nha-sep" ? 0 : -1;
   };
+  const liveAsk = (t) => (t.ask && t.room !== "nha-sep" ? t.ask : null);
   function kind(t) {
     if (initial(t)) return "lam";
-    if (t.ask) return "hoi";
+    // Câu hỏi chỉ của phòng đang giữ việc. Ở ô Nhà Sếp (bước duyệt) mà còn ask là câu cũ sót lại: bỏ qua,
+    // nếu không lời nhắn của Sếp bị coi là trả lời câu cũ và việc đứng yên (#23 15/12/2026).
+    if (liveAsk(t)) return "hoi";
     const a = pipe(t), prev = a[t.step - 1];
     if (t.room === "nha-sep" && prev && prev !== "nha-sep" && t.outputs?.[prev]) return a[t.step + 1] === "dang-bai-lich" ? "dang" : "duyet";
     return t.step === sourceAt(t) ? "source" : "nhap";
@@ -85,7 +88,7 @@
   function answer(t, text) {
     const k = kind(t);
     if (t.status !== "cho-sep" || !["hoi", "nhap", "source"].includes(k) || !String(text || "").trim()) return null;
-    if (t.ask) return { status: "cho", ask: null, boss_note: text, outputs: { ...t.outputs, _approval: "approved" } };
+    if (liveAsk(t)) return { status: "cho", ask: null, boss_note: text, outputs: { ...t.outputs, _approval: "approved" } };
     const fields = { status: "cho", step: t.step + 1, boss_note: text };
     if (k === "source") fields.outputs = { ...t.outputs, _sources: { ...t.outputs?._sources, [t.step + 1]: text } };
     return fields;
@@ -125,7 +128,7 @@
     const k = kind(t);
     const explicit = first(ts(p.han_buoc?.[step]), k === "source" ? ts(p.source_at) : NaN);
     if (Number.isFinite(explicit)) next = min(explicit, next);
-    const waitingShoot = k === "source" && !t.ask && Number.isFinite(shoot) && now < shoot;
+    const waitingShoot = k === "source" && !liveAsk(t) && Number.isFinite(shoot) && now < shoot;
     if (Number.isFinite(latest) && latest < now && !waitingShoot && t.status !== "dang-lam") noTime = true;
     const proposed = Number.isFinite(next) && next !== explicit && next !== due;
     return { post: iso(post), due: iso(due), next: iso(next), shoot: iso(shoot), proposed, noTime, waitingShoot, owner };
@@ -174,7 +177,7 @@
       if (nextRoom === "luu-thu-vien") action += " · Lưu " + ({"nghien-cuu-thang":"Nghiên cứu khách hàng", "ke-hoach-thang":"Kế hoạch tháng", "quet-doi-thu":"Đối thủ"}[prevRoom] || "vào Thư viện");
     }
     if (sourceNeeded && t.status === "cho-sep") action = (date.waitingShoot ? "Chờ quay" : "Chờ gửi source") + ": " + short(prep.source || "link thư mục footage", 75) + (date.owner ? " · " + date.owner : "");
-    else if (k === "hoi" && t.status === "cho-sep") action += ": " + short(t.ask, 88);
+    else if (k === "hoi" && t.status === "cho-sep") action += ": " + short(liveAsk(t), 88);
     else if (k === "nhap" && t.status === "cho-sep" && prep.source) action += ": " + short(prep.source, 88);
     if (deferred(t, now)) action = "Xem lại " + stamp(t.outputs._defer_until);
     const alert = date.noTime && t.status !== "dang-lam" ? "Nguy cơ lỡ mốc: chọn dời lịch đăng hoặc chỉnh đầu ra." : "";
@@ -247,6 +250,6 @@
     }
     return out;
   }
-  return { hold, initial, kind, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
+  return { hold, initial, kind, liveAsk, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
     started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches, runProgress, fit, skipsBase, isBase };
 });

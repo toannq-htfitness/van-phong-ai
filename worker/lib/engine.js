@@ -22,6 +22,19 @@ const SkillDrive = require("./skill-drive");
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const VID = /\.(mp4|mov)$/i;
 const isPreviewVid = (name) => /_preview\.(mp4|mov)$/i.test(name);
+// File phòng vừa làm ra ở lượt này: sửa sau lúc nhận việc (trừ 1 phút lệch giờ). Lượt không ghi file mới nào
+// (dùng lại kết quả) thì coi tất cả là của lượt này như trước.
+function newOfRun(list, started) {
+  const fresh = list.filter((x) => x.mtime >= started - 60000);
+  const set = new Set((fresh.length ? fresh : list).map((x) => x.name));
+  set.all = !fresh.length;
+  return set;
+}
+// Preview nào tải lên app: các preview của lượt này; lượt không có file mới thì chỉ preview mới nhất.
+function previewsToUpload(list, isNew) {
+  const prev = list.filter((x) => isPreviewVid(x.name) && isNew.has(x.name)).sort((a, b) => b.mtime - a.mtime);
+  return new Set((isNew.all ? prev.slice(0, 1) : prev).map((x) => x.name));
+}
 const KEEP = /\.(png|jpe?g|webp|gif|pdf|mp4|mov|srt|txt|md|html|tiff?|json|csv|xlsx)$/i;
 const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 
@@ -485,17 +498,22 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       // Mỗi lượt tải lên một thư mục con riêng: bản sửa thường giữ NGUYÊN tên file, nếu ghi đè cùng đường dẫn thì
       // CDN của Supabase (và trình phát video đang mở trong app) vẫn trả bản cũ → Sếp không thấy bản sửa (10/12/2026).
       const upDir = `${t.id}/${room}/${new Date(now()).toISOString().replace(/[-:.]/g, "").slice(0, 18)}-${(++upSeq).toString(36)}`;
-      for (const name of fs.readdirSync(dir)) {
+      const names = fs.readdirSync(dir).filter((name) => KEEP.test(name) && !/^(ket-qua|can-sep|tien-do|du-lieu-van-phong)|^_/.test(name) && fs.statSync(path.join(dir, name)).isFile());
+      const isNew = newOfRun(names.map((name) => ({ name, mtime: fs.statSync(path.join(dir, name)).mtimeMs })), started);
+      const upPrev = previewsToUpload(names.map((name) => ({ name, mtime: fs.statSync(path.join(dir, name)).mtimeMs })), isNew);
+      for (const name of names) {
         const p = path.join(dir, name);
-        if (!KEEP.test(name) || /^(ket-qua|can-sep|tien-do|du-lieu-van-phong)|^_/.test(name) || !fs.statSync(p).isFile()) continue;
         const f = { name, local: p };
-        if (IMG.test(name) && fs.statSync(p).size < 8 * 1024 * 1024) {
+        // Bản của lượt trước (#23 15/12/2026: 3 bản dựng nằm chung thư mục) vẫn ghi vào danh sách nhưng đánh dấu cu,
+        // không tải lên app, không gửi lại Telegram, để Sếp chỉ thấy bản mới nhất.
+        if (!isNew.has(name)) f.cu = true;
+        if (!f.cu && IMG.test(name) && fs.statSync(p).size < 8 * 1024 * 1024) {
           try { f.storage = await store.upload(`${upDir}/${name}`, fs.readFileSync(p), MIME[name.split(".").pop().toLowerCase()]); }
           catch (e) { log(`  không tải được ảnh ${name}: ${e.message}`); }
         }
-        // Video preview: mặc định KHÔNG tải lên Supabase (14/12/2026, giảm lưu lượng gói Free trước hạn 10/1/2027).
-        // Sếp xem qua Telegram (≤ 49 MB) hoặc trên PC. Muốn xem lại trên app: đặt previewUploadMaxMb (vd 15) trong config.json.
-        if (isPreviewVid(name) && fs.statSync(p).size <= (cfg.previewUploadMaxMb ?? 0) * 1048576) {
+        // Video preview của lượt này lên app để Sếp xem (15/12/2026). Lưu lượng chỉ tính khi Sếp bấm ▶ Xem video
+        // (app tải lúc bấm, preload none). Bản quá previewUploadMaxMb (mặc định 15 MB) thì Sếp xem qua Telegram / PC.
+        if (upPrev.has(name) && fs.statSync(p).size <= (cfg.previewUploadMaxMb ?? 15) * 1048576) {
           try { f.storage = await store.upload(`${upDir}/${name}`, fs.readFileSync(p), /\.mov$/i.test(name) ? "video/quicktime" : "video/mp4"); }
           catch (e) { log(`  không tải được preview ${name}: ${e.message}`); }
         }
@@ -538,7 +556,8 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         }
       }
       const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(reusable ? { input_key: keyIn } : {}), ...(posts ? { posts } : {}), ...(phieu ? { phieu, ticket_schema: 1, ticket_files: ticketFiles } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}), ...(skillDrive ? { skill_drive: skillDrive } : {}) } };
-      const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, attempts: 0, last_error: null }, { status: "dang-lam" });
+      // ask: null: câu hỏi cũ của phòng đã được trả lời; để sót thì bước duyệt sau bị hiểu nhầm là "phòng hỏi anh" (#23 15/12/2026).
+      const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, ask: null, attempts: 0, last_error: null }, { status: "dang-lam" });
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
       // Bản của lượt trước trên app (bucket ket-qua) không còn dùng: xóa để không đầy 1 GB gói Free.
       const kept = new Set(files.map((f) => f.storage).filter(Boolean));
@@ -790,7 +809,7 @@ ${line(r)}
   }
   // Ảnh + video để Sếp xem trên điện thoại. Video: chỉ bản _preview (nhẹ); không có preview mới gửi bản đầy đủ nếu < 49 MB.
   async function sendMedia(files, opts = {}) {
-    const local = files.filter((f) => f.local && fs.existsSync(f.local));
+    const local = files.filter((f) => f.local && !f.cu && fs.existsSync(f.local));
     const imgs = local.filter((f) => IMG.test(f.name)).map((f) => f.local);
     const previews = local.filter((f) => isPreviewVid(f.name));
     const vids = previews.length ? previews : local.filter((f) => VID.test(f.name));
@@ -856,6 +875,24 @@ ${line(r)}
         log(`  đã duyệt #${t.id}: xóa bản preview trong ${ex.dir}`);
       }
     }
+    for (const t of list) await backfillPreview(t).catch((e) => log(`  không tải được preview #${t.id}: ${e.message}`));
+  }
+
+  // Video đang chờ duyệt mà app chưa có preview (dựng trước bản 15/12/2026, hoặc lần tải trước lỗi):
+  // tải đúng một preview mới nhất lên app. Không gọi Claude, không đụng bản đầy đủ.
+  async function backfillPreview(t) {
+    if (t.status !== "cho-sep" || t.room !== "nha-sep" || WF.kind(t) !== "duyet") return;
+    const room = t.pipeline[t.step - 1], o = t.outputs && t.outputs[room];
+    if (room !== "edit-video" || !o || !Array.isArray(o.files) || o.files.some((f) => isPreviewVid(f.name) && f.storage)) return;
+    const cand = o.files.filter((f) => isPreviewVid(f.name) && f.local && fs.existsSync(f.local))
+      .map((f) => ({ f, st: fs.statSync(f.local) })).sort((a, b) => b.st.mtimeMs - a.st.mtimeMs)[0];
+    if (!cand || cand.st.size > (cfg.previewUploadMaxMb ?? 15) * 1048576) return;
+    const upDir = `${t.id}/${room}/${new Date(now()).toISOString().replace(/[-:.]/g, "").slice(0, 18)}-${(++upSeq).toString(36)}`;
+    const storage = await store.upload(`${upDir}/${cand.f.name}`, fs.readFileSync(cand.f.local), /\.mov$/i.test(cand.f.name) ? "video/quicktime" : "video/mp4");
+    const files = o.files.map((f) => (f === cand.f ? { ...f, storage } : f));
+    const ok = await store.patch(t.id, { outputs: { ...t.outputs, [room]: { ...o, files } } }, guard(t));
+    if (!ok && store.remove) await store.remove([storage]).catch(() => {});
+    else log(`  việc #${t.id}: đã tải preview ${cand.f.name} lên app`);
   }
 
   // Dọn preview cần tải đủ nội dung việc 3 ngày gần nhất: 15 phút một lần là đủ (trước đây mỗi phút).
@@ -1074,7 +1111,7 @@ ${esc(list)}
     if (!t) { await tg.send(`🤖 Không thấy việc #${m[1]}.`); return true; }
     const k = t.status === "cho-sep" ? { duyet: "chờ anh duyệt", hoi: "phòng đang hỏi anh", nhap: "chờ anh gửi dữ liệu" }[kindOf(t)] : ST[t.status] || t.status;
     const L = [`🤖 ${label(t)}`, `- Đang: ${esc(k)} · ${esc(roomName(t.room))}`, `- Quy trình: ${esc(flowName(t.pipeline || []))} (bước ${Math.min(t.step + 1, t.pipeline.length)}/${t.pipeline.length})`];
-    if (t.ask) L.push(`- Phòng hỏi: ${esc(String(t.ask).slice(0, 300))}`);
+    if (WF.liveAsk(t)) L.push(`- Phòng hỏi: ${esc(String(t.ask).slice(0, 300))}`);
     if (t.last_error) L.push(`- Lỗi: ${esc(String(t.last_error).slice(0, 200))}`, `💡 ${esc(Tony.explainError(t.last_error))}`);
     const btn = t.status === "loi" ? [[{ text: `Giao lại #${t.id}`, callback_data: `lai:${t.id}` }]] : t.status === "cho-sep" ? [[{ text: "Xem để duyệt / trả lời", callback_data: `xem:${t.id}` }]] : [];
     await tg.send(L.join("\n"), [...btn, ...appBtn()]);
@@ -1293,7 +1330,7 @@ ${esc(list)}
   const boss = {
     async approve(id, gate) {
       const t = await mustWait(id);
-      if (t.ask) throw new Error(`Việc #${id} đang chờ anh trả lời câu hỏi, không phải duyệt`);
+      if (WF.liveAsk(t)) throw new Error(`Việc #${id} đang chờ anh trả lời câu hỏi, không phải duyệt`);
       const fields = WF.approve(t, now());
       if (!fields) throw new Error("Việc này không còn ở bước có thể duyệt.");
       checkGate(t, gate);
@@ -1316,7 +1353,7 @@ ${esc(list)}
       const t = await mustWait(id);
       checkGate(t, gate);
       const prev = t.pipeline[t.step - 1];
-      if (t.ask || t.room !== "nha-sep" || !prev || prev === "nha-sep") throw new Error(`Việc #${id} không có bản nào để sửa`);
+      if (t.room !== "nha-sep" || !prev || prev === "nha-sep") throw new Error(`Việc #${id} không có bản nào để sửa`);
       const u = await store.patch(id, { step: t.step - 1, status: "cho", boss_note: note, outputs: { ...t.outputs, _reuse: true } }, guard(t));
       if (u) await store.event(id, "sep-sua", t.room, note);
       return u;
@@ -1468,4 +1505,4 @@ ${esc(list)}
   return { appChat, tick, work, remind, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
 }
 
-module.exports = { createEngine, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };
+module.exports = { createEngine, newOfRun, previewsToUpload, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };

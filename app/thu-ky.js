@@ -20,7 +20,7 @@
   const ts = (iso) => (iso ? Date.parse(iso) : NaN);
 
   function kindOf(t) {
-    if (t.ask) return "hoi";
+    if (t.ask && t.room !== "nha-sep") return "hoi"; // ask sót lại ở bước duyệt không tính (#23 15/12/2026)
     const prev = (t.pipeline || [])[t.step - 1];
     return t.room === "nha-sep" && prev && t.outputs && t.outputs[prev] ? "duyet" : "nhap";
   }
