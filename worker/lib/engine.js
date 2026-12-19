@@ -14,7 +14,7 @@ const LapLich = require("../../app/lap-lich.js");
 const ThuKy = require("../../app/thu-ky.js");
 const WF = require("../../app/workflow.js");
 const Tony = require("./tony");
-const { buildTicket } = require("./phieu");
+const { buildTicket, approvedCaption } = require("./phieu");
 const HanMuc = require("./han-muc");
 const { excerpt, KPI_SECTIONS } = require("./sotay");
 const { planFlows } = require("./plan");
@@ -148,7 +148,7 @@ const INTERNAL = {
       ...(notes.length ? ["", "## Điều chỉnh", ...notes.map((n) => `- ${n}`)] : [])].join("\n");
     return { text, summary: `Tạo ${ids.length} việc từ kế hoạch${notes.length ? `, ${notes.length} điều chỉnh` : ""}`, extra: { created: ids.map((x) => x.id) } };
   },
-  // Video Sếp đã duyệt → mỗi video một việc: có caption → Đăng bài → phiếu Base; chưa có → Viết content trước.
+  // Video Sếp đã duyệt → mỗi video một việc: có caption → bàn giao Sếp tự đăng → phiếu Base; chưa có → Viết content trước.
   async "tach-video"({ t, dir, store, meta }) {
     const editRoom = (t.pipeline || []).slice(0, t.step).reverse().find((r) => r === "edit-video");
     const items = TachVideo.plan(t, t.step, editRoom || "edit-video");
@@ -164,8 +164,8 @@ const INTERNAL = {
     const ids = Object.values(made);
     const rn = (k) => (meta.rooms[k] ? meta.rooms[k].name : k);
     const text = [`# Đã tách ${ids.length} video thành ${ids.length} việc`, "",
-      ...ids.map((x) => `- #${x.id} ${x.title} → ${rn(x.room)}${x.caption ? " (đã có caption)" : " (viết caption trước)"}`)].join("\n");
-    return { text, summary: `Tách ${ids.length} video → ${ids.length} việc đăng bài + phiếu Base`, extra: { created: ids.map((x) => x.id) } };
+      ...ids.map((x) => `- #${x.id} ${x.title} → ${x.caption ? "bàn giao anh tự đăng (đã có caption)" : rn(x.room) + " (viết caption trước, rồi bàn giao)"}`)].join("\n");
+    return { text, summary: `Tách ${ids.length} video → ${ids.length} việc bàn giao anh tự đăng`, extra: { created: ids.map((x) => x.id) } };
   },
   // Báo cáo quét đối thủ đã duyệt → lưu vào Thư viện cho các phòng viết bài.
   // Lưu kết quả phòng đứng ngay trước bước duyệt (quét đối thủ, nghiên cứu tháng, kế hoạch tháng…).
@@ -631,6 +631,11 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         }
       }
       const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(reusable ? { input_key: keyIn } : {}), ...(posts ? { posts } : {}), ...(phieu ? { phieu, ticket_schema: 1, ticket_files: ticketFiles } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}), ...(skillDrive ? { skill_drive: skillDrive } : {}) } };
+      // Video chưa có caption: phòng Viết content viết xong → điền caption vào nguyên liệu bàn giao Sếp tự đăng.
+      if (room === "viet-content" && outputs._ban_giao) {
+        const c = approvedCaption({ "viet-content": { text } });
+        if (c) outputs._ban_giao = { ...outputs._ban_giao, caption: c.text, dang: (outputs._ban_giao.dang || []).map((d) => ({ ...d, caption: c.text })) };
+      }
       // ask: null: câu hỏi cũ của phòng đã được trả lời; để sót thì bước duyệt sau bị hiểu nhầm là "phòng hỏi anh" (#23 15/12/2026).
       const done = await store.patch(t.id, { step: t.step + 1, status: "cho", outputs, boss_note: null, ask: null, attempts: 0, last_error: null }, { status: "dang-lam" });
       if (!done) return log(`  việc #${t.id} đã bị Sếp đổi trong lúc làm, bỏ kết quả`);
@@ -844,10 +849,10 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     const q = (a, label) => ({ text: label, callback_data: `q:${r.id}:${a}:${r.gate}` });
     if (r.status === "cho") return [[{ ...detailBtn(r), text: `#${r.id} Xem` }, q("top", r.pinned ? QUEUE_BTN.untop : QUEUE_BTN.top), ...(r.rush ? [] : [q("rush", QUEUE_BTN.rush)])], [q("pause", QUEUE_BTN.pause), q("cancel", QUEUE_BTN.cancel)]];
     const main = [
-      ...(r.canApprove && r.kind !== "dang" ? [{ text: r.kind === "lam" ? (r.paused ? "▶ Chạy tiếp" : "✅ Duyệt để làm") : "Duyệt đầu ra", callback_data: `ok:${r.id}:${r.gate}` }] : []),
+      ...(r.canApprove && r.kind !== "dang" ? [{ text: r.kind === "lam" ? (r.paused ? "▶ Chạy tiếp" : "✅ Duyệt để làm") : r.kind === "bangiao" ? "✅ Đã đăng · Hoàn thành" : "Duyệt đầu ra", callback_data: `ok:${r.id}:${r.gate}` }] : []),
       detailBtn(r),
       ...(r.status !== "cho-sep" || r.kind === "dang" || r.deferred ? [] : [{ text: "Dời nhắc 24h", callback_data: `doi:${r.id}:${r.gate}` }]),
-      ...(r.status === "cho-sep" && ["hoi", "source", "nhap"].includes(r.kind) ? [{ text: r.kind === "source" ? "📥 Gửi source" : "Gửi dữ liệu", callback_data: `tl:${r.id}:${r.gate}` }] : []),
+      ...(r.status === "cho-sep" && ["hoi", "source", "nhap", "bangiao"].includes(r.kind) ? [{ text: r.kind === "source" ? "📥 Gửi source" : r.kind === "bangiao" ? "🔗 Gửi link bài" : "Gửi dữ liệu", callback_data: `tl:${r.id}:${r.gate}` }] : []),
     ];
     const extra = r.kind === "lam" && r.canApprove ? [[q("approverush", r.paused ? "⚡ Chạy tiếp ngay" : "⚡ Duyệt, chạy ngay"), q("cancel", QUEUE_BTN.cancel)]] : [];
     return [main, ...extra].map((row, i) => i === 0 && row[0] ? [{ ...row[0], text: `#${r.id} ${row[0].text}` }, ...row.slice(1)] : row);
@@ -1449,9 +1454,9 @@ ${esc(list)}
     async answer(id, text, gate) {
       const t = await mustWait(id);
       checkGate(t, gate);
-      if (!["hoi", "nhap", "source"].includes(kindOf(t))) throw new Error("Việc này cần duyệt, không thể bỏ bước bằng câu trả lời.");
+      if (!["hoi", "nhap", "source", "bangiao"].includes(kindOf(t))) throw new Error("Việc này cần duyệt, không thể bỏ bước bằng câu trả lời.");
       if (!String(text || "").trim()) throw new Error("Chưa có câu trả lời hoặc source.");
-      const fields = WF.answer(t, text);
+      const fields = WF.answer(t, text, now());
       const u = await store.patch(id, fields, guard(t));
       if (u) await store.event(id, "sep-tra-loi", t.room, text);
       return u;
@@ -1500,7 +1505,7 @@ ${esc(list)}
       if (act === "sua" || act === "tl") {
         const t = await mustWait(id); checkGate(t, gate);
         const prefix = act === "sua" ? "Ghi chú sửa" : "Trả lời";
-        return tg.send(`${prefix} cho việc #${id} [${WF.gate(t)}]`, null, { reply_markup: { force_reply: true, input_field_placeholder: act === "sua" ? "Cần sửa gì?" : "Câu trả lời / link source…" } });
+        return tg.send(`${prefix} cho việc #${id} [${WF.gate(t)}]`, null, { reply_markup: { force_reply: true, input_field_placeholder: act === "sua" ? "Cần sửa gì?" : kindOf(t) === "bangiao" ? "Link bài đã đăng (mỗi trang một dòng)" : "Câu trả lời / link source…" } });
       }
       if (act === "doi") {
         const t = await mustWait(id); checkGate(t, gate);

@@ -108,7 +108,7 @@
     },
     {
       "ma": "tach-video",
-      "ten": "Edit video · tách việc đăng",
+      "ten": "Edit video · bàn giao anh tự đăng",
       "bat": true,
       "nha": "Video",
       "noi_bo": true
@@ -206,7 +206,7 @@
     },
     {
       "ma": "video",
-      "ten": "Dựng video → mỗi video một việc đăng",
+      "ten": "Dựng video → mỗi video một việc bàn giao (anh tự đăng)",
       "buoc": [
         "edit-video",
         "nha-sep",
@@ -215,7 +215,7 @@
     },
     {
       "ma": "video-dang",
-      "ten": "Dựng video + đăng (mỗi video một việc)",
+      "ten": "Dựng video → bàn giao anh tự đăng → phiếu base (mỗi video một việc)",
       "buoc": [
         "edit-video",
         "nha-sep",
@@ -224,7 +224,7 @@
     },
     {
       "ma": "source-video",
-      "ten": "Video thực tế (feedback / buổi tập / buổi học / thành quả) → gửi source → dựng → đăng",
+      "ten": "Video thực tế (feedback / buổi tập / buổi học / thành quả) → gửi source → dựng → bàn giao anh tự đăng",
       "buoc": [
         "nha-sep",
         "edit-video",
@@ -275,7 +275,7 @@
     },
     {
       "ma": "quay-dung-dang",
-      "ten": "Kịch bản → quay → dựng → đăng",
+      "ten": "Kịch bản → quay → dựng → bàn giao anh tự đăng",
       "buoc": [
         "kich-ban",
         "nha-sep",
