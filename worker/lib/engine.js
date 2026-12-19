@@ -338,6 +338,12 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     heldLogged.set(t.id, key);
     const extra = d.rush ? "" : ` (gồm dư phòng ước sai và ${quota.opts.reservePct}% chừa lại)`;
     await store.event(t.id, "giu-han-muc", t.room, `Giữ vì hạn mức: còn ${pctTxt(d.state)}, bước ${roomName(t.room)} cần ${d.cost.from === "mac-dinh" ? "tạm tính " : "khoảng "}${Math.round(d.cost.pct)}%, phải còn ${Math.round(d.need)}%${extra}. Tự chạy sau reset ${resetTxt(d.state.resetAt)}${d.rush ? "" : "; bấm Chạy ngay để chỉ cần đủ chi phí ước"}.`).catch(() => {});
+    // Ghi mốc giữ lên việc (một lần mỗi cửa sổ hạn mức) để sơ đồ văn phòng hiện phòng "giữ hạn mức" thay vì cho vào căng tin.
+    // Việc trong hàng chờ chỉ có outputs rút gọn: đọc đủ rồi mới ghi, kèm điều kiện updated_at để không đè thay đổi của Sếp.
+    if (d.state.resetAt && store.get) try {
+      const full = await store.get(t.id);
+      if (full && full.status === "cho") await store.patch(t.id, { outputs: { ...(full.outputs || {}), _giu_han_muc: { reset: iso(d.state.resetAt), at: iso(now()) } } }, { status: "cho", ...(full.updated_at ? { updated_at: full.updated_at } : {}) });
+    } catch (e) { log(`  không ghi được mốc giữ hạn mức #${t.id}: ${e.message}`); }
   }
   let lastHoldKey = "";
   async function noticeHold(held) {

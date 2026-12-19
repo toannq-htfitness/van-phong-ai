@@ -103,6 +103,7 @@ button:disabled { opacity: .5; cursor: default; }
 .room li button span:last-child { min-width: 0; flex: 1; }
 .room.off h3, .room.off .room-state { color: var(--muted); }
 .room.busy { border-color: var(--accent); }
+.room.queued { border-color: #e0a23a; border-style: dashed; }
 .room.boss { background: var(--accent-soft); border-color: var(--accent); }
 .room.canteen { grid-column: 1 / -1; min-height: 0; }
 .room-state { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
@@ -116,6 +117,7 @@ button:disabled { opacity: .5; cursor: default; }
 .bot i::before, .bot i::after { content: ""; position: absolute; top: 6px; width: 3px; height: 3px; border-radius: 50%; background: var(--card); }
 .bot i::before { left: 4px; } .bot i::after { right: 4px; }
 .bot i.rest { background: var(--muted); opacity: .6; }
+.bot i.wait { background: #e0a23a; }
 @media (prefers-reduced-motion: no-preference) {
   .room.busy .bot i:not(.rest) { animation: type .9s ease-in-out infinite alternate; }
   @keyframes type { from { transform: translateY(0); } to { transform: translateY(-3px); } }

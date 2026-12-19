@@ -182,3 +182,27 @@ test("báo cáo 3 nhóm, mỗi việc 1 dòng, tối đa 10 dòng, việc kẹt 
   assert.match(rep.groups[0].lines[0].text, /^#\d+ HFP · Web: bài \d+ — duyệt để làm/);
   assert.ok(rep.groups.flatMap((g) => g.lines).every((x) => !x.text.includes("\n")));
 });
+
+test("căng tin: phòng còn việc xếp hàng / giữ hạn mức / hỏi anh / lỗi không tính là nghỉ (19/12/2026)", () => {
+  const now = Date.parse("2026-12-19T03:00:00Z");
+  const t = (id, room, status, extra = {}) => ({ id, room, status, step: 1, pipeline: ["x", room], outputs: {}, ...extra });
+  const tasks = [
+    t(1, "edit-video", "cho"),
+    t(2, "design-anh", "cho", { outputs: { _giu_han_muc: { reset: "2026-12-19T05:00:00Z" } } }),
+    t(3, "design-anh", "cho", { outputs: { _giu_han_muc: { reset: "2026-12-19T02:00:00Z" } } }), // mốc giữ đã qua → chờ lượt
+    t(4, "viet-web", "cho", { outputs: { _giu_han_muc: { reset: "2026-12-19T05:00:00Z" } } }),
+    t(5, "viet-content", "cho-sep", { ask: "Ảnh dọc hay vuông?" }),
+    t(6, "xu-huong", "cho-sep", { step: 0, outputs: { _approval: "todo" } }), // việc mới chưa duyệt: phòng vẫn trống
+    t(7, "bao-cao", "loi"),
+    t(8, "lap-ke-hoach", "dang-lam"),
+  ];
+  const st = (codes) => WF.roomState(codes, tasks, now);
+  assert.equal(st(["edit-video", "tach-video"]).state, "cho-luot");
+  assert.deepEqual([st(["design-anh"]).state, st(["design-anh"]).queued, st(["design-anh"]).held], ["cho-luot", 1, 1]);
+  assert.equal(st(["viet-web"]).state, "han-muc"); assert.equal(st(["viet-web"]).until, "2026-12-19T05:00:00.000Z");
+  assert.equal(st(["viet-content"]).state, "hoi");
+  assert.equal(st(["xu-huong"]).state, "trong");
+  assert.equal(st(["bao-cao"]).state, "loi");
+  assert.equal(st(["lap-ke-hoach"]).state, "lam");
+  assert.equal(st(["phieu-base"]).state, "trong");
+});
