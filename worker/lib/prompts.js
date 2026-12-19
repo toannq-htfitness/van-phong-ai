@@ -2,6 +2,7 @@
 // Lời dặn cho từng phòng. Muốn đổi cách một phòng làm việc thì sửa ở đây.
 const os = require("os");
 const path = require("path");
+const WF = require("../../app/workflow.js");
 
 const SKILLS = path.join(os.homedir(), ".claude", "skills").split(path.sep).join("/");
 
@@ -45,7 +46,8 @@ const CONTENT_SKILLS = `- Dùng skill viết content đúng thương hiệu nế
 
 // Phần ke-hoach.json: Sếp duyệt thì phòng "tạo việc" tạo đúng các việc trong file.
 const planSpec = (ctx) => `- BẮT BUỘC tạo thêm ke-hoach.json (UTF-8) — Sếp duyệt kế hoạch thì văn phòng tạo đúng các việc trong file này, nên file phải khớp bảng "## Lịch". Dạng: { "viec": [ { ... }, ... ] }, mỗi việc:
-  "title": tên việc ngắn (≤ 120 ký tự), "brand": mã brand (${Object.keys(ctx.brands).join(", ")}),
+  "title": tên việc theo quy chuẩn Sếp (19/12/2026): dạng "Loại: chủ đề", tối đa 8 từ — Loại là Video / Ads / Kịch bản / Bài FB / Ảnh / Album / Web / SEO cũ / Xu hướng…; KHÔNG ghi brand (đã có trường brand), không ghi thời lượng, người dẫn, tuyến, số tập dài dòng. Ví dụ "Web: gym cho người tiểu đường", "Video: VJ nữ gói 12 buổi".
+  "ten_day_du": (tùy chọn) tên đầy đủ dùng làm tiêu đề đầu ra khi tên ngắn chưa đủ ý (vd. tiêu đề bài web SEO), "brand": mã brand (${Object.keys(ctx.brands).join(", ")}),
   "quy_trinh": một mã trong danh sách dưới, "brief": yêu cầu chi tiết cho phòng (mục tiêu, nhánh phễu, góc, USP, ý chính, CTA, kích thước ảnh / độ dài video, nguồn footage hoặc buổi quay, keyword nếu là bài web),
   "urgency": 3 (thường) hoặc 4 (thấp — mặc định), "han": hạn hoàn thành ISO 8601 có múi giờ +07:00 (nên trước giờ đăng ≥ 1 ngày; kịch bản quay: trước ngày quay ≥ 1 ngày),
   với quy trình có đăng bài thêm "trang": [tên trang đúng y như danh sách dưới], "gio_dang": ISO 8601 +07:00 (sau bây giờ ít nhất 24 giờ, không quá 29 ngày).
@@ -397,7 +399,7 @@ function inputKey(task, room, rooms) {
     return [r, Array.isArray(mode) ? pickSections(o.text, mode) || o.text : o.text, o.files || []];
   });
   return require("crypto").createHash("sha256").update(JSON.stringify([
-    task.title, task.brand, task.brief, task.lich_dang, task.due_at, room, task.step,
+    WF.fullTitle(task), task.brand, task.brief, task.lich_dang, task.due_at, room, task.step,
     task.outputs?._sources?.[task.step], fields,
   ])).digest("hex");
 }
@@ -488,6 +490,7 @@ function buildPrompt({ task, room, customerFacts = null, roomName, dir, rooms, b
 Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin nhắn giữa chừng của bạn.
 
 # Việc #${task.id}: ${task.title}
+- Tiêu đề đầu ra (tên file, tiêu đề tài liệu / bài / phiếu): ${WF.fullTitle(task)}. Tên việc ở trên chỉ là tên ngắn trên bảng việc, không dùng làm tiêu đề đầu ra.
 - Thương hiệu: ${task.brand} (${brands[task.brand] || task.brand})
 - Mức khẩn: ${urgency[task.urgency] || task.urgency}
 - Hạn: ${due}

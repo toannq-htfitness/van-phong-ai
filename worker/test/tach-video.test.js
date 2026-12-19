@@ -40,7 +40,7 @@ const task = (text, fs_ = both, extra = {}) => ({ id: 9, title: "Bộ video LVL"
 test("mỗi video một việc, theo thứ tự trong ket-qua, có caption → thẳng Đăng bài → phiếu Base", () => {
   const items = TV.plan(task(TEXT), 2);
   assert.equal(items.length, 2);
-  assert.deepEqual(items.map((x) => x.row.title.split(" (")[0]), ["Romanian Deadlift", "Barbell Hip Thrust"]);
+  assert.deepEqual(items.map((x) => x.row.title.replace(/^Video: /, "").split(" (")[0]), ["Romanian Deadlift", "Barbell Hip Thrust"]);
   for (const it of items) {
     assert.equal(it.hasCaption, true);
     assert.deepEqual(it.row.pipeline, ["edit-video", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"]);
@@ -62,7 +62,7 @@ test("chưa có caption → Viết content trước rồi mới Đăng bài; thi
   assert.ok(none.every((x) => !x.hasCaption && x.row.pipeline[2] === "viet-content" && x.row.pipeline.at(-1) === "phieu-base-xong"));
   assert.match(none[0].row.brief, /viết CAPTION/);
   const one = TV.plan(task(TEXT.replace(/### 2 · Barbell Hip Thrust\n.*\n/, "")), 2);
-  const byName = Object.fromEntries(one.map((x) => [x.row.title.split(" (")[0], x.hasCaption]));
+  const byName = Object.fromEntries(one.map((x) => [x.row.title.replace(/^Video: /, "").split(" (")[0], x.hasCaption]));
   assert.deepEqual(byName, { "Romanian Deadlift": true, "Barbell Hip Thrust": false });
   assert.throws(() => TV.plan(task(TEXT, files(["a.srt"])), 2), /chưa có file video/);
 });

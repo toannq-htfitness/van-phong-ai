@@ -1,4 +1,5 @@
 "use strict";
+const WF = require("../../app/workflow.js");
 // Edit video xong và Sếp duyệt → mỗi video thành MỘT việc riêng đi tiếp tới đăng bài + phiếu Base (08/12/2026).
 //   Video đã có caption (mục "## Caption" của phòng Edit) → Đăng bài · lập phiếu → Sếp duyệt phiếu → Lên lịch → Phiếu base.
 //   Chưa có caption → Viết content (viết caption) → Sếp duyệt → rồi như trên.
@@ -84,7 +85,9 @@ function plan(t, stepAt, editRoom = "edit-video") {
     const { text, hasCaption } = textFor(o.text, v, i, vids.length);
     const tail = hasCaption ? TAIL_CAPTION : TAIL_NO_CAPTION;
     const name = v.video.name, srt = v.files.find((f) => /\.srt$/i.test(f.name));
+    const topic = v.base.replace(/^[A-Z]{2,6}_/, "").replace(/_?\d{6,8}$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
     const brief = [
+      `${WF.FULL_PREFIX} ${topic} (${i + 1}/${vids.length}) · ${WF.fullTitle(t)}`,
       `Video ${i + 1}/${vids.length} của việc #${t.id} (${t.title}): ${name} — Sếp đã duyệt video.`,
       `File: ${v.video.local}${srt ? `\nPhụ đề: ${srt.local}` : ""}`,
       hasCaption ? "Caption đã có trong kết quả phòng Edit video (Sếp duyệt cùng video): dùng nguyên văn khi lập phiếu đăng."
@@ -97,8 +100,8 @@ function plan(t, stepAt, editRoom = "edit-video") {
       key: `tach-video:${t.id}:${v.base}`,
       hasCaption,
       row: {
-        // Tên bài lên đầu để Sếp nhìn là biết video nào: "Romanian Deadlift (1/4) · <tên việc gốc>".
-        title: `${v.base.replace(/^[A-Z]{2,6}_/, "").replace(/_?\d{6,8}$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ")} (${i + 1}/${vids.length}) · ${t.title}`.slice(0, 200),
+        // Tên ngắn (quy chuẩn 19/12/2026): "Video: <chủ đề> (1/4)"; tên đầy đủ "<chủ đề> (1/4) · <việc gốc>" ở dòng đầu brief.
+        title: WF.shortName(`Video: ${topic} (${i + 1}/${vids.length})`, t.brand).title,
         brand: t.brand, urgency: t.urgency, brief, due_at: t.due_at || null, lich_dang: lich,
         pipeline: [...prefix, ...tail], step: prefix.length, status: "cho",
         outputs: { ...keep, [editRoom]: { ...o, text, files: v.files, summary: `${name}${hasCaption ? " · có caption" : " · chưa có caption"}` }, _parent: t.id },

@@ -319,3 +319,7 @@ h3.sub { font-size:14px; margin:14px 0 8px; }
 .doing-item.done { background: transparent; border: 1px solid var(--ok); }
 .work-table .prog { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) { .prog-fill { transition: none; } }
+/* Thẻ việc 3 dòng (quy chuẩn 19/12/2026) */
+.card3 p { margin: 2px 0; }
+#briefBox > summary { cursor: pointer; font-weight: 600; }
+#briefBox[open] > summary { margin-bottom: 8px; }

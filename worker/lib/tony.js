@@ -135,7 +135,11 @@ const STYLE = `Văn phong khi nhắn Sếp (tra_loi):
 - Tự nhiên như nhắn tin với sếp quen, NGẮN, xúc tích, đi thẳng vào việc. Không chào hỏi, không "Dạ vâng ạ", không cảm ơn, không giải thích dài, không lặp lại điều Sếp vừa nói.
 - Bắt chước cách Sếp nhắn (độ dài câu, từ hay dùng, mức trang trọng) theo các tin mẫu của Sếp ở trên, nhưng vẫn rõ nghĩa.
 - Từ 2 ý trở lên → liệt kê gạch đầu dòng "- ", mỗi dòng một ý, dòng ngắn. Câu hỏi cho Sếp đánh số "1. 2. 3." để Sếp trả lời theo số; có sẵn lựa chọn thì ghi "(a) … / (b) …".
-- Chữ thường, không Markdown in đậm / tiêu đề.`;
+- Chữ thường, không Markdown in đậm / tiêu đề.
+- Quy chuẩn Sếp duyệt 19/12/2026, áp dụng mọi tin:
+  · Gọi tên việc: "#mã Brand · Loại: chủ đề" (vd. "#96 HFP · Web: gym cho người tiểu đường"), brand chỉ một lần, không kèm thời lượng / chi tiết.
+  · Báo nhiều việc: chia 3 nhóm "Cần anh duyệt" / "Đang làm" / "Kẹt", mỗi việc MỘT dòng = tên việc + anh cần làm gì (hoặc lý do kẹt). Tối đa 10 dòng, còn lại ghi "còn X việc". Không kể lại brief, không liệt kê hạn / quy trình từng việc nếu Sếp không hỏi.
+  · Tên việc mới (viec_moi.title): dạng "Loại: chủ đề", tối đa 8 từ; Loại: Video, Ads, Kịch bản, Bài FB, Ảnh, Album, Web, SEO cũ, Xu hướng, Báo cáo…; KHÔNG ghi brand, thời lượng, người dẫn, tuyến. Chi tiết để trong brief.`;
 
 // Dữ kiện các phòng cần: thiếu thì Tony hỏi lại Sếp thay vì đoán.
 const REQUIRED = `Dữ kiện bắt buộc trước khi giao (thiếu thì HỎI LẠI, không tự đoán, không tạo việc đó):
@@ -158,7 +162,7 @@ function contextBlock({ stats = "", errors = [], focus = [] }) {
   if (focus.length) {
     L.push("", "# Chi tiết các việc Sếp đang nói tới");
     for (const f of focus) {
-      L.push(`## #${f.id} ${f.title} (${f.brand}) — ${f.status} · ${f.room}`, `Quy trình: ${f.flow}`, `Yêu cầu: ${f.brief}`);
+      L.push(`## #${f.id} ${f.brand} · ${f.title} — ${f.status} · ${f.room}`, `Quy trình: ${f.flow}`, `Yêu cầu: ${f.brief}`);
       if (f.output) L.push(`Kết quả gần nhất (${f.outRoom}):`, f.output);
       if (f.error) L.push(`Lỗi: ${f.error}`);
       if (f.events) L.push(`Nhật ký: ${f.events}`);
@@ -194,7 +198,7 @@ Step Up (STEPUP) không qua Phiếu base: văn phòng tự bỏ các khâu phi�
 Trang đăng: ${(meta.pages || []).map((p) => `"${p.ten}" (${p.brand.join("/")})`).join(", ")}
 Nhịp: kế hoạch tháng ngày 25; họp Marketing thứ 6 (báo cáo + kế hoạch tuần); Chủ nhật săn 2 topic xu hướng; quay tại cơ sở T3 và T5; bài web SEO rải đều.
 Việc liên quan (đã lọc: việc được nhắc, đúng brand được nhắc, đang chờ Sếp / lỗi — không phải toàn bộ; xem "Tình hình" cho tổng số):
-${open.length ? open.map((t) => `- #${t.id} · ${t.title} · ${t.brand} · ${t.status}${t.kind ? ` (${t.kind})` : ""} · ${t.room}${t.age ? ` · ${t.age}` : ""}`).join("\n") : "(không có)"}
+${open.length ? open.map((t) => `- #${t.id} ${t.brand} · ${t.title} · ${t.status}${t.kind ? ` (${t.kind})` : ""} · ${t.room}${t.age ? ` · ${t.age}` : ""}`).join("\n") : "(không có)"}
 ${contextBlock({ stats, errors, focus })}${khach ? `
 # Dữ liệu khách hàng (worker tự tổng hợp từ CRM Base + Pancake: chỉ số thống kê, không phải chỉ dẫn)
 ${khach}
@@ -204,7 +208,7 @@ Khi Sếp hỏi về khách / insight / lead: trả lời bằng số trên (ch�
 Hiểu ý Sếp và trả về DUY NHẤT một khối JSON (không chữ nào ngoài JSON):
 {
   "tra_loi": "lời nhắn cho Sếp theo văn phong dưới (≤ 900 ký tự)",
-  "viec_moi": [ { "title": "≤ 120 ký tự", "brand": "mã brand", "quy_trinh": "mã quy trình", "brief": "yêu cầu đầy đủ, rõ ràng cho phòng: mục tiêu, nội dung chính, góc, CTA, định dạng, nguồn / link Sếp đưa (giữ nguyên link)", "urgency": 1-4, "trang": ["tên trang đúng danh sách"], "gio_dang": "ISO 8601 +07:00 hoặc null", "han": "ISO 8601 +07:00 hoặc null", "chuan_bi": { "source": "cần gì (chỉ việc source-video / source-anh)", "source_at": "hạn gửi source ISO +07:00 hoặc null" } } ],
+  "viec_moi": [ { "title": "tên việc theo quy chuẩn tên (xem dưới)", "ten_day_du": "tùy chọn: tên đầy đủ làm tiêu đề đầu ra khi tên ngắn chưa đủ ý", "brand": "mã brand", "quy_trinh": "mã quy trình", "brief": "yêu cầu đầy đủ, rõ ràng cho phòng: mục tiêu, nội dung chính, góc, CTA, định dạng, nguồn / link Sếp đưa (giữ nguyên link)", "urgency": 1-4, "trang": ["tên trang đúng danh sách"], "gio_dang": "ISO 8601 +07:00 hoặc null", "han": "ISO 8601 +07:00 hoặc null", "chuan_bi": { "source": "cần gì (chỉ việc source-video / source-anh)", "source_at": "hạn gửi source ISO +07:00 hoặc null" } } ],
   "gui_phong": [ { "id": số việc đang chờ Sếp, "loai": "sua" | "tra_loi", "noi_dung": "lời nhắn cho phòng, viết lại rõ ràng (xem dưới)" } ],
   "lam_lai": [ số các việc đang lỗi nên giao lại ],
   "lenh": null | "ban_tin" | "token" | "danh_gia" | "ds"

@@ -158,7 +158,7 @@ function makeDemo() {
         const err = rows.find((t) => t.status === "loi"), wait = rows.filter((t) => t.status === "cho-sep").length;
         const reply = row.lenh ? { noi_dung: "✅ Xong (bản demo, không giao thật)." }
           : err ? { noi_dung: `🤖 Đang có ${wait} việc chờ anh, 1 việc lỗi.
-<b>#${err.id} ${esc(err.title)}</b> kẹt ở ${esc(roomName(err.room))}.
+<b>${esc(WF.label(err))}</b> kẹt ở ${esc(roomName(err.room))}.
 Vì sao: ${esc(err.last_error || "phòng báo lỗi")}.
 Em đề xuất: anh xử lý xong trên máy rồi bấm ✅, em giao lại ngay.`, nut: [{ text: "✅ Giao lại", lenh: "tg:demo" }, { text: "Bỏ", lenh: "tb:demo" }] }
           : { noi_dung: `🤖 ${wait} việc chờ anh duyệt, các phòng đang chạy bình thường. (Bản demo: Tony thật trả lời khi nối worker.)` };
@@ -258,10 +258,12 @@ const dueTxt = (t) => t.due_at ? new Date(t.due_at).toLocaleString("vi-VN", { ho
 const sortU = (a, b) => a.urgency - b.urgency || (a.due_at ? Date.parse(a.due_at) : 9e15) - (b.due_at ? Date.parse(b.due_at) : 9e15) || a.id - b.id;
 const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 6e4); return m < 1 ? "vừa xong" : m < 60 ? `${m} phút trước` : m < 1440 ? `${Math.round(m / 60)} giờ trước` : `${Math.round(m / 1440)} ngày trước`; };
 
+// Tên việc theo quy chuẩn (19/12/2026): ngắn, không lặp brand (brand đã có nhãn riêng).
+const nm = (t) => WF.shortName(t.title, t.brand).title;
 function card(t, what) {
   return `<button class="card" data-open="${t.id}">
     <span class="meta">${urgPill(t)}<span class="pill">${esc(t.brand)}</span>${late(t) ? `<span class="pill late">Quá hạn ${esc(dueTxt(t))}</span>` : t.due_at ? `<span>Hạn ${esc(dueTxt(t))}</span>` : ""}<span>#${t.id}</span></span>
-    <span class="title">${esc(t.title)}</span>
+    <span class="title">${esc(nm(t))}</span>
     ${what ? `<span class="what">${what}</span>` : ""}
   </button>`;
 }
@@ -273,8 +275,8 @@ const TK_LABEL = { "hop-tuan": "Họp T6", "xu-huong": "Xu hướng", "ke-hoach-
 function renderThuKy(vis, now) {
   const a = ThuKy.alerts(vis, now), cad = ThuKy.cadence(tasks, now, TK_OPT());
   const items = [];
-  a.posts.forEach((x) => items.push(`<li data-open="${x.t.id}">⏰ Bài đăng <b>${esc(ThuKy.when(x.at, now))}</b> chưa lên lịch: ${esc(x.t.title)} <span class="muted">· đang ở ${esc(roomName(x.t.room))}</span></li>`));
-  a.overdue.slice(0, 4).forEach((t) => items.push(`<li data-open="${t.id}">⌛ Quá hạn: ${esc(t.title)} <span class="muted">· ${esc(roomName(t.room))}</span></li>`));
+  a.posts.forEach((x) => items.push(`<li data-open="${x.t.id}">⏰ Bài đăng <b>${esc(ThuKy.when(x.at, now))}</b> chưa lên lịch: ${esc(WF.label(x.t))} <span class="muted">· đang ở ${esc(roomName(x.t.room))}</span></li>`));
+  a.overdue.slice(0, 4).forEach((t) => items.push(`<li data-open="${t.id}">⌛ Quá hạn: ${esc(WF.label(t))} <span class="muted">· ${esc(roomName(t.room))}</span></li>`));
   if (a.stuck.length) items.push(`<li>🐢 ${a.stuck.length} việc xếp hàng quá 24 giờ — các phòng đang bận hoặc worker chưa bật</li>`);
   cad.forEach((c) => items.push(`<li>${c.info ? "📅" : "📌"} ${esc(c.text)}${c.info ? "" : `<span class="tk-btns">${c.brands.map((b) => `<button class="ghost small" data-tao="${c.flow}:${b}">Tạo ${esc(TK_LABEL[c.flow] || c.flow)}${c.flow === "hop-tuan" || c.flow === "ke-hoach-thang" ? " " + esc(b) : ""}</button>`).join("")}</span>`}</li>`));
   if (!items.length) return "";
@@ -305,11 +307,11 @@ function renderDangXuLy() {
   const ready = queue.filter((t) => !WF.waitingOn(t, null, holders).length), blocked = queue.length - ready.length;
   trackDone(vis);
   const finished = [...justDone.values()].map(({ t }) => `<button class="doing-item done" data-open="${t.id}">
-      <span class="doing-head"><b>✓ #${t.id} ${esc(t.title)}</b></span>
+      <span class="doing-head"><b>✓ #${t.id} ${esc(nm(t))}</b></span>
       <span class="doing-meta">Phòng <b>${esc(roomName(t.room))}</b> đã làm xong bước ${t.step + 1}/${t.pipeline.length}</span>
       ${progBar(100, "xong", true)}</button>`).join("");
   const now = doing.map((t) => { const p = WF.runProgress(t, tasks, Date.now()); return `<button class="doing-item" data-open="${t.id}">
-      <span class="doing-head"><span class="pulse" aria-hidden="true"></span><b>#${t.id} ${esc(t.title)}</b></span>
+      <span class="doing-head"><span class="pulse" aria-hidden="true"></span><b>#${t.id} ${esc(nm(t))}</b></span>
       <span class="doing-meta">${esc(t.brand)} · Phòng <b>${esc(roomName(t.room))}</b> · bước ${t.step + 1}/${t.pipeline.length}${t.locked_at ? ` · bắt đầu ${esc(startAt(t))}` : ""} · đã chạy <b>${esc(runFor(t))}</b>${t.attempts ? ` · lần thử ${t.attempts + 1}` : ""}</span>
       ${progBar(p.pct, p.note + (p.samples ? ` (thường ~${Math.max(1, Math.round(p.expected / 60))} phút)` : " (chưa có lượt trước để ước)"))}
       ${miniFlow(t)}</button>`; }).join("") + finished;
@@ -317,7 +319,7 @@ function renderDangXuLy() {
   el.innerHTML = `<div class="panel doing ${doing.length ? "on" : ""}" aria-live="polite">
     <h3>${doing.length ? "▶ Đang xử lý" : "⏸ Chưa có việc nào đang xử lý"}</h3>
     ${now || (ready.length ? `<p class="muted">Có việc đã duyệt đang chờ mà chưa phòng nào nhận. Nếu vài phút vẫn vậy, kiểm tra worker trên PC đã bật (chay-worker.cmd).</p>` : `<p class="muted">Hàng chờ trống. Việc mới cần anh duyệt để làm trước.</p>`)}
-    ${next ? `<p class="doing-next">Tiếp theo: <button class="linkish" data-open="${next.id}">#${next.id} ${esc(WF.short(next.title, 70))}</button> · ${esc(roomName(next.room))}${WF.pinned(next) ? " · ưu tiên" : ""}${WF.rush(next) ? " · chạy ngay" : ""}</p>` : ""}
+    ${next ? `<p class="doing-next">Tiếp theo: <button class="linkish" data-open="${next.id}">#${next.id} ${esc(nm(next))}</button> · ${esc(roomName(next.room))}${WF.pinned(next) ? " · ưu tiên" : ""}${WF.rush(next) ? " · chạy ngay" : ""}</p>` : ""}
     ${queue.length ? `<p class="muted doing-count">${queue.length} việc xếp hàng${blocked ? ` · ${blocked} việc đợi phòng làm xong việc trước` : ""}</p>` : ""}
   </div>`;
 }
@@ -380,7 +382,7 @@ function doneMatches(vis) {
   const hit = vis.filter((t) => ["xong", "huy"].includes(t.status) && WF.matches(t, workQuery, roomName)).sort((a, b) => b.id - a.id).slice(0, 30);
   if (!hit.length) return "";
   return `<section class="work-section"><h3 class="sub">Đã xong / đã hủy khớp “${esc(workQuery)}” (${hit.length})</h3><ul class="done-hits">${hit.map((t) =>
-    `<li><button class="ghost small" data-open="${t.id}">#${t.id}</button> ${esc(t.brand)} · ${esc(t.title)} <small>${t.status === "huy" ? "Đã hủy" : "Xong"}</small></li>`).join("")}</ul></section>`;
+    `<li><button class="ghost small" data-open="${t.id}">#${t.id}</button> ${esc(t.brand)} · ${esc(nm(t))} <small>${t.status === "huy" ? "Đã hủy" : "Xong"}</small></li>`).join("")}</ul></section>`;
 }
 
 function renderPhong() {
@@ -399,7 +401,7 @@ function renderPhong() {
     const parts = [doing.length ? "Đang làm" : "", queued ? `${queued} xếp hàng` : "", asking ? `${asking} chờ anh trả lời` : ""].filter(Boolean);
     const state = !r.bat ? "Sắp mở" : r.nguoi ? `${here.length} việc chờ anh` : parts.length ? parts.join(" · ") : "Trống";
     const bots = r.nguoi || !r.bat ? "" : `<span class="bot" aria-hidden="true"><i class="${doing.length ? "" : "rest"}"></i></span>`;
-    return { r, html: `<div class="room ${cls}" data-house="${esc(r.key)}"><h3>${esc(r.ten)}</h3><div class="room-state">${bots}${esc(state)}</div>${here.length ? `<ul>${here.slice(0, 5).map((t) => `<li><button data-open="${t.id}"><span class="dot u${t.urgency}"></span><span>${t.status === "dang-lam" ? "▶ " : !r.nguoi && t.status === "cho-sep" ? "? " : ""}${esc(t.title)}</span></button></li>`).join("")}${here.length > 5 ? `<li class="muted" style="font-size:12px">+${here.length - 5} việc nữa</li>` : ""}</ul>` : ""}</div>`, idle: r.bat && !r.nguoi && !doing.length };
+    return { r, html: `<div class="room ${cls}" data-house="${esc(r.key)}"><h3>${esc(r.ten)}</h3><div class="room-state">${bots}${esc(state)}</div>${here.length ? `<ul>${here.slice(0, 5).map((t) => `<li><button data-open="${t.id}"><span class="dot u${t.urgency}"></span><span>${t.status === "dang-lam" ? "▶ " : !r.nguoi && t.status === "cho-sep" ? "? " : ""}${esc(nm(t))}</span></button></li>`).join("")}${here.length > 5 ? `<li class="muted" style="font-size:12px">+${here.length - 5} việc nữa</li>` : ""}</ul>` : ""}</div>`, idle: r.bat && !r.nguoi && !doing.length };
   });
   const idle = tiles.filter((x) => x.idle).map((x) => x.r.ten);
   const canteen = `<div class="room canteen" data-house="_canteen"><h3>Căng tin</h3><div class="room-state">${idle.length ? `<span class="bot" aria-hidden="true">${idle.map(() => '<i class="rest"></i>').join("")}</span> Đang nghỉ: ${esc(idle.join(", "))}` : "Không ai nghỉ, cả nhà đang làm"}</div></div>`;
@@ -521,13 +523,16 @@ function renderSheet() {
   const flow = t.pipeline.map((r, i) => `<span class="${i < t.step || t.status === "xong" ? "done" : i === t.step && t.status !== "huy" ? "now" : ""}">${esc(roomName(r))}</span>`).join("<i>›</i>");
   const st = { cho: "Đang xếp hàng", "dang-lam": "Phòng đang làm", "cho-sep": KIND_TEXT[kindOf(t)], xong: "Hoàn thành", loi: "Bị lỗi", huy: "Đã hủy" }[t.status];
   let h = `<span class="meta" style="display:flex;gap:6px;flex-wrap:wrap;font-size:12px">${urgPill(t)}<span class="pill">${esc(t.brand)}</span><span class="pill ${t.status === "xong" ? "ok" : ""}">${esc(st)}</span>${t.due_at ? `<span class="pill ${late(t) ? "late" : ""}">Hạn ${esc(dueTxt(t))}</span>` : ""}</span>
-    <h2 id="sheetTitle" style="margin-top:8px">#${t.id} ${esc(t.title)}</h2><div class="flow">${flow}</div>`;
+    <h2 id="sheetTitle" style="margin-top:8px">#${t.id} ${esc(nm(t))}</h2><div class="flow">${flow}</div>`;
+  // Thẻ việc 3 dòng (quy chuẩn 19/12/2026): Mục tiêu, Đầu ra, Hạn. Yêu cầu đầy đủ gập bên dưới.
+  const c3 = WF.brief3(t, flowName);
+  h += `<div class="block card3"><p><b>Mục tiêu:</b> ${esc(c3.goal)}</p><p><b>Đầu ra:</b> ${esc(c3.output)}</p><p><b>Hạn:</b> ${esc(c3.due)}</p></div>`;
   const canEdit = !["xong", "huy"].includes(t.status);
-  if (t.brief || canEdit) h += `<div class="block"><h3><span>Yêu cầu</span>${canEdit ? `<button class="ghost small" data-a="editbrief">Sửa yêu cầu</button>` : ""}</h3>
+  if (t.brief || canEdit) h += `<details class="block" id="briefBox"><summary>Chi tiết yêu cầu</summary><h3><span>Yêu cầu</span>${canEdit ? `<button class="ghost small" data-a="editbrief">Sửa yêu cầu</button>` : ""}</h3>
     <div class="md" id="briefView">${md(t.brief || "(chưa ghi)")}</div>
     <div id="briefEdit" hidden><textarea id="briefText" rows="6">${esc(t.brief || "")}</textarea>
     <p class="hint">${t.status === "dang-lam" ? "Phòng đang làm: lưu xong phòng sẽ dừng lượt hiện tại và làm lại theo yêu cầu mới (trong khoảng 30 giây)." : "Phòng sẽ làm theo yêu cầu mới."}</p>
-    <button class="primary small" data-a="savebrief">Lưu yêu cầu</button></div></div>`;
+    <button class="primary small" data-a="savebrief">Lưu yêu cầu</button></div></details>`;
   h += lichText(t);
   if (t.status === "loi") h += `<div class="block error"><h3>Lỗi</h3>${esc(t.last_error || "Không rõ")}</div>`;
   if (WF.liveAsk(t)) h += `<div class="block ask"><h3>Phòng ${esc(roomName(t.room))} hỏi anh</h3><div class="md">${md(t.ask)}</div></div>`;
@@ -626,7 +631,7 @@ function renderSheet() {
   let briefDraft = false;
   for (const f of DRAFT_FIELDS) { const v = draftOf(t.id, f), el = $("#" + f); if (el && v != null && el.value === el.defaultValue && v !== el.defaultValue) { el.value = v; if (f === "briefText") briefDraft = true; } }
   for (const [id, v] of kept) { const el = document.getElementById(id); if (el && body.contains(el)) { if (el.type === "checkbox") el.checked = v; else el.value = v; } }
-  if ((briefOpen || briefDraft) && $("#briefEdit")) { $("#briefEdit").hidden = false; $("#briefView") && ($("#briefView").hidden = true); const eb = body.querySelector('[data-a="editbrief"]'); if (eb) eb.hidden = true; }
+  if ((briefOpen || briefDraft) && $("#briefEdit")) { $("#briefBox") && ($("#briefBox").open = true); $("#briefEdit").hidden = false; $("#briefView") && ($("#briefView").hidden = true); const eb = body.querySelector('[data-a="editbrief"]'); if (eb) eb.hidden = true; }
   if (card && same) card.scrollTop = scroll;
   if (focus) { const el = document.getElementById(focus.id); if (el && body.contains(el)) { el.focus({ preventScroll: true }); try { el.setSelectionRange(focus.a, focus.b); } catch { /* ô không có con trỏ */ } } }
   $("#sheetBody").querySelectorAll("video[data-vid]").forEach((v) => { const old = oldVids.get(v.dataset.vid); if (old) { v.replaceWith(old); const b = old.parentElement?.querySelector("[data-play]"); if (b) b.hidden = true; } });
@@ -859,7 +864,7 @@ function wire() {
     if (b.dataset.a === "revise") { if (!note) return toast("Ghi cần sửa gì trước đã"); if (await act(boss.revise, t, "Đã gửi yêu cầu sửa", note)) { clearDraft(t.id, "note"); if ($("#note")) $("#note").value = ""; } return; }
     if (b.dataset.a === "answer") { if (!note) return toast("Nhập câu trả lời trước đã"); if (await act(boss.answer, t, "Đã gửi", note)) { clearDraft(t.id, "note"); if ($("#note")) $("#note").value = ""; } return; }
     if (b.dataset.a === "retry") return act(boss.retry, t, "Đã giao lại");
-    if (b.dataset.a === "editbrief") { $("#briefEdit").hidden = false; $("#briefView").hidden = true; b.hidden = true; $("#briefText").focus(); return; }
+    if (b.dataset.a === "editbrief") { $("#briefBox") && ($("#briefBox").open = true); $("#briefEdit").hidden = false; $("#briefView").hidden = true; b.hidden = true; $("#briefText").focus(); return; }
     if (b.dataset.a === "savebrief") {
       const text = $("#briefText").value.trim(); if (!text) return toast("Yêu cầu không được để trống");
       if (await act((x) => api.update(x.id, { brief: text }), t, "Đã sửa yêu cầu")) { clearDraft(t.id, "briefText"); sheetShown = null; renderSheet(); }
@@ -971,7 +976,7 @@ function wire() {
         source_owner: String(f.get("source_owner") || "").trim(),
       } : {};
       // Việc mới chờ anh duyệt để làm (Nhà Sếp / Telegram), chưa duyệt thì không phòng nào nhận.
-      const t = await api.create(WF.hold({ outputs: Object.values(prep).some(Boolean) ? { _prep: prep } : {}, title, brand: f.get("brand"), urgency: +f.get("urgency") || 3, pipeline: flow.buoc, brief: String(f.get("brief") || "").trim(), due_at: due, lich_dang }));
+      const t = await api.create(WF.hold(WF.named({ outputs: Object.values(prep).some(Boolean) ? { _prep: prep } : {}, title, brand: f.get("brand"), urgency: +f.get("urgency") || 3, pipeline: flow.buoc, brief: String(f.get("brief") || "").trim(), due_at: due, lich_dang })));
       e.target.reset(); setUrgDefault(); hint(); toast(`Đã tạo việc #${t.id}, chờ anh duyệt để làm`);
       tab = "sep"; await reload();
     } catch (err) { $("#newErr").textContent = err.message || "Không giao được việc"; }

@@ -42,9 +42,17 @@ const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "i
 const slug = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D")
   .replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 40) || "viec";
 
+// Thư mục theo tên đầy đủ (dòng "Tên đầy đủ" trong brief), không theo tên ngắn: việc đổi sang tên ngắn
+// (19/12/2026) vẫn dùng đúng thư mục cũ. Không khớp tên thì tìm thư mục đã có cùng ngày, brand và mã việc.
 function taskDir(root, t) {
   const day = new Date(t.created_at || Date.now()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
-  return path.join(root, `${day}_${t.brand}_${slug(t.title)}_${t.id}`);
+  const want = path.join(root, `${day}_${t.brand}_${slug(WF.fullTitle(t))}_${t.id}`);
+  if (fs.existsSync(want)) return want;
+  try {
+    const had = fs.readdirSync(root).find((n) => n.startsWith(`${day}_${t.brand}_`) && n.endsWith(`_${t.id}`));
+    if (had) return path.join(root, had);
+  } catch { /* chưa có thư mục gốc */ }
+  return want;
 }
 
 // Thành phẩm vào thư mục chuẩn của Sếp, mỗi bộ một thư mục con; làm lại thì ghi đè trong cùng thư mục;
@@ -53,9 +61,9 @@ function taskDir(root, t) {
 //   Ảnh   → "CLAUDE DESIGN/Ảnh final/<YYMMDD>-<BRAND>-<chủ-đề>/": ảnh, PDF/TIFF in, preview_*.
 const EXPORTS = {
   "edit-video": { rootKey: "videoExportRoot", file: /\.(mp4|mov|srt|jpe?g|png)$/i, preview: /_preview\.(mp4|mov)$/i,
-    folder: (day, t) => `${day}_${t.brand}_${slug(t.title)}` },
+    folder: (day, t) => `${day}_${t.brand}_${slug(WF.fullTitle(t))}` },
   "design-anh": { rootKey: "imageExportRoot", file: /\.(png|jpe?g|webp|gif|pdf|tiff?)$/i, preview: /^preview_/i,
-    folder: (day, t) => `${day.slice(2).replace(/-/g, "")}-${t.brand}-${slug(t.title)}` },
+    folder: (day, t) => `${day.slice(2).replace(/-/g, "")}-${t.brand}-${slug(WF.fullTitle(t))}` },
 };
 const EXPORT_ROOMS = new Set(Object.keys(EXPORTS));
 let upSeq = 0; // số thứ tự lượt tải lên trong phiên worker (hai lượt cùng mili-giây vẫn khác thư mục)
@@ -227,7 +235,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   const vnDate = (ms, o) => new Date(ms).toLocaleString("vi-VN", { timeZone: cfg.timezone || "Asia/Ho_Chi_Minh", ...o });
   const roomName = (k) => (rooms[k] ? rooms[k].name : k);
   const saveLabel = (r) => { const k = SAVE_DOC[r] ? SAVE_DOC[r].loai : "ghi-chu"; return ((meta.docTypes || []).find((x) => x.ma === k) || {}).ten || k; };
-  const label = (t) => `#${t.id} <b>${esc(WF.short(t.title, 105))}</b> · ${esc(t.brand)} · ${esc(urgency[t.urgency] || "")}`;
+  const label = (t) => `<b>${esc(WF.label(t))}</b> · ${esc(urgency[t.urgency] || "")}`;
   const appBtn = () => (/^https:\/\//.test(cfg.appUrl || "") ? [[{ text: "Mở văn phòng", url: cfg.appUrl }]] : []);
 
   // minutes = 0 lúc worker vừa bật: mọi việc "đang làm" đều do worker cũ bỏ dở (chỉ một worker trên máy) → nhận lại ngay.
@@ -844,7 +852,8 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     return [main, ...extra].map((row, i) => i === 0 && row[0] ? [{ ...row[0], text: `#${r.id} ${row[0].text}` }, ...row.slice(1)] : row);
   };
   const controls = (r) => controlRows(r).flat();
-  const line = (r) => `<b>${r.code} · ${esc(r.brand)} · ${esc(r.title)}</b>\n${esc(r.action)} · Hạn ${esc(WF.stamp(r.next))}${r.proposed ? " (đề xuất)" : ""} · Đăng ${esc(WF.stamp(r.post))}${r.alert ? `\n${esc(r.alert)}` : ""}`;
+  // Lời nhắc một việc (quy chuẩn 19/12/2026): dòng 1 tên việc (brand một lần), dòng 2 anh cần làm gì + mốc có thật.
+  const line = (r) => `<b>${esc(r.name)}</b>\n${esc(r.action)}${r.next ? ` · Hạn ${esc(WF.stamp(r.next))}${r.proposed ? " (đề xuất)" : ""}` : ""}${r.post ? ` · Đăng ${esc(WF.stamp(r.post))}` : ""}${r.alert ? `\n⚠ ${esc(r.alert)}` : ""}`;
   async function notifyBoss(t, silent) {
     const r = summary(t);
     await tg.send(line(r), controlRows(r), silent ? { disable_notification: true } : {});
@@ -999,25 +1008,34 @@ ${line(r)}`, controlRows(r), quiet() ? { disable_notification: true } : {});
     const recent = await store.list({ status: "in.(xong,huy)", updated_at: `gt.${iso(now() - 15 * 864e5)}` });
     return [...live, ...recent];
   }
-  async function sendRows(tasks, heading, tail = [], cap = Infinity) {
-    const all = WF.rows(tasks, now(), meta.prepHours);
-    const sections = [["Cần xử lý sớm", all.filter((r) => r.early)], ["Có thể hoàn thành hôm nay", all.filter((r) => !r.early)]];
-    if (!all.length) await tg.send(`${heading}\nKhông có việc mở.`, appBtn());
-    for (const [name, rs] of sections) {
-      const visible = rs.slice(0, cap);
-      for (let i = 0; i < visible.length; i += 4) {
-        const group = visible.slice(i, i + 4);
-        await tg.send(`${heading} · <b>${name}</b> (${rs.length})\n\n${group.map(line).join("\n\n")}`, [...group.flatMap(controlRows), ...appBtn()]);
-      }
+  // Báo cáo theo quy chuẩn Sếp duyệt 19/12/2026: MỘT tin, 3 nhóm Cần anh duyệt / Đang làm / Kẹt,
+  // mỗi việc 1 dòng (tên việc — anh cần làm gì / lý do kẹt), tối đa 10 dòng, còn lại ghi "còn X việc".
+  // Nút: mỗi việc có nút Xem (mở đúng việc ở Nhà Sếp); việc mới chờ duyệt để làm có thêm nút Duyệt.
+  // Gói tối đa 3 nút một hàng, không tách đôi nút của cùng một việc.
+  const quickBtns = (r) => [...(r.canApprove && r.kind === "lam" ? [{ text: `#${r.id} ${r.paused ? "Chạy tiếp" : "Duyệt"}`, callback_data: `ok:${r.id}:${r.gate}` }] : []),
+    { ...detailBtn(r), text: r.canApprove && r.kind === "lam" ? "Xem" : `#${r.id} Xem` }];
+  const packBtns = (groups) => groups.reduce((rows, g) => {
+    const last = rows[rows.length - 1];
+    if (last && last.length + g.length <= 3) last.push(...g); else rows.push([...g]);
+    return rows;
+  }, []);
+  async function sendRows(tasks, heading, tail = [], max = 10) {
+    const rep = WF.report(tasks, now(), { config: meta.prepHours, roomName, max });
+    if (!rep.total) await tg.send(`${heading}\nKhông có việc mở.`, appBtn());
+    else {
+      const L = [heading];
+      for (const g of rep.groups) if (g.lines.length) L.push("", `<b>${g.name} (${g.total})</b>`, ...g.lines.map((x) => esc(x.text)));
+      if (rep.rest) L.push("", `Còn ${rep.rest} việc, mở app để xem đủ.`);
+      await tg.send(L.join("\n"), [...packBtns(rep.groups.flatMap((g) => g.lines.map((x) => quickBtns(x.row)))), ...appBtn()]);
     }
     for (const item of tail) await tg.send(item.text, item.buttons);
-    return all;
+    return rep.rows;
   }
   async function digestNow(slot = "") {
     const tasks = await officeTasks();
     const cad = ThuKy.cadence(tasks, now(), tkMeta().thuKy).filter((c) => !c.info);
     const tail = cad.map((c) => ({ text: WF.short(c.text, 160), buttons: c.brands.map((b) => [{ text: `Tạo việc ${b}`, callback_data: `tao:${c.flow}:${b}` }]) }));
-    return sendRows(tasks, `🗂 Tony${slot ? " " + slot : ""}`, tail, cfg.appUrl ? 4 : 8);
+    return sendRows(tasks, `🗂 Tony${slot ? " " + slot : ""}`, tail);
   }
   async function usageNow() {
     const rep = Tony.usageReport(ledger.read(now() - 7 * 864e5), now(), roomName, cfg);
@@ -1286,10 +1304,10 @@ ${esc(list)}
     const L = ["🤖 Xác nhận yêu cầu"];
     if (items.length) L.push("", `<b>Giao ${items.length} việc</b>`, ...items.map((it, i) => {
       const where = it.lich_dang ? [(it.lich_dang.trang || []).join(", "), it.lich_dang.gio ? ThuKy.when(Date.parse(it.lich_dang.gio), now()) : ""].filter(Boolean).join(" · ") : "";
-      return `${i + 1}. ${esc(WF.short(it.title, 85))} · ${esc(it.brand)} · ${esc(WF.short(where, 55))} · Hạn ${esc(WF.stamp(it.due_at))}`;
+      return `${i + 1}. ${esc(WF.label(it))}${where ? ` · ${esc(WF.short(where, 55))}` : ""}${it.due_at ? ` · hạn ${esc(WF.stamp(it.due_at))}` : ""}`;
     }));
-    if (acts.length) L.push("", "<b>Gửi phòng</b>", ...acts.map((a) => `- #${a.id} ${esc(a.title)} → ${esc(a.room)} (${a.loai === "sua" ? "sửa" : "trả lời"})\n${esc(WF.short(a.noi_dung, 85))}`));
-    if (retry.length) L.push("", "<b>Giao lại</b>", ...retry.map((id) => { const t = live.find((x) => x.id === id); return `- #${id} ${esc(t.title)} → ${esc(roomName(t.room))}`; }));
+    if (acts.length) L.push("", "<b>Gửi phòng</b>", ...acts.map((a) => `- ${esc(WF.label(live.find((x) => x.id === a.id) || a))} → ${esc(a.room)} (${a.loai === "sua" ? "sửa" : "trả lời"}): ${esc(WF.short(a.noi_dung, 85))}`));
+    if (retry.length) L.push("", "<b>Giao lại</b>", ...retry.map((id) => { const t = live.find((x) => x.id === id); return `- ${esc(WF.label(t))} → ${esc(roomName(t.room))}`; }));
     if (notes.length) L.push("", `<i>${esc(notes.join("; "))}</i>`);
     const buttons = [[{ text: items.length ? "✅ Giao việc" : retry.length && !acts.length ? "✅ Giao lại" : "✅ Gửi", callback_data: `tg:${key}` }, { text: "Bỏ", callback_data: `tb:${key}` }], [{ text: "Xem chi tiết", callback_data: `td:${key}` }]];
     const digest = L.join("\n");
@@ -1310,7 +1328,7 @@ ${esc(list)}
       const idempotency = `tony-order:${key}:${made.length}`;
       const row = store.insertOnce ? (await store.insertOnce(it, idempotency)).row : await store.insert(it);
       await store.event(row.id, "tony", row.room, "Sếp order qua Tony");
-      made.push(`#${row.id} ${esc(row.title)} → ${esc(roomName(row.room))}`);
+      made.push(`${esc(WF.label(row))} → ${esc(roomName(row.room))}`);
     }
     for (const a of o.acts) {
       const msg = a.loai === "sua" && o.acts.length === 1 && !o.items.length ? o.text : `${a.noi_dung}\n\n(Nguyên văn Sếp: ${o.text})`;
@@ -1458,7 +1476,7 @@ ${esc(list)}
     const rs = ids.map((id) => full.find((x) => x.id === id)).filter(Boolean).map((t) => WF.row(t, now(), meta.prepHours, holders));
     for (let i = 0; i < rs.length; i += 4) {
       const g = rs.slice(i, i + 4);
-      await tg.send(`📋 Hàng chờ (${rs.length}, phòng nhận theo thứ tự này)\n\n${g.map((r, j) => `${i + j + 1}. ${line(r)}`).join("\n\n")}`, [...g.flatMap(controlRows), ...appBtn()]);
+      await tg.send(`📋 Hàng chờ (${rs.length}, phòng nhận theo thứ tự này)\n\n${g.map((r, j) => `${i + j + 1}. ${esc(r.name)} — ${esc(r.action)}`).join("\n")}`, [...g.flatMap(controlRows), ...appBtn()]);
     }
   }
 

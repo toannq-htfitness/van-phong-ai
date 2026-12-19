@@ -3,7 +3,7 @@
 // chỉ chạy trên máy của anh.
 
 // Các khóa trong outputs mà hàng chờ cần (không kéo toàn văn kết quả).
-const WF = require("../../app/workflow.js"); // fit(): Step Up bỏ khâu phiếu base
+const WF = require("../../app/workflow.js"); // fit(): Step Up bỏ khâu phiếu base; named(): quy chuẩn tên việc
 const KEYS = ["_prep", "_defer_until", "_approval", "_reuse", "_rush", "_pin"];
 const OUT_KEYS = KEYS.map((k) => `${k}:outputs->${k}`).join(",");
 const slim = (rows) => rows.map((r) => { const t = { ...r }, outputs = {}; for (const k of KEYS) { outputs[k] = t[k]; delete t[k]; } return { ...t, outputs }; });
@@ -89,7 +89,8 @@ function createStore({ url, key }) {
       try { await req("POST", "/rest/v1/task_events", { task_id, kind, room, message: String(message || "").slice(0, 2000) }); } catch { /* nhật ký không quan trọng */ }
     },
     async insert(row) {
-      const rows = await req("POST", "/rest/v1/tasks", WF.fit(row), { Prefer: "return=representation" });
+      // named(): tên việc theo quy chuẩn (ngắn, không lặp brand); tên dài chuyển vào dòng đầu brief.
+      const rows = await req("POST", "/rest/v1/tasks", WF.fit(WF.named(row)), { Prefer: "return=representation" });
       return rows[0];
     },
     // Tạo việc đúng MỘT lần theo khóa (outputs._k): chạy lại / hai lượt cùng lúc / worker dừng giữa chừng không tạo trùng.
@@ -99,7 +100,7 @@ function createStore({ url, key }) {
       const had = await find();
       if (had) return { row: had, created: false };
       try {
-        const rows = await req("POST", "/rest/v1/tasks", WF.fit({ ...row, outputs: { ...(row.outputs || {}), _k: key } }), { Prefer: "return=representation" });
+        const rows = await req("POST", "/rest/v1/tasks", WF.fit(WF.named({ ...row, outputs: { ...(row.outputs || {}), _k: key } })), { Prefer: "return=representation" });
         return { row: rows[0], created: true };
       } catch (e) {
         if (/23505|duplicate key/i.test(e.message)) { const again = await find(); if (again) return { row: again, created: false }; }

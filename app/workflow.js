@@ -198,7 +198,7 @@
     const alert = date.noTime && t.status !== "dang-lam" ? "Nguy cơ lỡ mốc: chọn dời lịch đăng hoặc chỉnh đầu ra." : "";
     const early = (date.post && ts(date.post) >= now + DAY && (stage === "kich-ban" || k === "source" || sourceAt(t) >= t.step && sourceAt(t) >= 0 || ts(date.next) <= now + 2 * DAY)) || alert;
     const priority = priorityOf(t, date, now, alert);
-    return { ...date, priority, priorityLabel: priorities[priority], deferred: deferred(t, now), urgency: t.urgency, status: t.status, id: t.id, code: "#" + t.id, brand: t.brand, title: short(t.title, 115), action, alert, early: !!early, kind: k, gate: gate(t), canApprove: readyApproval(t, now), paused: paused(t), pinned: !!pinned(t), rush: rush(t), waitingOn: wait };
+    return { ...date, priority, priorityLabel: priorities[priority], deferred: deferred(t, now), urgency: t.urgency, status: t.status, id: t.id, code: "#" + t.id, brand: t.brand, title: shortName(t.title, t.brand).title, name: label(t), action, alert, early: !!early, kind: k, gate: gate(t), canApprove: readyApproval(t, now), paused: paused(t), pinned: !!pinned(t), rush: rush(t), waitingOn: wait };
   }
   // Việc đang giữa quy trình (đã qua bước đầu): gom một chỗ ở Nhà Sếp. rank nhỏ = cần anh trước.
   function stage(t) {
@@ -266,6 +266,95 @@
     }
     return out;
   }
+
+  // ---- Quy chuẩn tên việc & báo cáo (Sếp duyệt 19/12/2026) ----
+  // Tên việc: "Loại: chủ đề", tối đa khoảng 8 từ. Brand là cột riêng nên KHÔNG lặp brand trong tên,
+  // không ghi thời lượng / người dẫn / chi tiết. Tên dài giữ ở dòng đầu brief:
+  // "Tên đầy đủ (dùng làm tiêu đề đầu ra): …" — phòng dùng dòng đó làm tiêu đề file, tài liệu, phiếu.
+  const FULL_PREFIX = "Tên đầy đủ (dùng làm tiêu đề đầu ra):";
+  const FULL_RE = /^\s*Tên đầy đủ \(dùng làm tiêu đề đầu ra\):[ \t]*(.+)$/m;
+  const NAME_WORDS = 8, NAME_CHARS = 60;
+  const BRAND_CODES = ["HFP", "HPF", "HFA", "HFI", "TLG", "TNGG", "STEPUP", "STEP UP", "HTVN"];
+  const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Bỏ mã brand lặp trong tên ("HFP · HFP · …", "[HFA] …", "… · TLG · …").
+  function cleanTitle(title, brand) {
+    const raw = String(title || "").replace(/\s+/g, " ").trim();
+    const codes = [...new Set([brand, ...BRAND_CODES].filter(Boolean).map((b) => String(b).toUpperCase()))].map(reEsc).join("|");
+    const core = `(?:${codes})(?:\\s*[x&+]\\s*(?:${codes}))*`, tag = `\\[?${core}\\]?`;
+    const s = raw.replace(new RegExp(`^(?:\\[${core}\\]\\s*(?:[·:|\\-–—]\\s*)?|${core}\\s*[·:|\\-–—]\\s*)+`, "i"), "")
+      .replace(new RegExp(`\\s[·|]\\s${tag}(?=\\s[·|]\\s|$)`, "gi"), "").trim();
+    return s || raw;
+  }
+  // Tên ngắn theo quy chuẩn + tên đầy đủ (null nếu không cần giữ). Bỏ phần trong ngoặc (thời lượng, người dẫn…),
+  // trừ số thứ tự dạng (1/6); quá 8 từ / 60 ký tự thì cắt ở ranh giới từ.
+  function shortName(title, brand) {
+    const clean = cleanTitle(title, brand);
+    let s = clean.replace(/\s*\((?!\d+\/\d+\))[^)]*\)/g, "").replace(/\s+/g, " ").trim() || clean;
+    const words = s.split(" ");
+    if (words.length > NAME_WORDS || s.length > NAME_CHARS) {
+      let out = "";
+      for (const w of words) {
+        const next = out ? `${out} ${w}` : w;
+        if (next.split(" ").length > NAME_WORDS || next.length > NAME_CHARS - 1) break;
+        out = next;
+      }
+      s = (out || s.slice(0, NAME_CHARS - 1)).replace(/[\s·:,;|\-–—]+$/, "") + "…";
+    }
+    return { title: s, full: s === clean ? null : clean };
+  }
+  // Tên dùng làm tiêu đề đầu ra: dòng "Tên đầy đủ" trong brief, không có thì tên việc.
+  const fullTitle = (t) => { const m = FULL_RE.exec((t && t.brief) || ""); return m ? m[1].trim() : cleanTitle(t && t.title, t && t.brand); };
+  // Chuẩn hóa một việc sắp tạo: tên ngắn, tên dài chuyển vào dòng đầu brief (không mất thông tin).
+  function named(row) {
+    if (!row || !row.title) return row;
+    const { title, full } = shortName(row.title, row.brand);
+    const out = { ...row, title };
+    if (full && !FULL_RE.test(row.brief || "")) out.brief = `${FULL_PREFIX} ${full}\n\n${row.brief || ""}`.trim();
+    return out;
+  }
+  // "#87 HFP · Video: VJ nữ gói 12 buổi" — brand hiện đúng một lần.
+  const label = (t) => `${t.id ? "#" + t.id + " " : ""}${t.brand ? t.brand + " · " : ""}${shortName(t.title, t.brand).title}`;
+  const TODO = { lam: "duyệt để làm", duyet: "duyệt đầu ra", dang: "duyệt phiếu đăng", nhap: "gửi dữ liệu", tulam: "anh tự làm, xong bấm Hoàn thiện" };
+  // Anh cần làm gì / lý do kẹt, một cụm ngắn.
+  function todo(t, r, roomName = (k) => k) {
+    if (t.status === "loi") return "lỗi: " + short(t.last_error || "không rõ", 60);
+    if (t.status === "dang-lam") return "đang ở " + roomName(t.room);
+    if (t.status === "cho") return "xếp hàng ở " + roomName(t.room) + (r.waitingOn && r.waitingOn.length ? ` sau ${r.waitingOn.map((x) => "#" + x).join(", ")}` : "");
+    if (r.deferred) return "đã dời nhắc tới " + stamp(t.outputs._defer_until);
+    if (r.paused) return "đang tạm dừng, bấm Chạy tiếp";
+    if (r.kind === "source") return r.waitingShoot ? "chờ buổi quay" : "gửi source";
+    if (r.kind === "hoi") return "trả lời phòng: " + short(liveAsk(t), 50);
+    return TODO[r.kind] || "xem";
+  }
+  // Báo cáo theo quy chuẩn: 3 nhóm Cần anh duyệt / Đang làm / Kẹt, mỗi việc 1 dòng, tối đa `max` dòng.
+  // Khi phải cắt: lấy Kẹt trước, rồi Cần anh duyệt, rồi Đang làm (thứ tự hiển thị vẫn theo quy chuẩn).
+  function report(tasks, now, { config, roomName, max = 10 } = {}) {
+    const all = rows(tasks, now, config), byId = new Map(tasks.map((t) => [t.id, t]));
+    const names = ["Cần anh duyệt", "Đang làm", "Kẹt"], bucket = [[], [], []];
+    for (const r of all) {
+      const t = byId.get(r.id);
+      const g = t.status === "loi" || (r.alert && t.status !== "cho-sep") ? 2 : t.status === "cho-sep" ? 0 : 1;
+      const why = t.status !== "loi" && r.alert && t.status !== "cho-sep" ? "nguy cơ lỡ mốc, cần dời lịch hoặc chỉnh đầu ra" : todo(t, r, roomName);
+      const soon = g === 0 && r.next && ts(r.next) - now <= 2 * DAY ? ` · hạn ${stamp(r.next)}` : "";
+      bucket[g].push({ id: r.id, row: r, text: `${label(t)} — ${why}${soon}${g === 0 && r.alert ? " · ⚠ sắp lỡ mốc" : ""}` });
+    }
+    let left = max;
+    const take = [2, 0, 1].reduce((m, g) => { const n = Math.max(0, Math.min(left, bucket[g].length)); left -= n; m[g] = n; return m; }, {});
+    const groups = names.map((name, g) => ({ name, total: bucket[g].length, lines: bucket[g].slice(0, take[g]) }));
+    const shown = groups.reduce((n, g) => n + g.lines.length, 0);
+    return { groups, rows: all, total: all.length, shown, rest: all.length - shown };
+  }
+  // Thẻ việc 3 dòng: Mục tiêu, Đầu ra, Hạn. Chi tiết dài nằm ở phần Yêu cầu.
+  function brief3(t, flowName = () => "") {
+    const lines = String(t.brief || "").split(/\r?\n/).map((x) => x.replace(/^[#>*\-•\s]+/, "").trim())
+      .filter((x) => x && !FULL_RE.test(x) && !/^—/.test(x));
+    const goal = short(lines[0] || fullTitle(t), 140);
+    const out = cleanTitle(fullTitle(t), t.brand), flow = flowName(t.pipeline || []);
+    const l = t.lich_dang || {};
+    const han = [t.due_at ? "xong " + stamp(t.due_at) : "", l.gio ? "đăng " + stamp(l.gio) : ""].filter(Boolean).join(" · ") || "chưa đặt";
+    return { goal, output: short(out, 120) + (flow ? ` (${flow})` : ""), due: han };
+  }
   return { hold, initial, kind, liveAsk, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
-    started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches, runProgress, fit, skipsBase, isBase };
+    started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches, runProgress, fit, skipsBase, isBase,
+    cleanTitle, shortName, fullTitle, named, label, todo, report, brief3, FULL_PREFIX };
 });
