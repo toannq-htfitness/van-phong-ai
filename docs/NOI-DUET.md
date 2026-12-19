@@ -30,6 +30,24 @@ Dùng `duet_tao_viec(...)`: việc đặt sẵn ở bước Nhà Sếp với `ou
 - Khóa chống trùng `_k = duet:<loại>:<yyyy-mm-dd>:<slug>`; gọi lại cùng khóa trả về việc cũ.
 - Mọi kết quả Duet có `nguon: "duet"` và nhật ký `task_events.kind = 'duet'`.
 
+## Bàn giao video anh tự đăng (19/12/2026)
+
+Edit video xong, Sếp duyệt → mỗi video một việc dừng ở ô Nhà Sếp **bàn giao** (không còn phòng Đăng bài cho video).
+Nhận biết: `status = 'cho-sep'`, `room = 'nha-sep'`, `outputs ? '_ban_giao'` và `step = (outputs->'_ban_giao'->>'buoc')::int`.
+
+```sql
+select id, brand, title, outputs->'_ban_giao' as ban_giao
+from public.tasks
+where status = 'cho-sep' and room = 'nha-sep' and outputs ? '_ban_giao'
+  and step = (outputs->'_ban_giao'->>'buoc')::int
+order by id;
+```
+
+`_ban_giao`: `video`, `thumb`, `srt` (đường dẫn đầy đủ trên PC TOON, ưu tiên bản trong "Video xuất ra"), `caption`
+(null khi phòng Viết content chưa viết xong), `dang` (mỗi trang: `trang`, `nen_tang`, `caption`), `gio_de_xuat`,
+`viec_goc` (việc dựng video), `tao_luc`. Sếp đăng xong bấm **Đã đăng · Hoàn thành** (app / Telegram) hoặc gửi link bài
+→ `_ban_giao.da_dang_at` (+ `link`), việc đi tiếp Phiếu base (Step Up: Xong luôn). Duet chỉ đọc, không tự bấm Hoàn thành.
+
 ## Quy tắc
 - Duet chỉ ghi qua 2 hàm trong `supabase/duet.sql`, không sửa bảng trực tiếp, không xóa việc.
 - Không ghi số KPI, tên/số điện thoại khách vào repo (repo công khai).

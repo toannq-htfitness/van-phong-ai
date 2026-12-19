@@ -74,7 +74,11 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 
 **Kết quả** nằm ở `ket-qua/<ngày>_<BRAND>_<tên-việc>_<số>/<phòng>/` trên PC. Ảnh cũng được đưa lên Supabase để xem trên điện thoại. Video preview mặc định chỉ gửi qua Telegram, không tải lên Supabase (bật lại bằng `previewUploadMaxMb`, ví dụ `15`, trong `worker/config.json`). Ảnh, preview và tệp phiếu trên Supabase của việc Xong / Hủy quá 14 ngày được worker tự dọn 6 giờ một lần (`storageKeepDays`, `0` = tắt); bản trên PC và Drive giữ nguyên.
 
-**Nhắc lại** theo giờ bản tin; việc gấp hoặc có nguy cơ lỡ mốc được nhắc riêng; từ 22h–7h nhắc không kêu chuông (đổi trong `worker/config.json`).
+**Bảng việc Telegram** (19/12/2026): mỗi ngày MỘT tin checklist (☐ Cần anh duyệt / Đang làm / Kẹt, ☑ Xong hôm nay, tối đa 10 dòng). Tin gửi lúc bản tin sáng (hoặc khi anh gõ /ds, /tony); cả ngày chỉ sửa ngay trên tin đó khi tiến độ đổi (sửa tin không kêu chuông). Việc gấp hoặc có nguy cơ lỡ mốc vẫn được nhắc riêng; từ 22h–7h nhắc không kêu chuông (đổi trong `worker/config.json`).
+
+**Video anh tự đăng** (19/12/2026): video duyệt xong, mỗi video một việc dừng ở ô **bàn giao** trong Nhà Sếp, có sẵn đường dẫn .mp4, ảnh bìa, .srt, caption, trang và giờ đề xuất. Anh đăng xong bấm **Đã đăng · Hoàn thành** (hoặc gửi link bài); văn phòng làm tiếp phiếu Base (Step Up: xong luôn).
+
+**Dọn dung lượng PC** (19/12/2026): khi một việc và mọi việc tách từ nó đều Xong, worker xóa thư mục làm việc `ket-qua/…_<mã>` và thư mục thành phẩm trong "Video xuất ra" / "Ảnh final" của việc đó (30 phút quét một lần). Giữ thư mục `raw`, `footage`, `source`; không đụng ổ Drive; nhóm có việc bị Hủy hoặc đang dở thì không xóa. Trước khi xóa ghi nhật ký việc (đường dẫn, dung lượng, file nào chưa thấy bản trên Drive). Chỉ áp dụng cho việc xong sau khi cập nhật bản này. Tắt: `"donDuAn": false`.
 
 ## Các phòng đang chạy
 
