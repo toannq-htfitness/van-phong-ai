@@ -141,7 +141,7 @@ ${CONTENT_SKILLS}
 - CAPTION đi kèm (bắt buộc, Sếp duyệt video và caption cùng lúc): viết sau khi dựng xong, bám đúng lời thoại / nội dung video thật (đọc .srt), hook caption khớp hook video.
 ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
   Có kịch bản đã duyệt (phòng Kịch bản quay) thì dùng "Caption gợi ý" trong đó làm gốc, sửa cho khớp video thật. Mỗi video một caption; không bịa giá, ưu đãi, claim.
-  Sếp duyệt xong, worker tách MỖI VIDEO thành một việc đăng riêng và lấy caption theo mục con: trong "## Caption" mỗi video một mục "### <số> · <tên bài>" (tên bài khớp tên file, vd. HFP_RomanianDeadlift_… → "### 1 · Romanian Deadlift"). Video thiếu caption sẽ được chuyển phòng Viết content viết trước khi đăng.
+  Sếp duyệt xong, worker tách MỖI VIDEO thành một việc bàn giao riêng (Sếp tự đăng, từ 19/12/2026) và lấy caption theo mục con: trong "## Caption" mỗi video một mục "### <số> · <tên bài>" (tên bài khớp tên file, vd. HFP_RomanianDeadlift_… → "### 1 · Romanian Deadlift"). Video thiếu caption sẽ được chuyển phòng Viết content viết trước khi bàn giao.
 - ket-qua.md theo thứ tự (Sếp đọc trên điện thoại, phần đầu được gửi Telegram): "## Tóm tắt" (mỗi video 1 dòng: tên file · thời lượng · skill dựng · skill caption), "## Caption" (từng video: dòng đầu / hook, caption đầy đủ, hashtag, CTA + footer theo Thư viện / sổ tay), "## Chi tiết dựng" (hook, cấu trúc cảnh, ghi chú), "## Giả định".`,
   },
   "dang-bai": {
@@ -485,6 +485,14 @@ function buildPrompt({ task, room, customerFacts = null, roomName, dir, rooms, b
   const lich = (task.pipeline || []).includes("dang-bai")
     ? `\n- Lịch đăng Sếp chọn: trang = ${l.trang && l.trang.length ? l.trang.join(", ") : "(Sếp chưa chọn — chọn theo Danh bạ Page)"}; giờ = ${l.gio ? vn(l.gio) + " (GMT+7)" : "(Sếp chưa chọn — đề xuất sau ít nhất 24 giờ kể từ lúc giao việc)"}`
     : "";
+  // Video Sếp tự đăng (19/12/2026): không có phòng Đăng bài; phiếu Base lấy thông tin từ nguyên liệu bàn giao + link Sếp gửi.
+  const bg = room === "phieu-base-xong" && task.outputs?._ban_giao;
+  const banGiao = bg ? `\n## Sếp tự đăng video này (không qua phòng Đăng bài)
+- Sếp bấm Hoàn thành (đã đăng) lúc: ${bg.da_dang_at ? vn(bg.da_dang_at) : "không rõ"}${bg.link ? `\n- Link bài Sếp gửi: ${bg.link}` : "\n- Sếp không gửi link: mở đúng Page trong danh sách dưới, tìm bài theo dòng đầu caption / giờ đăng; không thấy thì để trống ô Link bài đăng và ghi rõ ở ket-qua.md."}
+- Trang đăng dự kiến: ${(bg.dang || []).map((d) => `${d.trang} (${d.nen_tang})`).join("; ") || "(không ghi)"}; giờ đề xuất: ${bg.gio_de_xuat ? vn(bg.gio_de_xuat) : "(không ghi)"}
+- File: ${[bg.video, bg.thumb, bg.srt].filter(Boolean).join(" · ") || "(không ghi)"}
+- Dòng đầu caption: ${String(bg.caption || "").split(/\r?\n/).find((x) => x.trim()) || "(không có)"}
+` : "";
 
   return `Bạn là nhân viên phòng "${roomName}" trong Toon's Office, văn phòng AI làm marketing cho HT Fitness và các thương hiệu liên quan.
 Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin nhắn giữa chừng của bạn.
@@ -495,7 +503,7 @@ Bạn đang chạy TỰ ĐỘNG: không có ai để hỏi, không ai đọc tin
 - Mức khẩn: ${urgency[task.urgency] || task.urgency}
 - Hạn: ${due}
 - Giao lúc: ${task.created_at ? vn(task.created_at) : "không rõ"} (giờ Việt Nam)${lich}
-
+${banGiao}
 ## Yêu cầu của Sếp
 ${task.brief || "(không ghi thêm)"}${source && source !== task.boss_note ? `\n\n## Source đã bàn giao\n${source}` : ""}
 ${task.boss_note ? `\n## Sếp vừa trả lời / yêu cầu sửa (ưu tiên làm theo)\n${task.boss_note}\n` : ""}${mine ? `\n## Bản lần trước của phòng bạn (sửa trên bản này)\n${clip(mine, 8000)}${mine.length > 8000 ? `\n(Bản đầy đủ: ${slash(dir)}/ket-qua.lan-truoc.md)` : ""}\n` : ""}${prev ? `\n## Kết quả các phòng trước\n${prev}\n` : ""}${libraryBlock(library, room)}${soTayBlock(agentDocs)}

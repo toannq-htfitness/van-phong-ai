@@ -81,9 +81,13 @@
   const liveAsk = (t) => (t.ask && t.room !== "nha-sep" ? t.ask : null);
   // Hạn mức thấp: worker để bước đăng bài / phiếu base cho Sếp tự làm (outputs._tu_lam, worker/lib/han-muc.js).
   const selfDo = (t) => t.status === "cho-sep" && !!t.outputs?._tu_lam && t.outputs._tu_lam.room === t.room;
+  // Bàn giao video (Sếp 19/12/2026): edit xong, Sếp tự đăng. Việc dừng ở ô Nhà Sếp có outputs._ban_giao
+  // (buoc = vị trí ô bàn giao trong quy trình, kèm nguyên liệu đăng). Sếp đăng xong bấm Hoàn thành → bước sau chạy tiếp.
+  const handoff = (t) => { const b = t.outputs?._ban_giao; return !!b && t.room === "nha-sep" && Number(b.buoc) === (t.step || 0); };
   function kind(t) {
     if (initial(t)) return "lam";
     if (selfDo(t)) return "tulam";
+    if (handoff(t)) return "bangiao";
     // Câu hỏi chỉ của phòng đang giữ việc. Ở ô Nhà Sếp (bước duyệt) mà còn ask là câu cũ sót lại: bỏ qua,
     // nếu không lời nhắn của Sếp bị coi là trả lời câu cũ và việc đứng yên (#23 15/12/2026).
     if (liveAsk(t)) return "hoi";
@@ -91,16 +95,21 @@
     if (t.room === "nha-sep" && prev && prev !== "nha-sep" && t.outputs?.[prev]) return a[t.step + 1] === "dang-bai-lich" ? "dang" : "duyet";
     return t.step === sourceAt(t) ? "source" : "nhap";
   }
-  const readyApproval = (t, now) => t.status === "cho-sep" && !deferred(t, now) && ["lam", "duyet", "dang"].includes(kind(t));
+  const readyApproval = (t, now) => t.status === "cho-sep" && !deferred(t, now) && ["lam", "duyet", "dang", "bangiao"].includes(kind(t));
+  // Sếp bấm Hoàn thành ở ô bàn giao: ghi giờ Sếp xác nhận đã đăng (và link bài nếu Sếp gửi), việc đi tiếp bước sau.
+  const posted = (t, now, link) => ({ ...t.outputs, _ban_giao: { ...t.outputs._ban_giao, da_dang_at: iso(now), ...(link ? { link: short(link, 2000) } : {}) } });
   function approve(t, now) {
     if (!readyApproval(t, now)) return null;
+    if (kind(t) === "bangiao") return { status: "cho", boss_note: null, step: t.step + 1, outputs: posted(t, now) };
     return initial(t) ? { status: "cho", boss_note: null, outputs: { ...t.outputs, _approval: "approved", _paused: null } }
       : { status: "cho", boss_note: null, step: t.step + 1 };
   }
   // Nút cũ không được duyệt nhầm bước mới; token thay khi nội dung, phiếu hoặc lịch thay đổi.
-  function answer(t, text) {
+  function answer(t, text, now = Date.now()) {
     const k = kind(t);
-    if (t.status !== "cho-sep" || !["hoi", "nhap", "source"].includes(k) || !String(text || "").trim()) return null;
+    if (t.status !== "cho-sep" || !["hoi", "nhap", "source", "bangiao"].includes(k) || !String(text || "").trim()) return null;
+    // Ô bàn giao: Sếp gửi link bài (hoặc ghi chú) = đã đăng xong; link đi tiếp cho phòng Phiếu base.
+    if (k === "bangiao") return { status: "cho", step: t.step + 1, boss_note: text, outputs: posted(t, now, text) };
     if (liveAsk(t)) return { status: "cho", ask: null, boss_note: text, outputs: { ...t.outputs, _approval: "approved" } };
     const fields = { status: "cho", step: t.step + 1, boss_note: text };
     if (k === "source") fields.outputs = { ...t.outputs, _sources: { ...t.outputs?._sources, [t.step + 1]: text } };
@@ -146,7 +155,7 @@
     const proposed = Number.isFinite(next) && next !== explicit && next !== due;
     return { post: iso(post), due: iso(due), next: iso(next), shoot: iso(shoot), proposed, noTime, waitingShoot, owner };
   }
-  const words = { tulam: "Anh tự làm (hạn mức thấp) · bấm Hoàn thiện", lam: "Duyệt để làm", duyet: "Duyệt đầu ra", dang: "Duyệt phiếu đăng", hoi: "Trả lời", nhap: "Gửi dữ liệu", source: "Chờ gửi source" };
+  const words = { bangiao: "Anh tự đăng · đăng xong bấm Hoàn thành", tulam: "Anh tự làm (hạn mức thấp) · bấm Hoàn thiện", lam: "Duyệt để làm", duyet: "Duyệt đầu ra", dang: "Duyệt phiếu đăng", hoi: "Trả lời", nhap: "Gửi dữ liệu", source: "Chờ gửi source" };
   const priorities = { 1: "Gấp", 2: "Cao", 3: "Thường", 4: "Thấp", 5: "Đã dời" };
   function priorityOf(t, date, now, alert) {
     if (deferred(t, now)) return 5;
@@ -169,6 +178,7 @@
     if (r.deferred) return [{ action: "undodefer", label: "Hiện lại" }];
     if (r.kind === "tulam") return [{ action: "finish", label: "Hoàn thiện", primary: true }, { action: "tomachine", label: "Để máy làm" }];
     if (r.kind === "dang") return [{ action: "open", label: "Xem phiếu để duyệt", primary: true }];
+    if (r.kind === "bangiao") return [{ action: "approve", label: "Đã đăng · Hoàn thành", primary: true }, { action: "note", label: "Gửi link bài" }, { action: "defer", label: "Dời nhắc" }];
     const defer = { action: "defer", label: "Dời nhắc" };
     if (r.kind === "lam") return [{ action: "approve", label: paused(t) ? "Chạy tiếp" : "Duyệt để làm", primary: true },
       { action: "approverush", label: paused(t) ? "Chạy tiếp ngay" : "Duyệt, chạy ngay" }, defer, { action: "cancel", label: "Hủy" }];
@@ -188,7 +198,7 @@
     if (k === "duyet" && t.status === "cho-sep") {
       const nextRoom = pipe(t)[t.step + 1], prevRoom = pipe(t)[t.step - 1];
       if (nextRoom === "tach-viec") action += " · Tạo các việc chờ duyệt";
-      if (nextRoom === "tach-video") action += " · duyệt xong mỗi video thành một việc đăng";
+      if (nextRoom === "tach-video") action += " · duyệt xong mỗi video thành một việc bàn giao anh tự đăng";
       if (nextRoom === "luu-thu-vien") action += " · Lưu " + ({"nghien-cuu-thang":"Nghiên cứu khách hàng", "ke-hoach-thang":"Kế hoạch tháng", "quet-doi-thu":"Đối thủ"}[prevRoom] || "vào Thư viện");
     }
     if (sourceNeeded && t.status === "cho-sep") action = (date.waitingShoot ? "Chờ quay" : "Chờ gửi source") + ": " + short(prep.source || "link thư mục footage", 75) + (date.owner ? " · " + date.owner : "");
@@ -252,7 +262,23 @@
   const NO_BASE = new Set(["STEPUP"]);
   const isBase = (r) => /^phieu-base/.test(String(r || ""));
   const skipsBase = (brand) => NO_BASE.has(String(brand || "").toUpperCase());
-  function fit(row) {
+  // Video Sếp tự đăng (19/12/2026): quy trình cũ "dựng → duyệt → Đăng bài → … " đổi đuôi thành "dựng → duyệt → tách video"
+  // (mỗi video một việc bàn giao, Sếp tự đăng, bấm Hoàn thành rồi mới tới phiếu Base). Chỉ đổi khi việc chưa qua ô duyệt video.
+  const VIDEO_KEEP = new Set(["edit-video", "design-anh", "viet-web", "viet-content"]);
+  function videoTail(row) {
+    const a = row && Array.isArray(row.pipeline) ? row.pipeline : null;
+    if (!a) return row;
+    const i = a.indexOf("edit-video");
+    if (i < 0 || a[i + 1] !== "nha-sep" || (row.step || 0) > i + 1) return row;
+    const rest = a.slice(i + 2);
+    if (!rest.includes("dang-bai") || rest.some((r) => VIDEO_KEEP.has(r))) return row;
+    const out = { ...row, pipeline: [...a.slice(0, i + 2), "tach-video"] };
+    const hb = row.outputs?._prep?.han_buoc;
+    if (hb && typeof hb === "object") out.outputs = { ...row.outputs, _prep: { ...row.outputs._prep, han_buoc: Object.fromEntries(Object.entries(hb).filter(([k]) => +k <= i + 1)) } };
+    return out;
+  }
+  function fit(input) {
+    const row = videoTail(input);
     if (!row || !skipsBase(row.brand) || !Array.isArray(row.pipeline)) return row;
     const keep = [], map = {};
     row.pipeline.forEach((r, i) => { if (!isBase(r)) { map[i] = keep.length; keep.push(r); } });
@@ -264,7 +290,26 @@
       const moved = Object.fromEntries(Object.entries(hb).filter(([k]) => k in map).map(([k, v]) => [String(map[k]), v]));
       out.outputs = { ...row.outputs, _prep: { ...row.outputs._prep, han_buoc: moved } };
     }
+    const bg = row.outputs?._ban_giao;
+    if (bg && bg.buoc in map) out.outputs = { ...(out.outputs || row.outputs), _ban_giao: { ...bg, buoc: map[bg.buoc] } };
     return out;
+  }
+
+  // ---- Trạng thái phòng cho sơ đồ văn phòng (Sếp 19/12/2026: căng tin hiện 8 người nghỉ trong khi việc đang xếp hàng) ----
+  // Một phòng (hoặc nhóm phòng cùng một ngôi nhà) chỉ "trống" khi không có việc nào đang làm, xếp hàng, giữ vì hạn mức
+  // hay đang hỏi anh. Việc mới chưa duyệt để làm không giữ phòng (phòng chưa được phép làm).
+  //   lam: đang làm · han-muc: có việc bị giữ vì hạn mức (outputs._giu_han_muc.reset còn hạn) · cho-luot: xếp hàng chờ lượt
+  //   hoi: đang chờ anh trả lời · loi: việc lỗi chờ giao lại · trong: vào căng tin.
+  function roomState(codes, tasks, now = Date.now()) {
+    const set = new Set(codes || []), here = (tasks || []).filter((t) => set.has(t.room) && open(t) && t.room !== "nha-sep");
+    const doing = here.filter((t) => t.status === "dang-lam").length;
+    const queue = here.filter((t) => t.status === "cho" && approved(t) && !deferred(t, now));
+    const held = queue.filter((t) => ts(t.outputs?._giu_han_muc?.reset) > now);
+    const asking = here.filter((t) => t.status === "cho-sep" && liveAsk(t)).length;
+    const errs = here.filter((t) => t.status === "loi").length;
+    const until = held.length ? Math.min(...held.map((t) => ts(t.outputs._giu_han_muc.reset))) : NaN;
+    const state = doing ? "lam" : held.length && held.length === queue.length ? "han-muc" : queue.length ? "cho-luot" : asking ? "hoi" : errs ? "loi" : "trong";
+    return { state, doing, queued: queue.length - held.length, held: held.length, asking, errs, until: iso(until) };
   }
 
   // ---- Quy chuẩn tên việc & báo cáo (Sếp duyệt 19/12/2026) ----
@@ -314,7 +359,7 @@
   }
   // "#87 HFP · Video: VJ nữ gói 12 buổi" — brand hiện đúng một lần.
   const label = (t) => `${t.id ? "#" + t.id + " " : ""}${t.brand ? t.brand + " · " : ""}${shortName(t.title, t.brand).title}`;
-  const TODO = { lam: "duyệt để làm", duyet: "duyệt đầu ra", dang: "duyệt phiếu đăng", nhap: "gửi dữ liệu", tulam: "anh tự làm, xong bấm Hoàn thiện" };
+  const TODO = { bangiao: "anh tự đăng, xong bấm Hoàn thành", lam: "duyệt để làm", duyet: "duyệt đầu ra", dang: "duyệt phiếu đăng", nhap: "gửi dữ liệu", tulam: "anh tự làm, xong bấm Hoàn thiện" };
   // Anh cần làm gì / lý do kẹt, một cụm ngắn.
   function todo(t, r, roomName = (k) => k) {
     if (t.status === "loi") return "lỗi: " + short(t.last_error || "không rõ", 60);
@@ -344,6 +389,21 @@
     const shown = groups.reduce((n, g) => n + g.lines.length, 0);
     return { groups, rows: all, total: all.length, shown, rest: all.length - shown };
   }
+  // Bảng việc trong ngày (Telegram, Sếp 19/12/2026): MỘT tin dạng checklist, cập nhật tại chỗ. Việc còn mở "☐" theo 3 nhóm
+  // của report(); việc Xong trong ngày (giờ Việt Nam) "☑" ở nhóm cuối. Tổng tối đa `max` dòng (quy chuẩn 10): chừa tối đa
+  // 2 dòng cho việc xong, phần dư ghi "còn N việc".
+  const vnDay = (ms) => new Date(ms + 7 * HR).toISOString().slice(0, 10);
+  function checklist(tasks, now, { config, roomName, max = 10 } = {}) {
+    const done = (tasks || []).filter((t) => t.status === "xong" && Number.isFinite(ts(t.updated_at)) && vnDay(ts(t.updated_at)) === vnDay(now))
+      .sort((a, b) => ts(b.updated_at) - ts(a.updated_at));
+    const live = (tasks || []).filter(open);
+    const keep = Math.min(done.length, 2);
+    const rep = report(live, now, { config, roomName, max: max - keep });
+    const groups = rep.groups.map((g) => ({ ...g, lines: g.lines.map((x) => ({ ...x, text: "☐ " + x.text })) }));
+    const doneLines = done.slice(0, keep).map((t) => ({ id: t.id, text: `☑ ${label(t)} — xong ${stamp(t.updated_at).slice(0, 5)}` }));
+    groups.push({ name: "Xong hôm nay", total: done.length, lines: doneLines, done: true });
+    return { groups, rest: rep.rest, doneRest: done.length - doneLines.length, open: rep.total, done: done.length, day: vnDay(now) };
+  }
   // Thẻ việc 3 dòng: Mục tiêu, Đầu ra, Hạn. Chi tiết dài nằm ở phần Yêu cầu.
   function brief3(t, flowName = () => "") {
     const lines = String(t.brief || "").split(/\r?\n/).map((x) => x.replace(/^[#>*\-•\s]+/, "").trim())
@@ -356,5 +416,5 @@
   }
   return { hold, initial, kind, liveAsk, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
     started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches, runProgress, fit, skipsBase, isBase,
-    cleanTitle, shortName, fullTitle, named, label, todo, report, brief3, FULL_PREFIX };
+    cleanTitle, shortName, fullTitle, named, label, todo, report, brief3, FULL_PREFIX, handoff, videoTail, roomState, checklist };
 });

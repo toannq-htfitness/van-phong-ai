@@ -24,6 +24,7 @@ function statusFor(t, rooms) {
   const proved = Array.isArray(posts) && posts.length && posts.every((p) => p.link && /^https:\/\//.test(p.link));
   if (t.status === "xong") {
     if (t.outputs?._sep_hoan_thien) return `Sếp tự hoàn thiện từ bước ${phase(t.outputs._sep_hoan_thien.buoc)}`;
+    if (t.outputs?._ban_giao?.da_dang_at) return `Sếp tự đăng (xác nhận ${WF.stamp(t.outputs._ban_giao.da_dang_at)})${t.outputs._ban_giao.link ? "" : "; chưa có link bài"}`;
     if (proved && posts.every((p) => p.trang_thai === "da-dang")) return "Đã đăng (theo kết quả đăng bài)";
     if (proved && posts.every((p) => ["da-hen", "da-dang"].includes(p.trang_thai))) return "Đã lên lịch; chưa xác nhận tất cả đã đăng";
     return (t.pipeline || []).includes("dang-bai-lich") ? "Đã xong quy trình; chưa xác nhận trạng thái đăng" : "Hoàn thành";

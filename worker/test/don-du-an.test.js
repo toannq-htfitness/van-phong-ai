@@ -1,0 +1,68 @@
+"use strict";
+// Dọn dung lượng PC khi việc xong (Sếp 19/12/2026).
+const test = require("node:test");
+const assert = require("assert");
+const fs = require("fs"), os = require("os"), path = require("path");
+const { createDonDuAn, inside } = require("../lib/don-du-an");
+const { fakeStore } = require("./engine.test");
+
+function setup() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-dd-"));
+  const cfg = { outputRoot: path.join(tmp, "ket-qua"), videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"), driveRoot: path.join(tmp, "G") };
+  const mk = (p, size = 10) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, Buffer.alloc(size)); return p; };
+  return { tmp, cfg, mk };
+}
+
+test("chỉ xóa khi cả nhóm (việc mẹ + việc bàn giao) đã xong; giữ footage gốc; ghi sự kiện trước, báo thành phẩm chưa có trên Drive", async () => {
+  const { tmp, cfg, mk } = setup();
+  let clock = Date.parse("2026-12-19T03:00:00Z");
+  const store = fakeStore();
+  const parent = store.insert({ title: "Bộ video", brand: "HFP", pipeline: ["edit-video", "nha-sep", "tach-video"], step: 3, status: "xong" });
+  const exp = path.join(cfg.videoExportRoot, "2026-12-19_HFP_bo-video");
+  const p = store.rows.get(parent.id); p.outputs["edit-video"] = { export: { dir: exp } };
+  const kid1 = store.insert({ title: "Video 1", brand: "HFP", pipeline: ["nha-sep", "phieu-base-xong"], step: 0, outputs: { _parent: parent.id } });
+  const kid2 = store.insert({ title: "Video 2", brand: "HFP", pipeline: ["nha-sep", "phieu-base-xong"], step: 0, outputs: { _parent: parent.id } });
+  const pdir = path.join(cfg.outputRoot, `2026-12-19_HFP_bo-video_${parent.id}`);
+  mk(path.join(pdir, "edit-video", "a.mp4"), 3000); mk(path.join(pdir, "edit-video", "_tam", "build", "x.tmp"), 5000);
+  mk(path.join(pdir, "edit-video", "_tam", "raw", "goc.mp4"), 9000); // footage gốc tải về: giữ
+  mk(path.join(exp, "a.mp4"), 3000); mk(path.join(exp, "b.mp4"), 4000); mk(path.join(exp, "PHIEU-DUYET.md"));
+  mk(path.join(cfg.driveRoot, "[HT Fitness] Marketing", "VIDEO", "a.mp4"), 3000); // a.mp4 có trên Drive, b.mp4 chưa
+  const outside = mk(path.join(tmp, "khac", "giu.mp4"));
+  const dirsOf = (t) => [path.join(cfg.outputRoot, `2026-12-19_HFP_bo-video_${t.id}`), t.outputs?.["edit-video"]?.export?.dir, path.join(tmp, "khac")].filter(Boolean);
+  const run = createDonDuAn({ store, cfg, log: () => {}, now: () => clock, dirsOf });
+  await run(); // lần đầu: ghi mốc, việc xong trước đó không đụng
+  clock += 60000;
+  for (const r of store.rows.values()) r.updated_at = new Date(clock).toISOString();
+  await run();
+  assert.ok(fs.existsSync(path.join(exp, "b.mp4")), "còn việc bàn giao chưa xong → chưa xóa");
+  await store.patch(kid1.id, { step: 2 }); await store.patch(kid2.id, { step: 2 });
+  clock += 60000;
+  for (const r of store.rows.values()) r.updated_at = new Date(clock).toISOString();
+  await run();
+  assert.ok(!fs.existsSync(exp), "thư mục thành phẩm đã xóa");
+  assert.ok(!fs.existsSync(path.join(pdir, "edit-video", "a.mp4")) && !fs.existsSync(path.join(pdir, "edit-video", "_tam", "build")));
+  assert.ok(fs.existsSync(path.join(pdir, "edit-video", "_tam", "raw", "goc.mp4")), "giữ footage gốc");
+  assert.ok(fs.existsSync(outside), "không xóa ngoài thư mục gốc đã cấu hình");
+  const ev = store.events.find((e) => e.kind === "don-dep");
+  assert.equal(ev.id, parent.id);
+  assert.match(ev.msg, /Chưa thấy bản trên Drive[^\n]*b\.mp4/); assert.doesNotMatch(ev.msg.split("Chưa thấy")[1], /a\.mp4/);
+  assert.match(ev.msg, /Giữ nguyên footage/);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("nhóm có việc bị hủy hoặc việc xong trước lần chạy đầu: không xóa", async () => {
+  const { tmp, cfg, mk } = setup();
+  let clock = Date.parse("2026-12-19T03:00:00Z");
+  const store = fakeStore();
+  const a = store.insert({ title: "Ảnh", brand: "HFA", pipeline: ["design-anh"], step: 1 });
+  const huy = store.insert({ title: "Video hủy", brand: "HFA", pipeline: ["edit-video"], status: "huy", outputs: { _parent: a.id } });
+  const f = mk(path.join(cfg.outputRoot, `x_${a.id}`, "design-anh", "anh.png"));
+  const run = createDonDuAn({ store, cfg, log: () => {}, now: () => clock, dirsOf: (t) => [path.join(cfg.outputRoot, `x_${t.id}`)] });
+  await run(); clock += 60000;
+  for (const r of store.rows.values()) r.updated_at = new Date(clock).toISOString();
+  await run();
+  assert.ok(fs.existsSync(f), "có việc hủy trong nhóm → giữ");
+  assert.equal(huy.status, "huy");
+  assert.ok(!inside(cfg.outputRoot, cfg.outputRoot) && inside(cfg.outputRoot, path.join(cfg.outputRoot, "a")) && !inside(cfg.outputRoot, path.join(cfg.outputRoot, "..", "b")));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

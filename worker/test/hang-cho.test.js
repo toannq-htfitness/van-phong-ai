@@ -33,12 +33,18 @@ test("việc mới không tự chạy: giữ lại, nhắn Sếp có nút, duy�
   assert.equal(calls.length, 0);
   const row = store.rows.get(a.id);
   assert.equal(row.status, "cho-sep"); assert.equal(WF.kind(row), "lam");
-  const msg = tg.sent.find((m) => m.text && m.text.includes("Việc mới chờ anh duyệt") && m.text.includes(`#${a.id}`));
-  assert.ok(msg, "có lời nhắc");
+  // 19/12/2026: không gửi tin riêng từng việc mới; việc nằm trên bảng việc trong ngày (một tin, sửa tại chỗ).
+  assert.ok(!tg.sent.some((m) => m.text && m.text.includes(`#${a.id}`)), "chưa có bảng hôm nay: không gửi tin lẻ");
+  await engine.digestNow(); // bảng đầu ngày (bản tin sáng hoặc /ds)
+  const msg = tg.sent.find((m) => m.text && m.text.includes("Bảng việc") && m.text.includes(`☐ #${a.id}`));
+  assert.ok(msg, "việc mới có trên bảng");
   const b = btns(msg);
   assert.ok(b.includes(`ok:${a.id}:${WF.gate(row)}`), "nút Duyệt để làm");
-  assert.ok(b.includes(`q:${a.id}:approverush:${WF.gate(row)}`) && b.includes(`q:${a.id}:cancel:${WF.gate(row)}`), "nút Duyệt chạy ngay + Hủy");
-  const n = tg.sent.length; await engine.remind(); assert.equal(tg.sent.length, n, "không nhắc lặp");
+  const n = tg.sent.length; await engine.remind(); assert.equal(tg.sent.length, n, "không nhắc lặp, không gửi tin mới");
+  const b2 = store.insert({ __moi: true, title: "Bài mới 2", brand: "HFA", pipeline: ["viet-content", "nha-sep"] });
+  await step();
+  assert.equal(tg.sent.length, n, "việc mới thứ hai: không gửi tin mới");
+  assert.ok(tg.edits.some((e) => e.id === tg.sent.indexOf(msg) + 1 && e.text.includes(`☐ #${b2.id}`)), "sửa ngay trên bảng hôm nay");
   await engine.onTelegram({ kind: "callback", data: `ok:${a.id}:${WF.gate(row)}` });
   await step();
   assert.deepEqual(calls, ["viet-content"], "duyệt xong mới làm");

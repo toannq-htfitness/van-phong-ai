@@ -138,6 +138,8 @@ async function main() {
   // Dọn kho Supabase 6 giờ một lần (lần đầu sau 2 phút để worker khởi động xong).
   const donKho = createDonKho({ store, cfg, log });
   if (donKho) { const run = safe("dọn kho", donKho); setTimeout(run, 2 * 60000); setInterval(run, 6 * 3600e3); }
+  // Dọn dung lượng PC: việc (và các việc tách từ nó) đã xong thì xóa thư mục dựng + thành phẩm, 30 phút một lần.
+  if (engine.donDuAn) { const run = safe("dọn PC", engine.donDuAn); setTimeout(run, 3 * 60000); setInterval(run, 30 * 60000); }
   const rec = safe("việc định kỳ", engine.recurring);
   await rec();
   setInterval(rec, 60000);

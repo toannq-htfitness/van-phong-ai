@@ -6,7 +6,7 @@ const path = require("path");
 const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 function createTelegram({ token, chatId, log = console.log }) {
-  if (!token) return { enabled: false, async send() {}, async sendPhotos() {}, async sendVideo() {}, async poll() {}, async api() {} };
+  if (!token) return { enabled: false, async send() {}, async edit() {}, async sendPhotos() {}, async sendVideo() {}, async poll() {}, async api() {} };
   const base = `https://api.telegram.org/bot${token}/`;
 
   async function api(method, body) {
@@ -21,6 +21,12 @@ function createTelegram({ token, chatId, log = console.log }) {
     const body = { chat_id: chatId, text: text.slice(0, 4000), parse_mode: "HTML", disable_web_page_preview: true, ...opts };
     if (buttons && buttons.length) body.reply_markup = { inline_keyboard: buttons };
     return api("sendMessage", body);
+  }
+
+  // Sửa tin đã gửi (bảng việc trong ngày cập nhật tại chỗ, không gửi tin mới).
+  async function edit(messageId, text, buttons) {
+    if (!chatId) return;
+    return api("editMessageText", { chat_id: chatId, message_id: messageId, text: text.slice(0, 4000), parse_mode: "HTML", disable_web_page_preview: true, reply_markup: { inline_keyboard: buttons || [] } });
   }
 
   // Gửi tối đa 10 ảnh (gộp album) để duyệt ngay trên điện thoại.
@@ -78,7 +84,7 @@ function createTelegram({ token, chatId, log = console.log }) {
     }
   }
 
-  return { enabled: true, api, send, sendPhotos, sendVideo, poll };
+  return { enabled: true, api, send, edit, sendPhotos, sendVideo, poll };
 }
 
 module.exports = { createTelegram, esc };

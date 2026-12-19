@@ -508,7 +508,7 @@ export function mount(el, { onTask, onHouse } = {}) {
 
   // ---- Cập nhật dữ liệu ----
   let first = true;
-  function update({ groups = [], tasks = [], resting: rest = [] } = {}) {
+  function update({ groups = [], tasks = [], resting: rest = [], states = {} } = {}) {
     const restKeys = Array.isArray(rest) ? rest : [];
     let free = 0;
     const want = [...groups.map((gp) => ({ key: gp.key, ten: gp.ten, bat: gp.bat, codes: gp.codes })), { key: "_lib", ten: "Thư viện", bat: true, codes: [] }, { key: "_canteen", ten: "Căng tin", bat: true, codes: [] }];
@@ -559,13 +559,15 @@ export function mount(el, { onTask, onHouse } = {}) {
     for (const h of houses.values()) { // nhãn nổi: số việc
       const inH = (t) => h.codes?.includes(t.room);
       const doing = sorted.filter((t) => inH(t) && t.status === "dang-lam").length;
-      const queued = sorted.filter((t) => inH(t) && t.status === "cho").length;
+      // Chờ lượt / giữ hạn mức lấy từ app (WF.roomState); không có thì đếm việc xếp hàng như cũ.
+      const rs = states[h.key];
+      const queued = rs ? rs.queued : sorted.filter((t) => inH(t) && t.status === "cho").length, held = rs ? rs.held : 0;
       const wait = sorted.filter((t) => (h.key === "nha-sep" ? t.room === "nha-sep" || t.status === "cho-sep" : inH(t) && t.status === "cho-sep")).length;
       const errs = sorted.filter((t) => inH(t) && t.status === "loi").length;
       h.busy = doing > 0;
       const chips = h.key === "nha-sep" ? (wait ? [`<b class="w">${wait} chờ anh</b>`] : [])
         : h.key === "_canteen" ? (restKeys.length ? [`${Math.min(restKeys.length, 8)} người nghỉ`] : [])
-        : [doing ? `<b class="d">${doing} đang làm</b>` : "", queued ? `${queued} chờ` : "", wait ? `<b class="w">${wait} hỏi anh</b>` : "", errs ? `<b class="e">${errs} lỗi</b>` : ""].filter(Boolean);
+        : [doing ? `<b class="d">${doing} đang làm</b>` : "", queued ? `${queued} chờ lượt` : "", held ? `${held} giữ hạn mức` : "", wait ? `<b class="w">${wait} hỏi anh</b>` : "", errs ? `<b class="e">${errs} lỗi</b>` : ""].filter(Boolean);
       h.lbl.innerHTML = chips.join(" · "); h.lbl.hidden = !chips.length; h.lbl.setAttribute("aria-label", `${h.ten}: ${h.lbl.textContent}`);
       h.lbl.classList.toggle("busy", !!doing); h.lbl.classList.toggle("wait", !!wait); h.lbl.classList.toggle("err", !!errs);
     }

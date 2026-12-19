@@ -44,6 +44,9 @@ const DEFAULTS = {
   timezone: "Asia/Ho_Chi_Minh",
   model: "",                  // để trống = model mặc định của Claude Code
   previewUploadMaxMb: 15,     // video preview của lượt mới nhất tải lên app (MB); 0 = không tải, Sếp xem qua Telegram
+  // Dọn dung lượng PC khi việc xong (lib/don-du-an.js): false = tắt. donDuAnDrive: thư mục Drive để dò bản sao thành phẩm
+  // (mặc định "<driveRoot>/[HT Fitness] Marketing"); chưa thấy bản trên Drive thì chỉ ghi vào nhật ký việc, vẫn xóa.
+  donDuAn: true,
   storageKeepDays: 14,        // dọn ảnh / preview trên Supabase của việc Xong / Hủy quá N ngày; 0 = tắt
   // Hạn mức 5 giờ dùng chung (máy văn phòng + Claude Duet + chat), xem lib/han-muc.js. Mặc định: chừa 5%,
   // việc cần X% thì phải còn ≥ 1,2X% mới bắt đầu, còn dưới 25% thì đăng bài / phiếu base để Sếp tự làm.

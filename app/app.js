@@ -393,15 +393,17 @@ function renderPhong() {
     const key = r.nha || r.ma, g = groups.find((x) => x.key === key);
     if (g) { g.codes.push(r.ma); g.bat = g.bat || r.bat; } else groups.push({ key, ma: r.ma, ten: r.nha || r.ten, bat: r.bat, nguoi: r.nguoi, codes: [r.ma] });
   }
+  // Trạng thái phòng (19/12/2026): phòng còn việc xếp hàng / giữ vì hạn mức / đang hỏi anh / lỗi thì KHÔNG vào căng tin.
+  const nowMs = Date.now(), states = {};
   const tiles = groups.map((r) => {
     const here = live.filter((t) => r.codes.includes(t.room)).sort(sortU);
     const doing = here.filter((t) => t.status === "dang-lam");
-    const queued = here.filter((t) => t.status === "cho").length, asking = here.filter((t) => t.status === "cho-sep").length;
-    const cls = r.nguoi ? "boss" : !r.bat ? "off" : doing.length ? "busy" : "";
-    const parts = [doing.length ? "Đang làm" : "", queued ? `${queued} xếp hàng` : "", asking ? `${asking} chờ anh trả lời` : ""].filter(Boolean);
+    const rs = states[r.key] = WF.roomState(r.codes, visible(), nowMs);
+    const cls = r.nguoi ? "boss" : !r.bat ? "off" : doing.length ? "busy" : rs.state !== "trong" ? "queued" : "";
+    const parts = [doing.length ? "Đang làm" : "", rs.queued ? `${rs.queued} chờ lượt` : "", rs.held ? `${rs.held} giữ vì hạn mức${rs.until ? " tới " + WF.stamp(rs.until).slice(0, 5) : ""}` : "", rs.asking ? `${rs.asking} chờ anh trả lời` : "", rs.errs ? `${rs.errs} lỗi` : ""].filter(Boolean);
     const state = !r.bat ? "Sắp mở" : r.nguoi ? `${here.length} việc chờ anh` : parts.length ? parts.join(" · ") : "Trống";
-    const bots = r.nguoi || !r.bat ? "" : `<span class="bot" aria-hidden="true"><i class="${doing.length ? "" : "rest"}"></i></span>`;
-    return { r, html: `<div class="room ${cls}" data-house="${esc(r.key)}"><h3>${esc(r.ten)}</h3><div class="room-state">${bots}${esc(state)}</div>${here.length ? `<ul>${here.slice(0, 5).map((t) => `<li><button data-open="${t.id}"><span class="dot u${t.urgency}"></span><span>${t.status === "dang-lam" ? "▶ " : !r.nguoi && t.status === "cho-sep" ? "? " : ""}${esc(nm(t))}</span></button></li>`).join("")}${here.length > 5 ? `<li class="muted" style="font-size:12px">+${here.length - 5} việc nữa</li>` : ""}</ul>` : ""}</div>`, idle: r.bat && !r.nguoi && !doing.length };
+    const bots = r.nguoi || !r.bat ? "" : `<span class="bot" aria-hidden="true"><i class="${doing.length ? "" : rs.state === "trong" ? "rest" : "wait"}"></i></span>`;
+    return { r, html: `<div class="room ${cls}" data-house="${esc(r.key)}"><h3>${esc(r.ten)}</h3><div class="room-state">${bots}${esc(state)}</div>${here.length ? `<ul>${here.slice(0, 5).map((t) => `<li><button data-open="${t.id}"><span class="dot u${t.urgency}"></span><span>${t.status === "dang-lam" ? "▶ " : !r.nguoi && t.status === "cho-sep" ? "? " : ""}${esc(nm(t))}</span></button></li>`).join("")}${here.length > 5 ? `<li class="muted" style="font-size:12px">+${here.length - 5} việc nữa</li>` : ""}</ul>` : ""}</div>`, idle: r.bat && !r.nguoi && rs.state === "trong" };
   });
   const idle = tiles.filter((x) => x.idle).map((x) => x.r.ten);
   const canteen = `<div class="room canteen" data-house="_canteen"><h3>Căng tin</h3><div class="room-state">${idle.length ? `<span class="bot" aria-hidden="true">${idle.map(() => '<i class="rest"></i>').join("")}</span> Đang nghỉ: ${esc(idle.join(", "))}` : "Không ai nghỉ, cả nhà đang làm"}</div></div>`;
@@ -409,15 +411,15 @@ function renderPhong() {
   const lib = `<button class="room lib" data-go="thuvien" data-house="_lib"><h3>Thư viện</h3><div class="room-state">${nDocs} tư liệu · hồ sơ, USP, quy chuẩn, logo — các phòng đọc trước khi làm</div></button>`;
   $("#phongSum").textContent = `${live.filter((t) => t.status === "dang-lam").length} phòng đang làm`;
   $("#phongList").innerHTML = `<div class="house">${tiles.map((x) => x.html).join("")}${lib}${canteen}</div>`;
-  render3d(groups, visible().filter((t) => !["xong", "huy"].includes(t.status)), tiles.filter((x) => x.idle).map((x) => x.r.key));
+  render3d(groups, visible().filter((t) => !["xong", "huy"].includes(t.status)), tiles.filter((x) => x.idle).map((x) => x.r.key), states);
 }
 
 // Văn phòng 3D: tải three.js khi mở tab lần đầu; không có WebGL / mất mạng thì chỉ hiện danh sách.
-function render3d(groups, live, resting) {
+function render3d(groups, live, resting, states = {}) {
   const on = tab === "phong" && view3d;
   $("#o3d").hidden = !view3d; $("#o3dLegend").hidden = !view3d; $("#o3dReset").hidden = !view3d || !o3d;
   $("#o3dToggle").textContent = view3d ? "Ẩn 3D" : "Xem 3D";
-  const state = { groups, tasks: live, resting };
+  const state = { groups, tasks: live, resting, states };
   if (o3d) { o3d.update(state); o3d.setVisible(on); return; }
   if (!on || o3dLoading) return;
   o3dLoading = true; $("#o3d").classList.add("loading");
@@ -549,7 +551,20 @@ function renderSheet() {
       const more = t.pipeline.slice(t.step + 2).filter((r) => r !== "nha-sep" && r !== "luu-thu-vien").map(roomName);
       h += `<div class="block"><h3>Sau khi duyệt</h3>Bản này được lưu vào Thư viện (loại ${esc(loai)}) để các phòng tham khảo.${more.length ? ` Sau đó chuyển tiếp: ${esc(more.join(" › "))}.` : ""}</div>`;
     }
-    if (k === "tulam") {
+    if (k === "bangiao") {
+      // Bàn giao video (19/12/2026): anh tự đăng theo nguyên liệu dưới, đăng xong bấm Hoàn thành → phòng sau làm tiếp.
+      const bg = t.outputs._ban_giao || {}, cap = bg.caption || "";
+      const pth = (label, p) => p ? `<p><b>${label}:</b></p><pre class="ticket-caption">${esc(p)}</pre>` : "";
+      const after = t.pipeline.slice(t.step + 1).filter((r) => r !== "nha-sep").map(roomName);
+      h += `<div class="block ask"><h3>Bàn giao: anh tự đăng</h3>
+        ${pth("Video", bg.video)}${pth("Ảnh bìa", bg.thumb)}${pth("Phụ đề .srt", bg.srt)}
+        <p><b>Giờ đăng đề xuất:</b> ${bg.gio_de_xuat ? esc(WF.stamp(bg.gio_de_xuat)) : "chưa đặt"}</p>
+        ${(bg.dang || []).length ? `<p><b>Trang:</b> ${esc(bg.dang.map((d) => `${d.trang} (${d.nen_tang})`).join(" · "))}</p>` : "<p><b>Trang:</b> chưa chọn, theo Danh bạ Page</p>"}
+        ${cap ? `<p><b>Caption</b> <button class="ghost small" data-copycap>Chép caption</button></p><pre class="ticket-caption">${esc(cap)}</pre>` : "<p>Chưa có caption.</p>"}
+        <p class="hint">Đăng xong anh bấm Hoàn thành${after.length ? `, văn phòng làm tiếp: ${esc(after.join(" › "))}` : ", việc chuyển sang Xong"}. Có link bài thì dán vào ô dưới rồi bấm Gửi link (phiếu Base dùng link này).</p></div>
+        <div class="actions"><button class="ok-btn" data-a="approve" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>Đã đăng · Hoàn thành</button>
+        <textarea id="note" rows="2" placeholder="Link bài đã đăng (mỗi trang một dòng)"></textarea><button class="ghost" data-a="answer">Gửi link, hoàn thành</button></div>`;
+    } else if (k === "tulam") {
       const tl = t.outputs._tu_lam;
       h += `<div class="block ask"><h3>Anh tự làm bước ${esc(roomName(t.room))}</h3>Hạn mức Claude còn ${tl.nguon === "uoc" ? "khoảng " : ""}${esc(tl.con)}%${tl.reset ? `, reset ${esc(WF.stamp(tl.reset))}` : ""}. Em giữ phần còn lại cho việc sản xuất (edit, design, brief). Anh làm xong bấm Hoàn thiện; muốn máy làm sau giờ reset thì bấm Để máy làm.</div>
       <div class="actions"><button class="ok-btn" data-q="finish">Hoàn thiện</button><button class="ghost" data-q="tomachine">Để máy làm</button></div>`;
@@ -745,8 +760,8 @@ function wire() {
         if (what === "approve") {
           await boss.approve(t);
           selectedWork.delete(t.id);
-          api.event?.(t.id, "sep-duyet", t.room, r.kind === "lam" ? "Duyệt để làm" : "Duyệt đầu ra").catch?.(() => {});
-          toast(r.kind === "lam" ? "Đã duyệt để làm." : "Đã duyệt đầu ra.");
+          api.event?.(t.id, "sep-duyet", t.room, r.kind === "lam" ? "Duyệt để làm" : r.kind === "bangiao" ? "Sếp đã đăng, bấm Hoàn thành" : "Duyệt đầu ra").catch?.(() => {});
+          toast(r.kind === "lam" ? "Đã duyệt để làm." : r.kind === "bangiao" ? "Đã ghi nhận anh đăng xong." : "Đã duyệt đầu ra.");
         } else if (QUEUE_MSG[what]) {
           if (what === "cancel" && !confirm(`Hủy việc #${t.id}?`)) return;
           if (what === "finish" && !confirm(finishAsk(t))) return;
@@ -831,6 +846,7 @@ function wire() {
     const t = taskById(openId); if (!t) return;
     const more = e.target.closest("[data-more]");
     if (more) { more.previousElementSibling.classList.remove("clamp"); more.hidden = true; return; }
+    if (e.target.closest("[data-copycap]")) { try { await navigator.clipboard.writeText(t.outputs._ban_giao.caption || ""); toast("Đã chép caption"); } catch { toast("Không chép được"); } return; }
     const cp = e.target.closest("[data-copy]");
     if (cp) { try { await navigator.clipboard.writeText(t.outputs[cp.dataset.copy].text); toast("Đã chép"); } catch { toast("Không chép được"); } return; }
     const qb = e.target.closest("button[data-q]");
@@ -838,7 +854,7 @@ function wire() {
     if (qb) { qb.disabled = true; try { return await act(boss.queue, t, QUEUE_MSG[qb.dataset.q], qb.dataset.q); } finally { qb.disabled = false; } }
     const b = e.target.closest("button[data-a]"); if (!b) return;
     const note = ($("#note")?.value || "").trim();
-    if (b.dataset.a === "approve") { b.disabled = true; try { return await act(boss.approve, t, "Đã duyệt"); } finally { b.disabled = false; } }
+    if (b.dataset.a === "approve") { b.disabled = true; try { return await act(boss.approve, t, kindOf(t) === "bangiao" ? "Đã ghi nhận anh đăng xong" : "Đã duyệt"); } finally { b.disabled = false; } }
     if (["defer", "undodefer"].includes(b.dataset.a)) {
       const delay = b.dataset.a === "defer";
       return act((x) => api.update(x.id, { outputs: { ...x.outputs, _defer_until: delay ? new Date(Date.now() + 864e5).toISOString() : null } }, cas(x)), t,
