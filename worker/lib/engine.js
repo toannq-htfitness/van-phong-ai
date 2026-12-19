@@ -19,6 +19,7 @@ const HanMuc = require("./han-muc");
 const { excerpt, KPI_SECTIONS } = require("./sotay");
 const { planFlows } = require("./plan");
 const SkillDrive = require("./skill-drive");
+const { createDonDuAn } = require("./don-du-an");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const VID = /\.(mp4|mov)$/i;
@@ -840,6 +841,23 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     } finally { recurringBusy = false; }
   }
 
+  // ---- Dọn dung lượng PC khi việc xong (Sếp 19/12/2026, lib/don-du-an.js) ----
+  // Thư mục của một việc: thư mục làm việc (tên kết thúc bằng _<mã việc>) + thư mục thành phẩm nằm ngay dưới
+  // "Video xuất ra" / "Ảnh final". Không trả đường dẫn nào khác.
+  function dirsOf(t) {
+    const out = [];
+    try {
+      const d = taskDir(cfg.outputRoot, t);
+      if (fs.existsSync(d) && path.basename(d).endsWith(`_${t.id}`) && path.dirname(path.resolve(d)) === path.resolve(cfg.outputRoot)) out.push(d);
+    } catch { /* chưa có thư mục */ }
+    for (const room of EXPORT_ROOMS) {
+      const dir = t.outputs && t.outputs[room] && t.outputs[room].export && t.outputs[room].export.dir, root = cfg[EXPORTS[room].rootKey];
+      if (dir && root && path.dirname(path.resolve(dir)) === path.resolve(root)) out.push(dir);
+    }
+    return out;
+  }
+  const donDuAn = createDonDuAn({ store, cfg, log, now, dirsOf });
+
   // ---- Nhà Sếp: nhắc duyệt / trả lời ----
   const kindOf = WF.kind;
   const summary = (t) => WF.row(t, now(), meta.prepHours);
@@ -1601,7 +1619,7 @@ ${esc(list)}
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); await Promise.all([...jobs]); }
 
-  return { appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
+  return { donDuAn, appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, newOfRun, previewsToUpload, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };
