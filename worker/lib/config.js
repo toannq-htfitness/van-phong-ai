@@ -30,6 +30,8 @@ const DEFAULTS = {
   roomModels: {
     "dang-bai-lich": "sonnet", "phieu-base": "sonnet", "phieu-base-xong": "sonnet", "bao-cao": "sonnet", "danh-gia": "sonnet",
     "quet-doi-thu": "sonnet", "xu-huong": "sonnet", "cap-nhat-skill": "sonnet", "brief-thang": "sonnet",
+    // 19/12/2026 (Sếp duyệt): sổ 02–16/12 cho thấy hai phòng này chạy Opus mặc định, chiếm ~13% hạn mức → chuyển Sonnet.
+    "dang-bai": "sonnet", "lap-ke-hoach": "sonnet",
   },
   pollSeconds: 20,
   watchSeconds: 30,           // việc đang làm: bao lâu kiểm tra Sếp có hủy / sửa yêu cầu

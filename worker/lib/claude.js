@@ -81,7 +81,7 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
     };
     if (signal) signal.addEventListener("abort", () => { cancelled = true; killTree(); }, { once: true });
     // Đọc từng dòng, chỉ giữ dòng kết quả + tên file đã mở (không giữ cả luồng để đỡ tốn bộ nhớ).
-    let buf = "", lastJson = null, resultJson = null, rateInfo = null; const opened = new Set();
+    let buf = "", lastJson = null, resultJson = null, rateInfo = null, subagents = 0; const opened = new Set();
     const onLine = (line) => {
       if (!line.trim()) return;
       let j; try { j = JSON.parse(line); } catch { out = (out + line + "\n").slice(-4000); return; }
@@ -91,6 +91,8 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
       if (j.type === "rate_limit_event" && j.rate_limit_info && (!j.rate_limit_info.rateLimitType || j.rate_limit_info.rateLimitType === "five_hour")) rateInfo = j.rate_limit_info;
       if (j.type === "assistant" && j.message && Array.isArray(j.message.content)) for (const c of j.message.content) {
         if (c.type === "tool_use" && /^(Read|NotebookRead)$/.test(c.name) && c.input && (c.input.file_path || c.input.path)) opened.add(String(c.input.file_path || c.input.path));
+        // Phiên chính mở trợ lý con (Task / Agent): đếm để biết phần chi phí nằm ngoài token phiên chính.
+        if (c.type === "tool_use" && /^(Task|Agent)$/.test(c.name) && !j.parent_tool_use_id) subagents++;
       }
     };
     child.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); } });
@@ -113,7 +115,9 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
       // Số token: chỉ ghi khi CLI có trả usage (cả lượt lỗi / chạm hạn mức); không có thì null = "không đo được", không ghi thành 0.
       const u = j.usage;
       const tokens = u ? { in: u.input_tokens ?? null, out: u.output_tokens ?? null, cacheRead: u.cache_read_input_tokens ?? null, cacheWrite: u.cache_creation_input_tokens ?? null } : null;
-      const meter = { tokens, costUsd: j.total_cost_usd ?? null, model: Object.keys(j.modelUsage || {})[0] || model || "", opened: [...opened], ...(rateInfo ? { rateLimit: rateInfo } : {}) };
+      const models = modelsFrom(j.modelUsage);
+      const meter = { tokens, costUsd: j.total_cost_usd ?? null, model: mainModel(models) || Object.keys(j.modelUsage || {})[0] || model || "", opened: [...opened],
+        ...(models ? { models } : {}), subagents, ...(rateInfo ? { rateLimit: rateInfo } : {}) };
       if (j.is_error || /hit your .*limit/i.test(text)) {
         const lim = parseLimit(text);
         if (lim) return resolve({ ok: false, limited: true, resetAt: lim.resetAt, error: `Hết hạn mức Claude: ${text.slice(0, 200)}`, secs, ...meter });
@@ -126,6 +130,26 @@ function runClaude({ bin, prompt, cwd, timeoutMin = 30, model, extraDirs = [], c
     });
     child.stdin.end(prompt, "utf8");
   });
+}
+
+// Token + $ của TỪNG mô hình trong lượt (gồm trợ lý con, mô hình phụ). Số "usage" của CLI chỉ là phiên chính,
+// còn total_cost_usd gồm cả phần này — sổ 02–16/12: ~40% chi phí phòng Edit video nằm ngoài token phiên chính.
+// Trả { "claude-…": { in, out, cacheRead, cacheWrite, costUsd } } hoặc null khi CLI không trả modelUsage.
+function modelsFrom(mu) {
+  if (!mu || typeof mu !== "object") return null;
+  const num = (v) => (typeof v === "number" ? v : null);
+  const out = {};
+  for (const [name, u] of Object.entries(mu)) {
+    if (!u || typeof u !== "object") continue;
+    out[name] = { in: num(u.inputTokens), out: num(u.outputTokens), cacheRead: num(u.cacheReadInputTokens),
+      cacheWrite: num(u.cacheCreationInputTokens), costUsd: num(u.costUSD) };
+  }
+  return Object.keys(out).length ? out : null;
+}
+// Mô hình chính của lượt = mô hình tốn nhiều $ nhất (trước đây lấy mô hình đầu danh sách, có thể là mô hình phụ).
+function mainModel(models) {
+  if (!models) return "";
+  return Object.entries(models).sort((a, b) => (b[1].costUsd || 0) - (a[1].costUsd || 0))[0][0];
 }
 
 // Đo hạn mức 5 giờ còn lại: lệnh /usage chạy trong Claude Code, KHÔNG gọi model (0 token, không tốn hạn mức).
@@ -186,4 +210,4 @@ function checkConnectors(bin) {
   });
 }
 
-module.exports = { findClaude, runClaude, parseLimit, checkConnectors, parseMcpList, probeUsage };
+module.exports = { findClaude, runClaude, parseLimit, checkConnectors, parseMcpList, probeUsage, modelsFrom, mainModel };

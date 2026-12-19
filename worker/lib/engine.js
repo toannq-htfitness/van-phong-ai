@@ -223,7 +223,8 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     // Đo đầu vào (không ghi nội dung tài liệu): brand, kỳ dữ liệu, số bản ghi, độ dài lời dặn, nhóm tài liệu GỢI Ý và tài liệu Claude THẬT SỰ mở (nếu runner thấy).
     const opened = Array.isArray(r.opened) ? [...new Set(r.opened.map((p) => String(p).split(/[\\/]/).slice(-2).join("/")))].slice(0, 40) : null;
     try { ledger.add({ at: now(), task, room, flow: t ? flowCode(t.pipeline) : null, attempt: t ? (t.attempts || 0) + 1 : null, result, ok: !!r.ok, limited: !!r.limited, cancelled: !!r.cancelled, secs: r.secs || 0, costUsd: r.costUsd ?? null, tokens, model: r.model || "",
-      ...(t ? { brand: t.brand } : {}), ...extra, ...(opened ? { da_mo: opened } : {}) }); }
+      ...(t ? { brand: t.brand } : {}), ...extra, ...(opened ? { da_mo: opened } : {}),
+      ...(r.models ? { models: r.models } : {}), ...(r.subagents ? { tro_ly_con: r.subagents } : {}) }); }
     catch (e) { log(`[tony] không ghi được sổ hạn mức: ${e.message}`); }
   };
 
