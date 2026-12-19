@@ -389,6 +389,21 @@
     const shown = groups.reduce((n, g) => n + g.lines.length, 0);
     return { groups, rows: all, total: all.length, shown, rest: all.length - shown };
   }
+  // Bảng việc trong ngày (Telegram, Sếp 19/12/2026): MỘT tin dạng checklist, cập nhật tại chỗ. Việc còn mở "☐" theo 3 nhóm
+  // của report(); việc Xong trong ngày (giờ Việt Nam) "☑" ở nhóm cuối. Tổng tối đa `max` dòng (quy chuẩn 10): chừa tối đa
+  // 2 dòng cho việc xong, phần dư ghi "còn N việc".
+  const vnDay = (ms) => new Date(ms + 7 * HR).toISOString().slice(0, 10);
+  function checklist(tasks, now, { config, roomName, max = 10 } = {}) {
+    const done = (tasks || []).filter((t) => t.status === "xong" && Number.isFinite(ts(t.updated_at)) && vnDay(ts(t.updated_at)) === vnDay(now))
+      .sort((a, b) => ts(b.updated_at) - ts(a.updated_at));
+    const live = (tasks || []).filter(open);
+    const keep = Math.min(done.length, 2);
+    const rep = report(live, now, { config, roomName, max: max - keep });
+    const groups = rep.groups.map((g) => ({ ...g, lines: g.lines.map((x) => ({ ...x, text: "☐ " + x.text })) }));
+    const doneLines = done.slice(0, keep).map((t) => ({ id: t.id, text: `☑ ${label(t)} — xong ${stamp(t.updated_at).slice(0, 5)}` }));
+    groups.push({ name: "Xong hôm nay", total: done.length, lines: doneLines, done: true });
+    return { groups, rest: rep.rest, doneRest: done.length - doneLines.length, open: rep.total, done: done.length, day: vnDay(now) };
+  }
   // Thẻ việc 3 dòng: Mục tiêu, Đầu ra, Hạn. Chi tiết dài nằm ở phần Yêu cầu.
   function brief3(t, flowName = () => "") {
     const lines = String(t.brief || "").split(/\r?\n/).map((x) => x.replace(/^[#>*\-•\s]+/, "").trim())
@@ -401,5 +416,5 @@
   }
   return { hold, initial, kind, liveAsk, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
     started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches, runProgress, fit, skipsBase, isBase,
-    cleanTitle, shortName, fullTitle, named, label, todo, report, brief3, FULL_PREFIX, handoff, videoTail, roomState };
+    cleanTitle, shortName, fullTitle, named, label, todo, report, brief3, FULL_PREFIX, handoff, videoTail, roomState, checklist };
 });

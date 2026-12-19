@@ -51,7 +51,7 @@ function fakeStore() {
   };
 }
 
-function fakeTg() { const sent = []; return { enabled: true, sent, async send(text, buttons, opts) { sent.push({ text, buttons, opts }); }, async sendPhotos(files) { sent.push({ photos: files }); }, async sendVideo(file) { sent.push({ video: file }); return true; } }; }
+function fakeTg() { const sent = [], edits = []; return { enabled: true, sent, edits, async send(text, buttons, opts) { sent.push({ text, buttons, opts }); return { message_id: sent.length }; }, async edit(id, text, buttons) { edits.push({ id, text, buttons }); }, async sendPhotos(files) { sent.push({ photos: files }); }, async sendVideo(file) { sent.push({ video: file }); return true; } }; }
 
 // Claude giả: viết ket-qua.md (và ảnh) theo kịch bản
 function fakeRunner(script) {
@@ -493,9 +493,10 @@ async function run() {
   assert.ok(sT.events.some((e) => e.kind === "thu-ky" && e.id === tre.id));
   clockT = Date.parse("2026-12-10T10:31:00Z"); // 17:31
   await engT.secretary(); await engT.secretary();
-  const dg = tgT.sent.filter((m) => m.text && m.text.includes("Tony"));
-  assert.equal(dg.length, new Set(dg.map((m) => m.text)).size, "mỗi nhóm bản tin chỉ gửi một lần");
-  assert.ok(dg.some((m) => m.text.includes("cuối ngày") && m.text.includes("Phiếu đăng tối nay")) && dg.some((m) => m.text.includes("Việc lỗi")), "bản tin có việc của Sếp, lỗi, nhắc họp thứ 6");
+  // Bản tin = bảng việc trong ngày (19/12/2026): một tin checklist, mốc 17:30 là bảng đầu tiên của ngày nên gửi tin mới.
+  const dg = tgT.sent.filter((m) => m.text && m.text.includes("Bảng việc"));
+  assert.equal(dg.length, 1, "một ngày một bảng việc, gọi hai lần không gửi lại");
+  assert.ok(dg.some((m) => m.text.includes("☐") && m.text.includes("Phiếu đăng tối nay")) && dg.some((m) => m.text.includes("Việc lỗi")), "bản tin có việc của Sếp, lỗi, nhắc họp thứ 6");
   const btns = JSON.stringify(dg.flatMap((m) => m.buttons));
   assert.ok(btns.includes(`viec=${dang.id}`) && tgT.sent.some((m) => JSON.stringify(m.buttons || "").includes("tao:hop-tuan:HFA")));
   // Nút trên Telegram

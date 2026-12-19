@@ -656,8 +656,11 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       // Video / ảnh chờ duyệt: gửi ngay bản preview + caption lên Telegram (Sếp xem được trên điện thoại rồi mới bấm duyệt).
       if (EXPORTS[room] && done.status === "cho-sep" && WF.kind(done) === "duyet") await sendForReview(done, room).catch((e) => log(`  không gửi được bản duyệt: ${e.message}`));
       if (done.status === "xong" && room === "danh-gia") { await evalAlert(done, dir).catch((e) => log(`[tony] đánh giá: ${e.message}`)); return; }
+      // Việc anh đã duyệt / đã cầm trên tay (quy trình có ô Nhà Sếp): chỉ đánh ☑ trên bảng việc trong ngày.
+      // Việc chạy tự động không qua anh (vd. Báo cáo): vẫn gửi kết quả ngắn vì đó là đầu ra anh chưa thấy.
       if (done.status === "xong") {
-        await tg.send(`Hoàn thành ${label(done)}\n${esc(WF.short(r.summary, 130))}`, [[detailBtn(summary(done))]]).catch(() => {});
+        if (!(done.pipeline || []).includes("nha-sep")) await tg.send(`Hoàn thành ${label(done)}\n${esc(WF.short(r.summary, 130))}`, [[detailBtn(summary(done))]]).catch(() => {});
+        await board().catch(() => {});
       }
       return;
     }
@@ -888,29 +891,11 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     const r = summary(t);
     await tg.send(line(r), controlRows(r), silent ? { disable_notification: true } : {});
   }
-  // Lời nhắc việc mới chờ duyệt để làm: gửi ngay (giờ yên lặng thì gửi không chuông), mỗi việc một lần.
-  // waiting: danh sách "cho-sep" đã tải sẵn (remind truyền vào) để không tải lại cùng một danh sách nhiều lần mỗi phút.
-  async function announceNew(waiting) {
+  // Việc mới chờ duyệt để làm / chờ gửi source: không gửi tin riêng từng việc nữa (Sếp 19/12/2026), chỉ cập nhật bảng việc
+  // trong ngày. Việc gấp / sắp lỡ mốc vẫn được remind() nhắc riêng theo nhịp remindMinutes.
+  async function announceNew() {
     if (!tg.enabled) return;
-    const chos = waiting || await store.list({ status: "eq.cho-sep" });
-    const list = chos.filter((t) => WF.kind(t) === "lam" && !t.last_reminded_at && !t.outputs?._paused && !WF.deferred(t, now()));
-    for (const t of list.slice(0, 8)) {
-      const r = summary(t);
-      await tg.send(`🆕 Việc mới chờ anh duyệt\n${line(r)}\n<i>Chưa duyệt thì không phòng nào làm.</i>`, [...controlRows(r), ...appBtn()], quiet() ? { disable_notification: true } : {});
-      await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
-      t.last_reminded_at = iso(now()); // remind() dùng chung danh sách: không nhắc lại việc vừa báo
-    }
-    // Video / ảnh thực tế (không kịch bản) chưa có hạn: báo một lần là đang chờ anh gửi source.
-    // Có hạn thì remind() nhắc khi đến hạn gửi source.
-    const src = chos.filter((t) => WF.kind(t) === "source" && !t.last_reminded_at && !WF.deferred(t, now()) && !summary(t).next);
-    for (const t of src.slice(0, 8)) {
-      const r = summary(t);
-      await tg.send(`📥 Chờ anh gửi source
-${line(r)}
-<i>Không có kịch bản. Anh gửi link Drive footage / ảnh thì phòng làm luôn.</i>`, [...controlRows(r), ...appBtn()], quiet() ? { disable_notification: true } : {});
-      await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
-      t.last_reminded_at = iso(now()); // remind() dùng chung danh sách: không nhắc lại việc vừa báo
-    }
+    await board().catch((e) => log(`[bảng việc] ${e.message}`));
   }
   // Ảnh + video để Sếp xem trên điện thoại. Video: chỉ bản _preview (nhẹ); không có preview mới gửi bản đầy đủ nếu < 49 MB.
   async function sendMedia(files, opts = {}) {
@@ -1007,26 +992,19 @@ ${line(r)}
     if (!tg.enabled) return;
     const list = await store.list({ status: "eq.cho-sep" });
     await announceNew(list);
-    const fresh = [];
     for (const t of list) {
       const r = summary(t);
       const urgent = !r.waitingShoot && (r.alert || t.urgency === 1 || (r.next && Date.parse(r.next) - now() <= 2 * 3600e3));
       const every = (cfg.remindMinutes[String(t.urgency)] || 360) * 60000;
       if (WF.deferred(t, now())) continue;
-      if (!urgent) {
-        if (!t.last_reminded_at && ["duyet", "dang"].includes(r.kind)) fresh.push(t);
-        continue;
-      }
+      if (!urgent) continue; // việc không gấp: nằm trong bảng việc trong ngày, không nhắc riêng
       if (t.last_reminded_at && now() - Date.parse(t.last_reminded_at) < every) continue;
       if (r.kind === "source" && !r.waitingShoot) await tg.send(`📥 Đến hạn gửi source
 ${line(r)}`, controlRows(r), quiet() ? { disable_notification: true } : {});
       else await notifyBoss(t, quiet());
       await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
     }
-    if (fresh.length && !quiet()) {
-      await sendRows(fresh, "🗂 Kết quả cần duyệt");
-      for (const t of fresh) await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
-    }
+    await board().catch((e) => log(`[bảng việc] ${e.message}`)); // tiến độ cập nhật ngay trên bảng hôm nay
   }
 
   // ---- Thư ký: bản tin sáng / chiều, đốc thúc việc sắp tới hạn, nhắc nhịp làm việc ----
@@ -1042,8 +1020,9 @@ ${line(r)}`, controlRows(r), quiet() ? { disable_notification: true } : {});
   // mỗi việc 1 dòng (tên việc — anh cần làm gì / lý do kẹt), tối đa 10 dòng, còn lại ghi "còn X việc".
   // Nút: mỗi việc có nút Xem (mở đúng việc ở Nhà Sếp); việc mới chờ duyệt để làm có thêm nút Duyệt.
   // Gói tối đa 3 nút một hàng, không tách đôi nút của cùng một việc.
-  const quickBtns = (r) => [...(r.canApprove && r.kind === "lam" ? [{ text: `#${r.id} ${r.paused ? "Chạy tiếp" : "Duyệt"}`, callback_data: `ok:${r.id}:${r.gate}` }] : []),
-    { ...detailBtn(r), text: r.canApprove && r.kind === "lam" ? "Xem" : `#${r.id} Xem` }];
+  const quickOk = (r) => r.canApprove && ["lam", "bangiao"].includes(r.kind);
+  const quickBtns = (r) => [...(quickOk(r) ? [{ text: `#${r.id} ${r.kind === "bangiao" ? "Đã đăng" : r.paused ? "Chạy tiếp" : "Duyệt"}`, callback_data: `ok:${r.id}:${r.gate}` }] : []),
+    { ...detailBtn(r), text: quickOk(r) ? "Xem" : `#${r.id} Xem` }];
   const packBtns = (groups) => groups.reduce((rows, g) => {
     const last = rows[rows.length - 1];
     if (last && last.length + g.length <= 3) last.push(...g); else rows.push([...g]);
@@ -1061,11 +1040,54 @@ ${line(r)}`, controlRows(r), quiet() ? { disable_notification: true } : {});
     for (const item of tail) await tg.send(item.text, item.buttons);
     return rep.rows;
   }
+  // ---- Bảng việc trong ngày (Sếp 19/12/2026: nhắc việc Telegram bị dàn trải) ----
+  // Mỗi ngày MỘT tin checklist (WF.checklist: ☐ Cần anh duyệt / Đang làm / Kẹt, ☑ Xong hôm nay, tối đa 10 dòng).
+  // Tiến độ cập nhật ngay trên tin đó (editMessageText, message_id lưu ở ket-qua/.tony/bang-viec.json), chỉ khi nội dung đổi.
+  // Tin mới chỉ khi: bản tin sáng của ngày mới, hoặc Sếp gõ /ds, /tony. Sửa tin không kêu chuông.
+  const boardFile = () => path.join(ledger.dir, "bang-viec.json");
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString("vi-VN", { timeZone: cfg.timezone, hour: "2-digit", minute: "2-digit" });
+  function boardMsg(tasks) {
+    const c = WF.checklist(tasks, now(), { config: meta.prepHours, roomName, max: 10 });
+    const [y, m, d] = c.day.split("-");
+    const L = [];
+    for (const g of c.groups) {
+      if (!g.total) continue;
+      L.push("", `<b>${g.name} (${g.total})</b>`, ...g.lines.map((x) => esc(x.text)));
+      if (g.done && c.doneRest) L.push(`☑ và ${c.doneRest} việc khác`);
+    }
+    if (c.rest) L.push("", `Còn ${c.rest} việc mở, mở app để xem đủ.`);
+    const body = c.open || c.done ? L.join("\n") : "\nKhông có việc mở.";
+    const rows = c.groups.filter((g) => !g.done).flatMap((g) => g.lines.map((x) => quickBtns(x.row)));
+    return { head: `🗂 <b>Bảng việc ${d}/${m}</b>`, body, buttons: [...packBtns(rows), ...appBtn()], day: c.day };
+  }
+  async function board({ fresh = false, tasks = null } = {}) {
+    if (!tg.enabled || channel.getStore()) return null; // khung chat app: không có tin để sửa
+    const b = boardMsg(tasks || await officeTasks());
+    const sig = require("crypto").createHash("sha1").update(JSON.stringify([b.body, b.buttons])).digest("hex");
+    const st = readJ(boardFile(), null);
+    const text = () => `${b.head} · cập nhật ${hhmm(now())}\n${b.body}`;
+    const save = (id) => { fs.mkdirSync(ledger.dir, { recursive: true }); fs.writeFileSync(boardFile(), JSON.stringify({ day: b.day, id, sig })); };
+    if (!fresh && st && st.day === b.day && st.id) {
+      if (st.sig === sig) return st.id;
+      try { await tg.edit(st.id, text(), b.buttons); save(st.id); return st.id; }
+      catch (e) { if (/not modified/i.test(e.message)) { save(st.id); return st.id; } log(`[bảng việc] không sửa được tin cũ (${e.message}), gửi tin mới`); }
+    } else if (!fresh) return null; // chưa có bảng hôm nay: chờ bản tin sáng hoặc /ds
+    const msg = await tg.send(text(), b.buttons, quiet() ? { disable_notification: true } : {});
+    if (msg && msg.message_id) save(msg.message_id);
+    return msg && msg.message_id;
+  }
   async function digestNow(slot = "") {
     const tasks = await officeTasks();
+    // Telegram: bản tin = bảng việc trong ngày (sáng gửi tin mới, các mốc sau chỉ cập nhật tin đó). Khung chat app: như cũ.
+    if (tg.enabled && !channel.getStore()) {
+      const st = readJ(boardFile(), null), today = WF.checklist([], now()).day, fresh = !slot || !(st && st.day === today);
+      await board({ fresh, tasks });
+      if (!fresh) return tasks; // mốc trong ngày khi đã có bảng: chỉ cập nhật bảng, không gửi gì thêm
+    } else await sendRows(tasks, `🗂 Tony${slot ? " " + slot : ""}`);
+    // Gợi ý nhịp làm việc (tạo việc định kỳ còn thiếu): chỉ gửi kèm bảng việc đầu ngày / khi Sếp hỏi.
     const cad = ThuKy.cadence(tasks, now(), tkMeta().thuKy).filter((c) => !c.info);
-    const tail = cad.map((c) => ({ text: WF.short(c.text, 160), buttons: c.brands.map((b) => [{ text: `Tạo việc ${b}`, callback_data: `tao:${c.flow}:${b}` }]) }));
-    return sendRows(tasks, `🗂 Tony${slot ? " " + slot : ""}`, tail);
+    for (const c of cad) await tg.send(WF.short(c.text, 160), c.brands.map((b) => [{ text: `Tạo việc ${b}`, callback_data: `tao:${c.flow}:${b}` }]));
+    return tasks;
   }
   async function usageNow() {
     const rep = Tony.usageReport(ledger.read(now() - 7 * 864e5), now(), roomName, cfg);
@@ -1076,6 +1098,7 @@ ${line(r)}`, controlRows(r), quiet() ? { disable_notification: true } : {});
     return rep;
   }
   async function listWaiting() {
+    if (tg.enabled && !channel.getStore()) return board({ fresh: true }); // /ds trên Telegram: gửi bảng việc mới nhất, các cập nhật sau sửa trên tin này
     return sendRows(await store.list({ status: "eq.cho-sep" }), "🗂 Chờ anh");
   }
 

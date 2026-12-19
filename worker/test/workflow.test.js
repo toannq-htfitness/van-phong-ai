@@ -206,3 +206,21 @@ test("căng tin: phòng còn việc xếp hàng / giữ hạn mức / hỏi anh 
   assert.equal(st(["lap-ke-hoach"]).state, "lam");
   assert.equal(st(["phieu-base"]).state, "trong");
 });
+
+test("bảng việc trong ngày: ☐ việc mở theo 3 nhóm, ☑ việc xong hôm nay (giờ VN), tối đa 10 dòng", () => {
+  const now = Date.parse("2026-12-19T03:00:00Z"); // 10:00 VN
+  const base = { brand: "HFP", pipeline: ["viet-content", "nha-sep"], outputs: { "viet-content": { text: "x" } } };
+  const tasks = [
+    ...Array.from({ length: 12 }, (_, i) => ({ ...base, id: i + 1, title: `Bài FB: số ${i + 1}`, status: "cho-sep", step: 1, room: "nha-sep" })),
+    { ...base, id: 20, title: "Video: xong sáng nay", status: "xong", step: 2, updated_at: "2026-12-19T01:30:00Z" },
+    { ...base, id: 21, title: "Video: xong 23h hôm qua", status: "xong", step: 2, updated_at: "2026-12-18T16:30:00Z" }, // 23:30 VN 18/12
+    { ...base, id: 22, title: "Video: xong 0h30 hôm nay", status: "xong", step: 2, updated_at: "2026-12-18T17:30:00Z" }, // 00:30 VN 19/12
+  ];
+  const c = WF.checklist(tasks, now);
+  const lines = c.groups.flatMap((g) => g.lines);
+  assert.equal(lines.length, 10);
+  assert.ok(lines.filter((x) => x.text.startsWith("☐")).length === 8 && c.rest === 4);
+  assert.deepEqual(c.groups.at(-1).lines.map((x) => x.id), [20, 22]); assert.equal(c.done, 2);
+  assert.match(c.groups.at(-1).lines[0].text, /^☑ #20 HFP · Video: xong sáng nay — xong 08:30/);
+  assert.equal(c.day, "2026-12-19");
+});
