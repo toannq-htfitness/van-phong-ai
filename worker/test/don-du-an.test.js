@@ -13,7 +13,7 @@ function setup() {
   return { tmp, cfg, mk };
 }
 
-test("chỉ xóa khi cả nhóm (việc mẹ + việc bàn giao) đã xong; giữ footage gốc; ghi sự kiện trước, báo thành phẩm chưa có trên Drive", async () => {
+test("chỉ xóa khi cả nhóm (việc mẹ + việc bàn giao) đã xong; xóa footage tải về, giữ footage trên Drive; ghi sự kiện trước, báo thành phẩm chưa có trên Drive", async () => {
   const { tmp, cfg, mk } = setup();
   let clock = Date.parse("2026-12-19T03:00:00Z");
   const store = fakeStore();
@@ -24,7 +24,9 @@ test("chỉ xóa khi cả nhóm (việc mẹ + việc bàn giao) đã xong; gi�
   const kid2 = store.insert({ title: "Video 2", brand: "HFP", pipeline: ["nha-sep", "phieu-base-xong"], step: 0, outputs: { _parent: parent.id } });
   const pdir = path.join(cfg.outputRoot, `2026-12-19_HFP_bo-video_${parent.id}`);
   mk(path.join(pdir, "edit-video", "a.mp4"), 3000); mk(path.join(pdir, "edit-video", "_tam", "build", "x.tmp"), 5000);
-  mk(path.join(pdir, "edit-video", "_tam", "raw", "goc.mp4"), 9000); // footage gốc tải về: giữ
+  mk(path.join(pdir, "edit-video", "_tam", "raw", "goc.mp4"), 9000); // footage tải về máy: xóa cùng việc (Sếp 19/12/2026)
+  const onDrive = mk(path.join(cfg.driveRoot, "[HT Fitness] Marketing", "FOOTAGE", "buoi-quay.mp4"), 8000); // footage dùng thẳng trên Drive
+  fs.symlinkSync(path.dirname(onDrive), path.join(pdir, "edit-video", "footage-drive"), "junction"); // liên kết sang ổ Drive: không đi theo
   mk(path.join(exp, "a.mp4"), 3000); mk(path.join(exp, "b.mp4"), 4000); mk(path.join(exp, "PHIEU-DUYET.md"));
   mk(path.join(cfg.driveRoot, "[HT Fitness] Marketing", "VIDEO", "a.mp4"), 3000); // a.mp4 có trên Drive, b.mp4 chưa
   const outside = mk(path.join(tmp, "khac", "giu.mp4"));
@@ -41,12 +43,13 @@ test("chỉ xóa khi cả nhóm (việc mẹ + việc bàn giao) đã xong; gi�
   await run();
   assert.ok(!fs.existsSync(exp), "thư mục thành phẩm đã xóa");
   assert.ok(!fs.existsSync(path.join(pdir, "edit-video", "a.mp4")) && !fs.existsSync(path.join(pdir, "edit-video", "_tam", "build")));
-  assert.ok(fs.existsSync(path.join(pdir, "edit-video", "_tam", "raw", "goc.mp4")), "giữ footage gốc");
+  assert.ok(!fs.existsSync(path.join(pdir, "edit-video", "_tam", "raw", "goc.mp4")), "footage tải về đã xóa");
+  assert.ok(fs.existsSync(onDrive), "footage trên ổ Drive (qua liên kết) giữ nguyên");
   assert.ok(fs.existsSync(outside), "không xóa ngoài thư mục gốc đã cấu hình");
   const ev = store.events.find((e) => e.kind === "don-dep");
   assert.equal(ev.id, parent.id);
   assert.match(ev.msg, /Chưa thấy bản trên Drive[^\n]*b\.mp4/); assert.doesNotMatch(ev.msg.split("Chưa thấy")[1], /a\.mp4/);
-  assert.match(ev.msg, /Giữ nguyên footage/);
+  assert.match(ev.msg, /footage đã tải về máy/); assert.match(ev.msg, /Giữ \(liên kết/);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -64,5 +67,19 @@ test("nhóm có việc bị hủy hoặc việc xong trước lần chạy đầ
   assert.ok(fs.existsSync(f), "có việc hủy trong nhóm → giữ");
   assert.equal(huy.status, "huy");
   assert.ok(!inside(cfg.outputRoot, cfg.outputRoot) && inside(cfg.outputRoot, path.join(cfg.outputRoot, "a")) && !inside(cfg.outputRoot, path.join(cfg.outputRoot, "..", "b")));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("file có vị trí thật thuộc ổ Drive không bao giờ bị xóa, kể cả khi lọt vào thư mục việc", () => {
+  const { tmp, cfg, mk } = setup();
+  const { scan } = require("../lib/don-du-an");
+  const dir = path.join(cfg.outputRoot, "x_1");
+  mk(path.join(dir, "edit-video", "out.mp4"));
+  const drv = mk(path.join(cfg.driveRoot, "clip.mp4"));
+  fs.symlinkSync(drv, path.join(dir, "edit-video", "clip.mp4"));
+  const r = scan(dir, [cfg.driveRoot]);
+  assert.deepEqual(r.files.map((f) => path.basename(f.p)), ["out.mp4"]);
+  assert.equal(r.kept.length, 1);
+  assert.deepEqual(scan(path.join(cfg.driveRoot), [cfg.driveRoot]).files, [], "thư mục thuộc ổ Drive: không nhận file nào");
   fs.rmSync(tmp, { recursive: true, force: true });
 });

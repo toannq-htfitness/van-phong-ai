@@ -78,7 +78,7 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 
 **Video anh tự đăng** (19/12/2026): video duyệt xong, mỗi video một việc dừng ở ô **bàn giao** trong Nhà Sếp, có sẵn đường dẫn .mp4, ảnh bìa, .srt, caption, trang và giờ đề xuất. Anh đăng xong bấm **Đã đăng · Hoàn thành** (hoặc gửi link bài); văn phòng làm tiếp phiếu Base (Step Up: xong luôn).
 
-**Dọn dung lượng PC** (19/12/2026): khi một việc và mọi việc tách từ nó đều Xong, worker xóa thư mục làm việc `ket-qua/…_<mã>` và thư mục thành phẩm trong "Video xuất ra" / "Ảnh final" của việc đó (30 phút quét một lần). Giữ thư mục `raw`, `footage`, `source`; không đụng ổ Drive; nhóm có việc bị Hủy hoặc đang dở thì không xóa. Trước khi xóa ghi nhật ký việc (đường dẫn, dung lượng, file nào chưa thấy bản trên Drive). Chỉ áp dụng cho việc xong sau khi cập nhật bản này. Tắt: `"donDuAn": false`.
+**Dọn dung lượng PC** (19/12/2026): khi một việc và mọi việc tách từ nó đều Xong, worker xóa thư mục làm việc `ket-qua/…_<mã>` và thư mục thành phẩm trong "Video xuất ra" / "Ảnh final" của việc đó (30 phút quét một lần). Footage đã tải về máy (nằm trong thư mục việc) xóa cùng việc; footage dùng thẳng từ ổ Drive đồng bộ (G:, H:, I:) không bao giờ bị xóa (worker chỉ xóa file có vị trí thật nằm trong thư mục việc, bỏ qua liên kết sang ổ khác); nhóm có việc bị Hủy hoặc đang dở thì không xóa. Trước khi xóa ghi nhật ký việc (đường dẫn, dung lượng, file nào chưa thấy bản trên Drive). Chỉ áp dụng cho việc xong sau khi cập nhật bản này. Tắt: `"donDuAn": false`.
 
 ## Các phòng đang chạy
 
