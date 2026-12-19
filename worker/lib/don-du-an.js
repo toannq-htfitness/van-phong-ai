@@ -4,15 +4,18 @@
 //   - Chỉ xóa khi CẢ NHÓM việc đã Xong: việc dựng video (việc mẹ) và mọi việc bàn giao tách từ nó (cùng dùng file của
 //     việc mẹ). Nhóm còn việc dở hoặc có việc bị Hủy thì không xóa gì (Sếp tự quyết file của video bị hủy).
 //   - Chỉ xóa trong đúng thư mục của việc: thư mục làm việc ket-qua/<ngày>_<BRAND>_<tên>_<mã>/ và thư mục thành phẩm
-//     của việc trong "Video xuất ra" / "Ảnh final". Thư mục con tên raw / footage / source / src / nguon (footage gốc tải về)
-//     được giữ nguyên. Footage gốc trên ổ Drive không bao giờ đụng tới.
+//     của việc trong "Video xuất ra" / "Ảnh final".
+//   - Footage (Sếp chốt 19/12/2026): bản đã TẢI VỀ máy (nằm trong thư mục làm việc của việc, vd. _tam/raw/) xóa cùng việc;
+//     bản dùng thẳng từ ổ Drive đồng bộ (G:, H:, I:) thì giữ, vì xóa ở đó là xóa trên Drive. Code phân biệt bằng vị trí
+//     thật của file: chỉ xóa file có đường dẫn thật (realpath) nằm trong thư mục của việc; liên kết / junction trỏ ra ngoài,
+//     và mọi đường dẫn thuộc ổ Drive (driveRoot + donDuAnGiuO, mặc định G:/ H:/ I:/) không bao giờ bị xóa.
 //   - Trước khi xóa ghi một sự kiện (task_events, kind "don-dep") liệt kê đường dẫn + dung lượng, và file thành phẩm nào
 //     chưa thấy bản trên Drive (so tên + dung lượng trong các thư mục Drive cấu hình). Không tự tải lên Drive.
 //   - Chỉ xét việc kết thúc SAU lần đầu chạy bản này (sổ .don-du-an.json): không quét dọn hàng loạt dự án cũ.
 const fs = require("fs");
 const path = require("path");
 
-const KEEP_DIR = /^(raw|footage|source|src|nguon)$/i;
+const FOOTAGE_DIR = /^(raw|footage|source|src|nguon)$/i; // chỉ để báo dung lượng footage tải về đã xóa
 const MEDIA = /\.(mp4|mov|png|jpe?g|webp|tiff?|pdf)$/i;
 const gb = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(2)} GB` : `${(n / 1048576).toFixed(1)} MB`);
 
@@ -23,15 +26,24 @@ function inside(root, p) {
   return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
-// Liệt kê file sẽ xóa trong một thư mục (bỏ qua thư mục con cần giữ). Trả { files: [{p,size}], kept: [dir] }.
-function scan(dir, out = { files: [], kept: [] }, depth = 0) {
+// p bằng hoặc nằm trong root (so không phân biệt hoa thường, dấu / và \\, như Windows).
+const norm = (p) => path.resolve(String(p)).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const under = (root, p) => { const r = norm(root), x = norm(p); return x === r || x.startsWith(r + "/"); };
+const real = (p) => { try { return fs.realpathSync.native ? fs.realpathSync.native(p) : fs.realpathSync(p); } catch { return null; } };
+
+// Liệt kê file sẽ xóa trong một thư mục. Chỉ nhận file có vị trí thật nằm trong thư mục đó và không thuộc ổ được bảo vệ;
+// liên kết / junction (vd. trỏ sang ổ Drive) ghi vào kept, không đi theo. Trả { files: [{p,size,footage}], kept: [p] }.
+function scan(dir, guard = [], out = { files: [], kept: [] }, depth = 0, base = real(dir) || dir, foot = false) {
   let list = [];
   try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
   for (const e of list) {
     const p = path.join(dir, e.name);
-    if (e.isSymbolicLink()) continue; // không đi theo liên kết ra ngoài thư mục việc
-    if (e.isDirectory()) { if (KEEP_DIR.test(e.name)) out.kept.push(p); else if (depth < 12) scan(p, out, depth + 1); continue; }
-    if (e.isFile()) { try { out.files.push({ p, size: fs.statSync(p).size }); } catch { /* vừa mất */ } }
+    if (e.isSymbolicLink()) { out.kept.push(p); continue; }
+    if (e.isDirectory()) { if (depth < 12) scan(p, guard, out, depth + 1, base, foot || FOOTAGE_DIR.test(e.name)); continue; }
+    if (!e.isFile()) continue;
+    const rp = real(p);
+    if (!rp || !under(base, rp) || guard.some((g) => under(g, rp))) { out.kept.push(p); continue; }
+    try { out.files.push({ p, size: fs.statSync(p).size, footage: foot }); } catch { /* vừa mất */ }
   }
   return out;
 }
@@ -80,6 +92,8 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
   if (cfg.donDuAn === false || !cfg.outputRoot || !store.list || !dirsOf) return null;
   const file = path.join(cfg.outputRoot, ".don-du-an.json");
   const roots = [cfg.outputRoot, cfg.videoExportRoot, cfg.imageExportRoot].filter(Boolean);
+  // Ổ Drive đồng bộ: không bao giờ xóa gì ở đây (xóa là mất trên Drive).
+  const guard = [cfg.driveRoot, ...(cfg.donDuAnGiuO || ["G:/", "H:/", "I:/"])].filter(Boolean);
   const driveDirs = () => cfg.donDuAnDrive || [cfg.driveRoot && path.join(cfg.driveRoot, "[HT Fitness] Marketing")].filter(Boolean);
   let drive = null, driveAt = 0;
   return async function donDuAn() {
@@ -97,8 +111,8 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
       fam.members.forEach((m) => seen.add(m.id));
       if (fam.members.some((m) => m.status !== "xong")) continue; // còn việc dở hoặc có việc bị hủy: không xóa gì
       // Thư mục của từng việc trong nhóm, chỉ nhận thư mục nằm hẳn trong các thư mục gốc đã cấu hình.
-      const dirs = [...new Set(fam.members.flatMap((m) => dirsOf(m)).filter((d) => d && fs.existsSync(d) && roots.some((r) => inside(r, d))))];
-      const plan = dirs.map((d) => ({ d, ...scan(d) }));
+      const dirs = [...new Set(fam.members.flatMap((m) => dirsOf(m)).filter((d) => d && fs.existsSync(d) && roots.some((r) => inside(r, d)) && !guard.some((g) => under(g, real(d) || d))))];
+      const plan = dirs.map((d) => ({ d, ...scan(d, guard) }));
       const files = plan.flatMap((x) => x.files), size = files.reduce((a, f) => a + f.size, 0);
       const ids = fam.members.map((m) => "#" + m.id).join(", ");
       if (!files.length) { fam.members.forEach((m) => { st.done[m.id] = new Date(now()).toISOString(); }); save(); continue; }
@@ -108,7 +122,8 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
       const missing = finals.filter((f) => !drive.has(path.basename(f.p), f.size)).map((f) => path.basename(f.p));
       const lines = plan.filter((x) => x.files.length).map((x) => `${x.d.split(path.sep).join("/")} (${gb(x.files.reduce((a, f) => a + f.size, 0))}, ${x.files.length} file)`);
       const msg = [`Dọn dung lượng PC: nhóm việc ${ids} đã xong, xóa ${files.length} file (${gb(size)}):`, ...lines,
-        plan.some((x) => x.kept.length) ? `Giữ nguyên footage: ${plan.flatMap((x) => x.kept).map((p) => p.split(path.sep).join("/")).join("; ")}` : "",
+        files.some((f) => f.footage) ? `Gồm footage đã tải về máy: ${gb(files.filter((f) => f.footage).reduce((a, f) => a + f.size, 0))} (bản gốc trên Drive giữ nguyên).` : "",
+        plan.some((x) => x.kept.length) ? `Giữ (liên kết / file thuộc ổ Drive): ${plan.flatMap((x) => x.kept).slice(0, 10).map((p) => p.split(path.sep).join("/")).join("; ")}` : "",
         missing.length ? `⚠ Chưa thấy bản trên Drive (không tự tải lên): ${missing.join(", ")}${drive.partial ? " (Drive quá lớn, chỉ dò được một phần)" : ""}` : finals.length ? "Thành phẩm đã có bản trên Drive." : ""].filter(Boolean).join("\n");
       await store.event(fam.rootId, "don-dep", null, msg);
       let freed = 0; const failed = [];
@@ -126,4 +141,4 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
   };
 }
 
-module.exports = { createDonDuAn, scan, inside, driveIndex, family };
+module.exports = { createDonDuAn, scan, inside, under, driveIndex, family };
