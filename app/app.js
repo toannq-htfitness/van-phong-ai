@@ -549,7 +549,20 @@ function renderSheet() {
       const more = t.pipeline.slice(t.step + 2).filter((r) => r !== "nha-sep" && r !== "luu-thu-vien").map(roomName);
       h += `<div class="block"><h3>Sau khi duyệt</h3>Bản này được lưu vào Thư viện (loại ${esc(loai)}) để các phòng tham khảo.${more.length ? ` Sau đó chuyển tiếp: ${esc(more.join(" › "))}.` : ""}</div>`;
     }
-    if (k === "tulam") {
+    if (k === "bangiao") {
+      // Bàn giao video (19/12/2026): anh tự đăng theo nguyên liệu dưới, đăng xong bấm Hoàn thành → phòng sau làm tiếp.
+      const bg = t.outputs._ban_giao || {}, cap = bg.caption || "";
+      const pth = (label, p) => p ? `<p><b>${label}:</b></p><pre class="ticket-caption">${esc(p)}</pre>` : "";
+      const after = t.pipeline.slice(t.step + 1).filter((r) => r !== "nha-sep").map(roomName);
+      h += `<div class="block ask"><h3>Bàn giao: anh tự đăng</h3>
+        ${pth("Video", bg.video)}${pth("Ảnh bìa", bg.thumb)}${pth("Phụ đề .srt", bg.srt)}
+        <p><b>Giờ đăng đề xuất:</b> ${bg.gio_de_xuat ? esc(WF.stamp(bg.gio_de_xuat)) : "chưa đặt"}</p>
+        ${(bg.dang || []).length ? `<p><b>Trang:</b> ${esc(bg.dang.map((d) => `${d.trang} (${d.nen_tang})`).join(" · "))}</p>` : "<p><b>Trang:</b> chưa chọn, theo Danh bạ Page</p>"}
+        ${cap ? `<p><b>Caption</b> <button class="ghost small" data-copycap>Chép caption</button></p><pre class="ticket-caption">${esc(cap)}</pre>` : "<p>Chưa có caption.</p>"}
+        <p class="hint">Đăng xong anh bấm Hoàn thành${after.length ? `, văn phòng làm tiếp: ${esc(after.join(" › "))}` : ", việc chuyển sang Xong"}. Có link bài thì dán vào ô dưới rồi bấm Gửi link (phiếu Base dùng link này).</p></div>
+        <div class="actions"><button class="ok-btn" data-a="approve" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>Đã đăng · Hoàn thành</button>
+        <textarea id="note" rows="2" placeholder="Link bài đã đăng (mỗi trang một dòng)"></textarea><button class="ghost" data-a="answer">Gửi link, hoàn thành</button></div>`;
+    } else if (k === "tulam") {
       const tl = t.outputs._tu_lam;
       h += `<div class="block ask"><h3>Anh tự làm bước ${esc(roomName(t.room))}</h3>Hạn mức Claude còn ${tl.nguon === "uoc" ? "khoảng " : ""}${esc(tl.con)}%${tl.reset ? `, reset ${esc(WF.stamp(tl.reset))}` : ""}. Em giữ phần còn lại cho việc sản xuất (edit, design, brief). Anh làm xong bấm Hoàn thiện; muốn máy làm sau giờ reset thì bấm Để máy làm.</div>
       <div class="actions"><button class="ok-btn" data-q="finish">Hoàn thiện</button><button class="ghost" data-q="tomachine">Để máy làm</button></div>`;
@@ -745,8 +758,8 @@ function wire() {
         if (what === "approve") {
           await boss.approve(t);
           selectedWork.delete(t.id);
-          api.event?.(t.id, "sep-duyet", t.room, r.kind === "lam" ? "Duyệt để làm" : "Duyệt đầu ra").catch?.(() => {});
-          toast(r.kind === "lam" ? "Đã duyệt để làm." : "Đã duyệt đầu ra.");
+          api.event?.(t.id, "sep-duyet", t.room, r.kind === "lam" ? "Duyệt để làm" : r.kind === "bangiao" ? "Sếp đã đăng, bấm Hoàn thành" : "Duyệt đầu ra").catch?.(() => {});
+          toast(r.kind === "lam" ? "Đã duyệt để làm." : r.kind === "bangiao" ? "Đã ghi nhận anh đăng xong." : "Đã duyệt đầu ra.");
         } else if (QUEUE_MSG[what]) {
           if (what === "cancel" && !confirm(`Hủy việc #${t.id}?`)) return;
           if (what === "finish" && !confirm(finishAsk(t))) return;
@@ -831,6 +844,7 @@ function wire() {
     const t = taskById(openId); if (!t) return;
     const more = e.target.closest("[data-more]");
     if (more) { more.previousElementSibling.classList.remove("clamp"); more.hidden = true; return; }
+    if (e.target.closest("[data-copycap]")) { try { await navigator.clipboard.writeText(t.outputs._ban_giao.caption || ""); toast("Đã chép caption"); } catch { toast("Không chép được"); } return; }
     const cp = e.target.closest("[data-copy]");
     if (cp) { try { await navigator.clipboard.writeText(t.outputs[cp.dataset.copy].text); toast("Đã chép"); } catch { toast("Không chép được"); } return; }
     const qb = e.target.closest("button[data-q]");
@@ -838,7 +852,7 @@ function wire() {
     if (qb) { qb.disabled = true; try { return await act(boss.queue, t, QUEUE_MSG[qb.dataset.q], qb.dataset.q); } finally { qb.disabled = false; } }
     const b = e.target.closest("button[data-a]"); if (!b) return;
     const note = ($("#note")?.value || "").trim();
-    if (b.dataset.a === "approve") { b.disabled = true; try { return await act(boss.approve, t, "Đã duyệt"); } finally { b.disabled = false; } }
+    if (b.dataset.a === "approve") { b.disabled = true; try { return await act(boss.approve, t, kindOf(t) === "bangiao" ? "Đã ghi nhận anh đăng xong" : "Đã duyệt"); } finally { b.disabled = false; } }
     if (["defer", "undodefer"].includes(b.dataset.a)) {
       const delay = b.dataset.a === "defer";
       return act((x) => api.update(x.id, { outputs: { ...x.outputs, _defer_until: delay ? new Date(Date.now() + 864e5).toISOString() : null } }, cas(x)), t,

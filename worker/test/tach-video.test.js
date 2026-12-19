@@ -37,13 +37,14 @@ const both = files(["HFP_BarbellHipThrust_20261207.mp4", "HFP_BarbellHipThrust_2
 const task = (text, fs_ = both, extra = {}) => ({ id: 9, title: "Bộ video LVL", brand: "HFP", urgency: 2, brief: "Source …", pipeline: ["edit-video", "nha-sep", "tach-video"], step: 2,
   lich_dang: { trang: ["HT Fitness Private"], gio: "2026-12-10T12:00:00.000Z" }, outputs: { "edit-video": { text, files: fs_ }, _approval: "approved", _k: "cha" }, ...extra });
 
-test("mỗi video một việc, theo thứ tự trong ket-qua, có caption → thẳng Đăng bài → phiếu Base", () => {
+test("mỗi video một việc, theo thứ tự trong ket-qua, có caption → thẳng ô bàn giao (Sếp tự đăng) → phiếu Base", () => {
   const items = TV.plan(task(TEXT), 2);
   assert.equal(items.length, 2);
   assert.deepEqual(items.map((x) => x.row.title.replace(/^Video: /, "").split(" (")[0]), ["Romanian Deadlift", "Barbell Hip Thrust"]);
   for (const it of items) {
     assert.equal(it.hasCaption, true);
-    assert.deepEqual(it.row.pipeline, ["edit-video", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"]);
+    assert.deepEqual(it.row.pipeline, ["edit-video", "nha-sep", "nha-sep", "phieu-base-xong"], "không còn phòng Đăng bài cho video");
+    assert.equal(it.row.outputs._ban_giao.buoc, 2, "ô bàn giao ngay sau ô duyệt video");
     assert.equal(it.row.step, 2); assert.equal(it.row.status, "cho");
     assert.ok(!it.row.outputs._k && !it.row.outputs._approval, "không chép khóa / trạng thái duyệt của việc mẹ");
   }
@@ -55,6 +56,43 @@ test("mỗi video một việc, theo thứ tự trong ket-qua, có caption → t
   assert.match(ht.text, /Poster lọt nền/); assert.match(ht.text, /## Giả định/, "giữ cảnh báo và giả định chung");
   assert.equal(items[0].row.lich_dang.gio, "2026-12-10T12:00:00.000Z");
   assert.equal(items[1].row.lich_dang.gio, "2026-12-11T12:00:00.000Z", "giờ đăng giãn mỗi video một ngày, không đăng dồn");
+  // Nguyên liệu bàn giao: đường dẫn đầy đủ, caption đúng video (không dòng tiêu đề mục con), trang + nền tảng, giờ đề xuất.
+  const bg = items[0].row.outputs._ban_giao;
+  assert.equal(bg.video, "C:/x/HFP_RomanianDeadlift_20261207.mp4");
+  assert.equal(bg.thumb, "C:/x/HFP_RomanianDeadlift_20261207_cover.jpg");
+  assert.equal(bg.srt, "C:/x/HFP_RomanianDeadlift_20261207.srt");
+  assert.match(bg.caption, /^CÚI LƯNG/); assert.doesNotMatch(bg.caption, /###/);
+  assert.deepEqual(bg.dang, [{ trang: "HT Fitness Private", nen_tang: "Facebook Reels", caption: bg.caption }]);
+  assert.equal(bg.gio_de_xuat, "2026-12-10T12:00:00.000Z"); assert.equal(bg.viec_goc, 9);
+  assert.ok(!items[1].row.outputs._ban_giao.video.includes("_preview"), "không bàn giao bản preview");
+  // Có thư mục Video xuất ra thì đưa bản trong đó (bản đầy đủ Sếp dùng).
+  const exp = TV.plan(task(TEXT, both, { outputs: { "edit-video": { text: TEXT, files: both, export: { dir: "D:/Video xuat ra/2026-12-07_HFP_lvl", files: both.map((f) => f.name) } } } }), 2);
+  assert.equal(exp[0].row.outputs._ban_giao.video, "D:/Video xuat ra/2026-12-07_HFP_lvl/HFP_RomanianDeadlift_20261207.mp4");
+  // Step Up: bỏ phiếu base → Hoàn thành ở ô bàn giao là xong việc; vị trí ô bàn giao vẫn đúng.
+  const su = WF.fit({ ...items[0].row, brand: "STEPUP" });
+  assert.deepEqual(su.pipeline, ["edit-video", "nha-sep", "nha-sep"]); assert.equal(su.outputs._ban_giao.buoc, 2);
+});
+
+test("ô bàn giao: kind bangiao, Hoàn thành ghi giờ đã đăng (+ link) và đi tiếp phiếu Base", () => {
+  const [it] = TV.plan(task(TEXT), 2, "edit-video", Date.parse("2026-12-19T03:00:00Z"));
+  const t = { ...it.row, id: 50, room: "nha-sep", status: "cho-sep" };
+  assert.equal(WF.kind(t), "bangiao");
+  const r = WF.row(t, Date.parse("2026-12-19T03:00:00Z"));
+  assert.match(r.action, /tự đăng/); assert.ok(r.canApprove);
+  assert.deepEqual(WF.rowActions(t, r).map((a) => a.label), ["Đã đăng · Hoàn thành", "Gửi link bài", "Dời nhắc"]);
+  const ok = WF.approve(t, Date.parse("2026-12-19T05:00:00Z"));
+  assert.equal(ok.step, 3); assert.equal(ok.status, "cho"); assert.equal(ok.outputs._ban_giao.da_dang_at, "2026-12-19T05:00:00.000Z");
+  const link = WF.answer(t, "https://facebook.com/reel/1", Date.parse("2026-12-19T05:00:00Z"));
+  assert.equal(link.step, 3); assert.equal(link.boss_note, "https://facebook.com/reel/1"); assert.equal(link.outputs._ban_giao.link, "https://facebook.com/reel/1");
+  assert.equal(WF.kind({ ...t, step: 1 }), "duyet", "ô duyệt video (không phải ô bàn giao) giữ nguyên cách hiểu cũ");
+});
+
+test("quy trình video cũ có Đăng bài (việc chưa dựng) đổi đuôi thành tách video; việc đã qua duyệt video giữ nguyên", () => {
+  const old = ["kich-ban", "nha-sep", "nha-sep", "edit-video", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"];
+  assert.deepEqual(WF.fit({ brand: "HFA", step: 0, pipeline: old }).pipeline, ["kich-ban", "nha-sep", "nha-sep", "edit-video", "nha-sep", "tach-video"]);
+  assert.deepEqual(WF.fit({ brand: "HFA", step: 5, pipeline: old }).pipeline, old, "đã tới bước đăng: không đổi giữa chừng");
+  const anh = ["viet-content", "nha-sep", "design-anh", "nha-sep", "dang-bai", "nha-sep", "dang-bai-lich", "phieu-base-xong"];
+  assert.deepEqual(WF.fit({ brand: "HFP", step: 0, pipeline: anh }).pipeline, anh, "bài ảnh vẫn qua Đăng bài");
 });
 
 test("chưa có caption → Viết content trước rồi mới Đăng bài; thiếu caption một video chỉ video đó đi Viết content", () => {
@@ -76,7 +114,7 @@ test("worker: duyệt video → phòng tách tạo đúng số việc, chạy ti
   const v = store.insert({ title: "Bộ video", brand: "HFP", pipeline: ["edit-video", "nha-sep", "tach-video"] });
   await eng.tick(); await eng.idle();
   assert.equal(store.rows.get(v.id).status, "cho-sep");
-  assert.match(WF.row(store.rows.get(v.id), Date.now()).action, /mỗi video thành một việc đăng/);
+  assert.match(WF.row(store.rows.get(v.id), Date.now()).action, /mỗi video thành một việc bàn giao/);
   await eng.boss.approve(v.id);
   await eng.tick(); await eng.idle();
   const parent = store.rows.get(v.id);
@@ -86,7 +124,14 @@ test("worker: duyệt video → phòng tách tạo đúng số việc, chạy ti
   assert.equal(kids[0].room, "viet-content", "kết quả giả không có caption → viết content trước");
   assert.ok(WF.approved(kids[0]) && !WF.needsApproval(kids[0]), "việc con đi tiếp, không bắt duyệt để làm lại");
   assert.deepEqual(kids[0].outputs["edit-video"].files.map((f) => f.name).sort(), ["clip.mp4", "clip_cover.jpg", "clip_preview.mp4"]);
-  // Chạy lại phòng tách (vd. worker tắt giữa chừng) → không tạo trùng.
+  assert.equal(kids[0].outputs._ban_giao.caption, null, "chưa có caption: chờ phòng Viết content");
+  // Viết content xong → ô bàn giao; anh bấm Hoàn thành → phiếu Base (worker làm tiếp, không qua Đăng bài).
+  await eng.tick(); await eng.idle();
+  const kid = store.rows.get(kids[0].id);
+  assert.equal(kid.room, "nha-sep"); assert.equal(WF.kind(kid), "bangiao");
+  await eng.boss.approve(kid.id);
+  assert.equal(store.rows.get(kid.id).room, "phieu-base-xong"); assert.ok(store.rows.get(kid.id).outputs._ban_giao.da_dang_at);
+    // Chạy lại phòng tách (vd. worker tắt giữa chừng) → không tạo trùng.
   await store.patch(v.id, { step: 2, status: "cho" });
   await eng.tick(); await eng.idle();
   assert.equal([...store.rows.values()].filter((t) => t.outputs?._parent === v.id).length, 1);
