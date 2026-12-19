@@ -5,6 +5,7 @@
 // (Claude) lập phiếu như cũ. Không đoán Page, file hay nội dung.
 const fs = require("fs");
 const path = require("path");
+const WF = require("../../app/workflow.js");
 
 const VIDEO = /\.(mp4|mov)$/i, IMAGE = /\.(png|jpe?g|webp)$/i;
 
@@ -69,7 +70,7 @@ function buildTicket(task, meta, now = Date.now()) {
   const big = videos.filter((f) => fs.statSync(f).size >= 10 * 1048576);
   const fileList = [...videos, ...images];
   const text = [
-    `# Phiếu đăng — ${vn.slice(0, 10)} — ${task.title}`,
+    `# Phiếu đăng — ${vn.slice(0, 10)} — ${WF.fullTitle(task)}`,
     "",
     `Thương hiệu: ${task.brand}   ·   Người duyệt: Sếp   ·   Trạng thái: chờ duyệt   ·   Lập bằng code (đủ dữ liệu, không gọi Claude)`,
     "",

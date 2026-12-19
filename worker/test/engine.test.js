@@ -663,7 +663,7 @@ Em đề xuất: anh đăng nhập lại rồi bấm ✅.`, viec_moi: [], gui_ph
   const tgBefore = tgX.sent.length;
   sX.chat.push({ id: sX.chat.length + 1, ai: "sep", noi_dung: `sao #${er.id} chưa đăng vậy em`, kenh: "app", xu_ly: false });
   await engX2.appChat(); await engX2.idle();
-  assert.ok(seen27.includes("Vì sao:") && seen27.includes(`## #${er.id} Reel ưu đãi TLG`) && seen27.includes("Chưa đăng nhập Meta Business Suite") && seen27.includes("Tình hình:"), "Tony có chi tiết việc + lỗi + quy tắc tư vấn");
+  assert.ok(seen27.includes("Vì sao:") && seen27.includes(`## #${er.id} TLG · Reel ưu đãi TLG`) && seen27.includes("Chưa đăng nhập Meta Business Suite") && seen27.includes("Tình hình:"), "Tony có chi tiết việc + lỗi + quy tắc tư vấn");
   const rep27 = sX.chat.filter((m) => m.ai === "tony").pop();
   assert.ok(rep27.kenh === "app" && rep27.noi_dung.includes("Xác nhận yêu cầu") && rep27.noi_dung.includes("Giao lại") && !rep27.noi_dung.includes("99999"), "trả lời vào app, chỉ giao lại việc đang lỗi");
   assert.equal(tgX.sent.length, tgBefore, "tin trong app không gửi sang Telegram");

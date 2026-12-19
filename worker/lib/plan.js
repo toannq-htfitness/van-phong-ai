@@ -3,6 +3,7 @@
 // Bỏ / sửa những gì sai (brand lạ, quy trình không có, giờ đăng ngoài giới hạn Facebook) và ghi lại lý do.
 
 const { refOf } = require("./calendar");
+const WF = require("../../app/workflow.js");
 const MAX_ITEMS = 40;
 
 function planFlows(meta, all = false) {
@@ -43,7 +44,10 @@ function parsePlan(raw, { meta, task, now = Date.now(), allFlows = false, suffix
     }
     const due = x.han || x.due_at;
     const due_at = due && !isNaN(Date.parse(due)) ? new Date(due).toISOString() : null;
-    const brief = `${String(x.brief || x.yeu_cau || "").trim()}\n\n${suffix || `— Thuộc kế hoạch #${task.id} "${task.title}" (Sếp đã duyệt).`}`.trim();
+    // Tên đầy đủ (nếu có, khác tên ngắn) lên dòng đầu brief: phòng dùng làm tiêu đề đầu ra (quy chuẩn tên 19/12/2026).
+    const full = String((x && x.ten_day_du) || "").trim().slice(0, 300);
+    const head = full && full !== title ? `${WF.FULL_PREFIX} ${full}\n\n` : "";
+    const brief = `${head}${String(x.brief || x.yeu_cau || "").trim()}\n\n${suffix || `— Thuộc kế hoạch #${task.id} "${task.title}" (Sếp đã duyệt).`}`.trim();
     const iso = (v) => typeof v === "string" && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : null;
     const rawPrep = x.chuan_bi && typeof x.chuan_bi === "object" ? x.chuan_bi : {};
     const prep = {

@@ -152,3 +152,33 @@ test("thanh tiến độ: ước theo trung vị lượt trước cùng phòng, 
   const none = WF.runProgress({ ...run, room: "edit-video" }, past, t0 + 60e3);
   assert.equal(none.expected, 600); assert.equal(none.samples, 0); assert.equal(none.pct, 10);
 });
+
+test("quy chuẩn tên 19/12/2026: tên ngắn, brand một lần, tên dài giữ trong brief", () => {
+  assert.equal(WF.label({ id: 87, brand: "HFP", title: "HFP · HFP · Video: VJ nữ gói 12 buổi" }), "#87 HFP · Video: VJ nữ gói 12 buổi");
+  assert.equal(WF.label({ id: 5, brand: "TLG", title: "[TLG] Tony đánh giá nội dung · 19/12 (tự động)" }), "#5 TLG · Tony đánh giá nội dung · 19/12");
+  const r = WF.named({ title: "HFA · Thuần Gym #4 \"Mua thẻ rồi sao cứ hẹn mai đi tập\" (mã -12, Hoàng Bi)", brand: "HFA", brief: "Dựng video." });
+  assert.ok(r.title.split(" ").length <= 8 && !/HFA/.test(r.title), r.title);
+  assert.match(r.brief, /^Tên đầy đủ \(dùng làm tiêu đề đầu ra\): Thuần Gym #4 .*Hoàng Bi\)\n\nDựng video\.$/);
+  assert.equal(WF.fullTitle(r), "Thuần Gym #4 \"Mua thẻ rồi sao cứ hẹn mai đi tập\" (mã -12, Hoàng Bi)");
+  const ok = WF.named({ title: "Web: gym cho người tiểu đường", brand: "HFP", brief: "x" });
+  assert.deepEqual([ok.title, ok.brief], ["Web: gym cho người tiểu đường", "x"], "tên đúng chuẩn giữ nguyên");
+  assert.equal(WF.named({ title: "Video: Hip Thrust (2/4)", brand: "HFP" }).title, "Video: Hip Thrust (2/4)", "giữ số thứ tự");
+  const again = WF.named(r);
+  assert.equal(again.brief, r.brief, "không chèn tên đầy đủ hai lần");
+});
+
+test("báo cáo 3 nhóm, mỗi việc 1 dòng, tối đa 10 dòng, việc kẹt luôn có chỗ", () => {
+  const base = (id, extra) => ({ id, brand: "HFP", title: `Web: bài ${id}`, pipeline: ["viet-web", "nha-sep"], step: 0, room: "viet-web", urgency: 3, ...extra });
+  const tasks = [
+    ...Array.from({ length: 12 }, (_, i) => WF.hold(base(i + 1, {}))),
+    base(50, { status: "dang-lam" }),
+    base(60, { status: "loi", last_error: "Business Suite đòi đăng nhập lại" }),
+  ];
+  const rep = WF.report(tasks, now, { roomName: (k) => ({ "viet-web": "Viết web" })[k] || k });
+  assert.deepEqual(rep.groups.map((g) => g.name), ["Cần anh duyệt", "Đang làm", "Kẹt"]);
+  assert.equal(rep.shown, 10); assert.equal(rep.rest, 4);
+  assert.equal(rep.groups[2].lines.length, 1, "việc kẹt không bị đẩy ra ngoài");
+  assert.match(rep.groups[2].lines[0].text, /^#60 HFP · Web: bài 60 — lỗi: Business Suite/);
+  assert.match(rep.groups[0].lines[0].text, /^#\d+ HFP · Web: bài \d+ — duyệt để làm/);
+  assert.ok(rep.groups.flatMap((g) => g.lines).every((x) => !x.text.includes("\n")));
+});
