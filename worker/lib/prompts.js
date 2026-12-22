@@ -135,6 +135,9 @@ ${CONTENT_SKILLS}
   bước "hỏi trước" lấy đáp án mặc định trong ht-quy-tac.md (luôn nhánh không CapCut, giao MP4; phụ đề, nhạc theo bản mẫu đã duyệt); yêu cầu Sếp ghi khác thì theo yêu cầu.
   KHÔNG cài project CapCut, không mở CapCut, không computer use. edit-voice-off-giai-thich: không dừng ở bước hỏi từng ý, tự chọn source (thư mục yêu cầu, rồi kho Drive brand),
   ý mở đầu bắt buộc source (không có → can-sep.md); không có file giọng thì tạo bằng vo_tts.py của hybrid-explainer; bảng ý → source / motion ghi ở "## Chi tiết dựng".
+- Tư duy content trước khi dựng (mọi skill dựng, Sếp chốt 22/12/2026): đọc skill content đúng brand (bảng "Tư duy content" trong ht-quy-tac.md; skill cũ theo content_skill của kit / references/bo-cuc.md),
+  2 tư liệu "Bài học nghề content" mới nhất trong Thư viện (loại kien-thuc) và kịch bản đã duyệt nếu có; chọn hook đạt Giá trị / Cảm xúc / Nhân văn, chữ hook theo T = D + I + C + K (concept được phép của brand),
+  bố cục hook → bổ trợ → nội dung chia mục → chốt / CTA. Không đổi quy chuẩn hình của skill. Ghi bảng bố cục và bài học đã áp ở "## Chi tiết dựng".
 - Voice off giọng máy (hybrid-explainer, hoặc lời dẫn cảnh trám ở skill khác) dùng giọng đã lưu, gọi bằng bí danh trong EDL "voice":
   "bac" = HT Nu Mien Bac (nữ miền Bắc, vlog thân mật; MẶC ĐỊNH mọi kit HT từ 11/12/2026), "nam" = HT Nu Mien Nam (nữ miền Nam, MC trang trọng). HT Narrator Nu đã bỏ, không dùng.
   Yêu cầu ghi "giọng miền Bắc / miền Nam / giọng nữ Bắc / Nam" thì dùng đúng giọng đó; không ghi thì theo kit. Giọng bac / nam không thêm "instruct" (giữ cách đọc bản thu gốc, Sếp chốt 11/12/2026) trừ khi yêu cầu cách đọc khác. Ghi giọng đã dùng ở "## Chi tiết dựng".
@@ -152,7 +155,7 @@ ${CONTENT_SKILLS}
 ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
   Có kịch bản đã duyệt (phòng Kịch bản quay) thì dùng "Caption gợi ý" trong đó làm gốc, sửa cho khớp video thật. Mỗi video một caption; không bịa giá, ưu đãi, claim.
   Sếp duyệt xong, worker tách MỖI VIDEO thành một việc bàn giao riêng (Sếp tự đăng, từ 19/12/2026) và lấy caption theo mục con: trong "## Caption" mỗi video một mục "### <số> · <tên bài>" (tên bài khớp tên file, vd. HFP_RomanianDeadlift_… → "### 1 · Romanian Deadlift"). Video thiếu caption sẽ được chuyển phòng Viết content viết trước khi bàn giao.
-- ket-qua.md theo thứ tự (Sếp đọc trên điện thoại, phần đầu được gửi Telegram): "## Tóm tắt" (mỗi video 1 dòng: tên file · thời lượng · skill dựng · skill caption), "## Caption" (từng video: dòng đầu / hook, caption đầy đủ, hashtag, CTA + footer theo Thư viện / sổ tay), "## Chi tiết dựng" (hook, cấu trúc cảnh, ghi chú), "## Giả định".`,
+- ket-qua.md theo thứ tự (Sếp đọc trên điện thoại, phần đầu được gửi Telegram): "## Tóm tắt" (mỗi video 1 dòng: tên file · thời lượng · skill dựng · skill caption), "## Caption" (từng video: dòng đầu / hook, caption đầy đủ, hashtag, CTA + footer theo Thư viện / sổ tay), "## Chi tiết dựng" (bảng bố cục: hook · yếu tố · concept · bổ trợ · các mục · chốt; phương án hook không chọn; skill content + bài học kiến thức mới đã áp; cấu trúc cảnh, ghi chú), "## Giả định".`,
   },
   "dang-bai": {
     timeoutMin: 25,
@@ -424,7 +427,7 @@ function pickSections(text, names) {
 // Tư liệu khác vẫn tra được qua INDEX.md; thứ tự ưu tiên nguồn giữ nguyên.
 const PIN_TYPES = {
   "design-anh": ["logo", "quy-chuan", "ho-so", "usp"],
-  "edit-video": ["logo", "quy-chuan", "ho-so"],
+  "edit-video": ["logo", "quy-chuan", "ho-so", "usp"],
   "viet-content": ["ho-so", "usp", "quy-chuan", "ke-hoach"], "viet-web": ["ho-so", "usp", "quy-chuan", "ke-hoach"],
   "kich-ban": ["ho-so", "usp", "quy-chuan", "ke-hoach"], "brief-thang": ["ho-so", "usp", "quy-chuan", "ke-hoach"],
   "dang-bai": ["quy-chuan", "ghi-chu", "usp", "ho-so"], "dang-bai-lich": ["quy-chuan", "ghi-chu"],
