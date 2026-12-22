@@ -8,7 +8,7 @@ const KEYS = ["_prep", "_defer_until", "_approval", "_reuse", "_rush", "_pin"];
 const OUT_KEYS = KEYS.map((k) => `${k}:outputs->${k}`).join(",");
 const slim = (rows) => rows.map((r) => { const t = { ...r }, outputs = {}; for (const k of KEYS) { outputs[k] = t[k]; delete t[k]; } return { ...t, outputs }; });
 
-function createStore({ url, key }) {
+function createStore({ url, key, fetch = globalThis.fetch }) {
   if (!url || !key) throw new Error("Thiếu supabaseUrl hoặc supabaseServiceKey trong worker/config.json");
   // Khóa mới (sb_secret_…) chỉ gửi ở header apikey; khóa cũ dạng JWT (eyJ…) gửi thêm Authorization.
   const base = /^eyJ/.test(key) ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
@@ -24,6 +24,20 @@ function createStore({ url, key }) {
     return text ? JSON.parse(text) : null;
   }
   const q = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+
+  // Giảm egress (22/12/2026: vượt 12,76 GB / 5,5 GB của gói Free). Trước đây bảng việc Telegram mỗi phút kéo toàn văn
+  // ~120 việc (≈1,5 MB/lần, ≈2.400 lần/ngày). Nay: hỏi trước "mã + giờ sửa" (vài KB), chỉ tải toàn văn việc mới đổi,
+  // việc không đổi lấy từ bộ nhớ của worker. updated_at do trigger trong schema.sql cập nhật mỗi lần sửa nên luôn đúng.
+  const cache = new Map(); // id → bản đầy đủ gần nhất
+  const keep = (row) => { if (row && row.id != null && row.updated_at) cache.set(row.id, row); return row; };
+  const copy = (row) => (row ? JSON.parse(JSON.stringify(row)) : row);
+  async function hydrate(stamps) {
+    const need = stamps.filter((s) => cache.get(s.id)?.updated_at !== s.updated_at).map((s) => s.id);
+    for (let i = 0; i < need.length; i += 100) {
+      for (const r of await req("GET", `/rest/v1/tasks?${q({ id: `in.(${need.slice(i, i + 100).join(",")})` })}`)) keep(r);
+    }
+    return stamps.map((s) => cache.get(s.id)).filter(Boolean).map(copy);
+  }
 
   return {
     async calendarTasks(since, linkedIds = []) {
@@ -63,23 +77,24 @@ function createStore({ url, key }) {
     async claim(id) {
       const rows = await req("PATCH", `/rest/v1/tasks?${q({ id: `eq.${id}`, status: "eq.cho" })}`,
         { status: "dang-lam", locked_at: new Date().toISOString() }, { Prefer: "return=representation" });
-      return rows[0] || null;
+      return copy(keep(rows[0])) || null;
     },
     // Sửa việc; `where` thêm điều kiện (ví dụ { status: "dang-lam" }) để không ghi đè thay đổi của Sếp.
     async patch(id, fields, where = {}) {
       const filt = { id: `eq.${id}` };
       for (const [k, v] of Object.entries(where)) filt[k] = `eq.${v}`;
       const rows = await req("PATCH", `/rest/v1/tasks?${q(filt)}`, fields, { Prefer: "return=representation" });
-      return rows[0] || null;
+      return copy(keep(rows[0])) || null;
     },
     async get(id) {
-      const rows = await req("GET", `/rest/v1/tasks?${q({ id: `eq.${id}` })}`);
-      return rows[0] || null;
+      const stamps = await req("GET", `/rest/v1/tasks?${q({ select: "id,updated_at", id: `eq.${id}` })}`);
+      return (await hydrate(stamps))[0] || null;
     },
     async list(filter = {}, order = "urgency.asc,created_at.asc") {
       const f = {};
-      for (const [k, v] of Object.entries(filter)) f[k] = v;
-      return req("GET", `/rest/v1/tasks?${q({ ...f, order })}`);
+      for (const [k, v] of Object.entries(filter)) if (k !== "select") f[k] = v;
+      const stamps = await req("GET", `/rest/v1/tasks?${q({ select: "id,updated_at", ...f, order })}`);
+      return hydrate(stamps);
     },
     async listStale(minutes) {
       const cut = new Date(Date.now() - minutes * 60000).toISOString();
@@ -91,7 +106,7 @@ function createStore({ url, key }) {
     async insert(row) {
       // named(): tên việc theo quy chuẩn (ngắn, không lặp brand); tên dài chuyển vào dòng đầu brief.
       const rows = await req("POST", "/rest/v1/tasks", WF.fit(WF.named(row)), { Prefer: "return=representation" });
-      return rows[0];
+      return copy(keep(rows[0]));
     },
     // Tạo việc đúng MỘT lần theo khóa (outputs._k): chạy lại / hai lượt cùng lúc / worker dừng giữa chừng không tạo trùng.
     // Có chỉ mục unique của supabase/chong-trung.sql thì chặn được cả hai lượt chạy song song; chưa có thì vẫn kiểm tra trước khi tạo.
