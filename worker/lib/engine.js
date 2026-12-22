@@ -20,6 +20,7 @@ const { excerpt, KPI_SECTIONS } = require("./sotay");
 const { planFlows } = require("./plan");
 const SkillDrive = require("./skill-drive");
 const { createDonDuAn } = require("./don-du-an");
+const VideoDrive = require("./video-drive");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const VID = /\.(mp4|mov)$/i;
@@ -858,20 +859,11 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   // từ Drive, Supabase không tốn lưu lượng video). Ổ chưa có thì quay về "Video xuất ra" trên máy như trước.
   const videoToDrive = () => !!(cfg.videoDriveRoot && cfg.driveRoot && fs.existsSync(cfg.driveRoot));
   const exportRoot = (room) => (room === "edit-video" && videoToDrive() ? cfg.videoDriveRoot : EXPORTS[room] && cfg[EXPORTS[room].rootKey]);
-  // Thư mục video theo brand trên Drive (Sếp chốt 22/12/2026): <thuMuc>/<năm>/<tháng hoặc bộ source>/<ngày>_<chủ-đề>/.
-  // Trả null (dùng thư mục chung) khi brand chưa cấu hình hoặc thư mục EDITED của brand chưa có trên ổ đồng bộ.
+  // Thư mục video theo brand trên Drive (Sếp chốt 22/12/2026, lib/video-drive.js). null = dùng thư mục chung.
   function videoBrandDir(t, dir) {
-    const b = (cfg.videoDriveBrands || {})[String(t.brand || "").toUpperCase()];
-    if (!b || !b.thuMuc || !cfg.driveRoot) return null;
-    const base = path.join(cfg.driveRoot, ...String(b.thuMuc).split("/"));
-    if (!fs.existsSync(base)) return null;
-    const day = new Date(t.created_at || Date.now()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
-    const [nam, thang] = day.split("-");
-    const clean = (x) => String(x || "").replace(/[\\/:*?"<>|\r\n\t]+/g, " ").replace(/\s+/g, " ").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 80);
-    let bo = "";
-    try { bo = clean(fs.readFileSync(path.join(dir, "bo-source.txt"), "utf8").split(/\r?\n/).find((l) => l.trim()) || ""); } catch { /* phòng không ghi */ }
-    const con = String(b.con || "{nam}").replace(/\{nam\}/g, nam).replace(/\{thang\}/g, String(+thang)).replace(/\{bo_source\}/g, bo || "Khác");
-    return path.join(base, ...con.split("/").map(clean).filter(Boolean), `${day}_${slug(WF.fullTitle(t))}`);
+    const r = VideoDrive.brandTarget(cfg, t, dir, slug(WF.fullTitle(t)));
+    if (!r.dir && cfg.videoDriveBrands && cfg.videoDriveBrands[String(t.brand || "").toUpperCase()]) log(`  việc #${t.id}: ${r.why}, video vào thư mục chung`);
+    return r.dir;
   }
   const DRIVE_ID = /^[A-Za-z0-9_-]{20,80}$/;
   // Tra mã file Drive của video vừa chép (để app nhúng trình phát). Một lượt Claude rất ngắn, chỉ công cụ tìm file Drive.

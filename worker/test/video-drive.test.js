@@ -88,3 +88,32 @@ test("thư mục video theo brand: HFP năm/THÁNG m, HFA m-năm, TLG năm/bộ 
   assert.ok(fs.existsSync(path.join(dirOf("HFP"), "clip.mp4")));
   assert.match(path.basename(dirOf("HFP")), new RegExp(`^${day}_`));
 });
+
+test("Step Up: chọn thư mục theo loại video trên ổ Drive Step Up; chưa rõ loại thì thư mục chung", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-stepup-"));
+  const g = path.join(tmp, "G"), iDrive = path.join(tmp, "I");
+  fs.mkdirSync(g, { recursive: true });
+  // Trên Drive tên thư mục là "VIDEO " (có dấu cách cuối), cấu hình ghi "VIDEO": vẫn tìm ra.
+  for (const rel of ["MARKETING/VIDEO /BRANDING/EDITED", "MARKETING/VIDEO /KIẾN THỨC", "MARKETING/VIDEO /THÀNH QUẢ/EDITED"]) fs.mkdirSync(path.join(iDrive, ...rel.split("/")), { recursive: true });
+  const brands = { ...DEFAULTS.videoDriveBrands, STEPUP: { ...DEFAULTS.videoDriveBrands.STEPUP, o: iDrive } };
+  const cfg = { ...DEFAULTS, outputRoot: path.join(tmp, "ket-qua"), videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"),
+    agentDocsRoot: path.join(tmp, "so-tay"), driveRoot: g, videoDriveRoot: path.join(g, "Toon's Office", "Video"), videoDriveBrands: brands, driveIdLookup: false, quietHours: [0, 0] };
+  fs.mkdirSync(cfg.outputRoot);
+  const store = fakeStore();
+  const runner = async (o) => {
+    if (/VJ-THU/.test(o.prompt) && path.basename(o.cwd) === "edit-video") fs.writeFileSync(path.join(o.cwd, "loai-video.txt"), "vj\n");
+    return fakeRunner(["ok"])(o);
+  };
+  const eng = createEngine({ store, tg: fakeTg(), runner, cfg, meta: loadRooms(), log: () => {} });
+  const ids = {};
+  for (const [k, title] of [["tre", "Góc của con #7"], ["vj", "Video VJ-THU chỉ đường"], ["none", "Video không rõ loại"]]) {
+    const v = store.insert({ title, brand: "STEPUP", urgency: 1, pipeline: ["edit-video", "nha-sep"], brief: title });
+    ids[k] = v.id; await eng.tick(); await eng.idle();
+  }
+  const day = new Date(store.rows.get(ids.tre).created_at).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+  const [y, m] = day.split("-");
+  const dirOf = (k) => store.rows.get(ids[k]).outputs["edit-video"].export.dir;
+  assert.equal(path.dirname(dirOf("tre")), path.join(iDrive, "MARKETING", "VIDEO ", "THÀNH QUẢ", "EDITED", y, `THÁNG ${+m}`));
+  assert.equal(path.dirname(dirOf("vj")), path.join(iDrive, "MARKETING", "VIDEO ", "BRANDING", "EDITED", y, `THÁNG ${+m}`), "loai-video.txt quyết định");
+  assert.ok(dirOf("none").startsWith(cfg.videoDriveRoot), "chưa rõ loại: thư mục chung");
+});

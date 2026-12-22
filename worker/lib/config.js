@@ -49,14 +49,19 @@ const DEFAULTS = {
   // Thư mục trên ổ Drive đồng bộ nhận video chính của phòng Edit video: <videoDriveRoot>/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/.
   // Trống = "<driveRoot>/Toon's Office/Video". Ổ Drive chưa có thì quay về videoExportRoot trên máy như trước.
   videoDriveRoot: "",
-  // Thư mục video theo brand (Sếp chốt 22/12/2026), tính từ driveRoot: <thuMuc>/<con>/<YYYY-MM-DD>_<chủ-đề>/.
-  // {nam}, {thang} theo ngày tạo việc (giờ VN, tháng không có số 0 đầu); {bo_source} = tên bộ source phòng Edit video ghi
-  // vào bo-source.txt (TLG chia theo bộ source). Thư mục brand chưa đồng bộ về máy, hoặc brand khác (Step Up, HFI, TNGG…)
-  // thì dùng videoDriveRoot như trên.
+  // Thư mục video theo brand (Sếp chốt 22/12/2026, lib/video-drive.js): <o>/<thuMuc>/<con>/<YYYY-MM-DD>_<chủ-đề>/.
+  // o = ổ Drive (trống = driveRoot). {nam}, {thang} theo ngày tạo việc (giờ VN); {bo_source} = bo-source.txt (TLG chia theo
+  // bộ source). Step Up chia theo loại video (loai-video.txt: tre | vj | kien-thuc) trên ổ Drive của tài khoản Step Up.
+  // Thư mục brand chưa đồng bộ về máy, chưa rõ loại, hoặc brand khác (HFI, TNGG…) thì dùng videoDriveRoot.
   videoDriveBrands: {
     HFP: { thuMuc: "[HT Fitness] Marketing/HFP/VIDEO/EDITED", con: "{nam}/THÁNG {thang}" },
     HFA: { thuMuc: "[HT Fitness] Marketing/HFA/VIDEO/EDITED", con: "{nam}/{thang}-{nam}" },
     TLG: { thuMuc: "[HT Fitness] Marketing/THE LEGEND GYM/VIDEO/EDITED", con: "{nam}/{bo_source}" },
+    STEPUP: { o: "I:/Drive của tôi", con: "{nam}/THÁNG {thang}", loai: {
+      vj: { thuMuc: "MARKETING/VIDEO/BRANDING/EDITED" },
+      "kien-thuc": { thuMuc: "MARKETING/VIDEO/KIẾN THỨC" },
+      tre: { thuMuc: "MARKETING/VIDEO/THÀNH QUẢ/EDITED" },
+    } },
   },
   // Tra mã file Drive của video để app nhúng trình phát: một lượt Claude rất ngắn (model haiku, chỉ công cụ tìm file
   // Google Drive) khi file đã đồng bộ lên Drive, thử tối đa 8 lần, 5 phút một lần. false = tắt, app chỉ hiện nút mở Drive.

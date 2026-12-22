@@ -94,7 +94,7 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
   const roots = [cfg.outputRoot, cfg.videoExportRoot, cfg.imageExportRoot].filter(Boolean);
   // Ổ Drive đồng bộ: không bao giờ xóa gì ở đây (xóa là mất trên Drive).
   const guard = [cfg.driveRoot, ...(cfg.donDuAnGiuO || ["G:/", "H:/", "I:/"])].filter(Boolean);
-  const driveDirs = () => [...(cfg.donDuAnDrive || [cfg.driveRoot && path.join(cfg.driveRoot, "[HT Fitness] Marketing")]), cfg.videoDriveRoot].filter(Boolean);
+  const driveDirs = () => [...(cfg.donDuAnDrive || [cfg.driveRoot && path.join(cfg.driveRoot, "[HT Fitness] Marketing")]), cfg.videoDriveRoot, ...require("./video-drive").brandBases(cfg)].filter(Boolean);
   let drive = null, driveAt = 0;
   return async function donDuAn() {
     let st = null;
