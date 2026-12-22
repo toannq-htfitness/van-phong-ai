@@ -56,3 +56,35 @@ test("mã Drive lạ (không đúng dạng) thì bỏ qua; tối đa 8 lần th�
   assert.equal(d.files[0].id, undefined);
   assert.equal(d.tries, 8);
 });
+
+test("thư mục video theo brand: HFP năm/THÁNG m, HFA m-năm, TLG năm/bộ source, brand khác dùng thư mục chung", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-brand-"));
+  const drive = path.join(tmp, "G");
+  const mkd = (rel) => fs.mkdirSync(path.join(drive, ...rel.split("/")), { recursive: true });
+  mkd("[HT Fitness] Marketing/HFP/VIDEO/EDITED"); mkd("[HT Fitness] Marketing/HFA/VIDEO/EDITED"); mkd("[HT Fitness] Marketing/THE LEGEND GYM/VIDEO/EDITED");
+  const cfg = { ...DEFAULTS, outputRoot: path.join(tmp, "ket-qua"), videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"),
+    agentDocsRoot: path.join(tmp, "so-tay"), driveRoot: drive, videoDriveRoot: path.join(drive, "Toon's Office", "Video"), driveIdLookup: false, quietHours: [0, 0] };
+  fs.mkdirSync(cfg.outputRoot);
+  const store = fakeStore();
+  const runner = async (o) => {
+    if (/TLG/.test(o.prompt) && path.basename(o.cwd) === "edit-video") fs.writeFileSync(path.join(o.cwd, "bo-source.txt"), "Tập lưng TLG (Tiên Hoàng: Duy/Phúc)\n");
+    return fakeRunner(["ok"])(o);
+  };
+  const eng = createEngine({ store, tg: fakeTg(), runner, cfg, meta: loadRooms(), log: () => {} });
+  const ids = {};
+  for (const brand of ["HFP", "HFA", "TLG", "STEPUP"]) {
+    const v = store.insert({ title: `Video ${brand}`, brand, urgency: 1, pipeline: ["edit-video", "nha-sep"], brief: `brand ${brand}` });
+    ids[brand] = v.id;
+    await eng.tick(); await eng.idle();
+  }
+  const day = new Date(store.rows.get(ids.HFP).created_at).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+  const [y, m] = day.split("-"), mm = String(+m);
+  const dirOf = (b) => store.rows.get(ids[b]).outputs["edit-video"].export.dir;
+  const MK = path.join(drive, "[HT Fitness] Marketing");
+  assert.equal(path.dirname(dirOf("HFP")), path.join(MK, "HFP", "VIDEO", "EDITED", y, `THÁNG ${mm}`));
+  assert.equal(path.dirname(dirOf("HFA")), path.join(MK, "HFA", "VIDEO", "EDITED", y, `${mm}-${y}`));
+  assert.equal(path.dirname(dirOf("TLG")), path.join(MK, "THE LEGEND GYM", "VIDEO", "EDITED", y, "Tập lưng TLG (Tiên Hoàng Duy Phúc)"), "tên bộ source bỏ ký tự cấm");
+  assert.ok(dirOf("STEPUP").startsWith(cfg.videoDriveRoot), "brand chưa có thư mục: dùng thư mục chung");
+  assert.ok(fs.existsSync(path.join(dirOf("HFP"), "clip.mp4")));
+  assert.match(path.basename(dirOf("HFP")), new RegExp(`^${day}_`));
+});

@@ -70,12 +70,13 @@ const EXPORTS = {
 };
 const EXPORT_ROOMS = new Set(Object.keys(EXPORTS));
 let upSeq = 0; // số thứ tự lượt tải lên trong phiên worker (hai lượt cùng mili-giây vẫn khác thư mục)
-function exportOutput(room, root, t, dir, prev) {
+function exportOutput(room, root, t, dir, prev, outDir = null) {
   const spec = EXPORTS[room];
   const day = new Date(t.created_at || Date.now()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
-  const out = path.join(root, spec.folder(day, t));
+  const out = outDir || path.join(root, spec.folder(day, t));
   fs.mkdirSync(out, { recursive: true });
-  for (const f of (prev && prev.files) || []) { try { fs.unlinkSync(path.join(out, f)); } catch { /* đã xóa */ } }
+  // Bản của lượt trước: xóa đúng nơi nó nằm (thư mục cũ có thể khác, vd. TLG đổi tên bộ source khi dựng lại).
+  for (const f of (prev && prev.files) || []) { try { fs.unlinkSync(path.join(prev.dir || out, f)); } catch { /* đã xóa */ } }
   const files = [];
   for (const name of fs.readdirSync(dir)) {
     const p = path.join(dir, name);
@@ -609,7 +610,8 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       const exRoot = EXPORTS[room] && exportRoot(room);
       if (exRoot) {
         try {
-          exported = exportOutput(room, exRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export); log(`  thành phẩm → ${exported.dir}`);
+          const brandDir = room === "edit-video" && videoToDrive() ? videoBrandDir(t, dir) : null;
+          exported = exportOutput(room, exRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export, brandDir); log(`  thành phẩm → ${exported.dir}`);
           if (room === "edit-video" && videoToDrive()) exported.drive = true;
         }
         catch (e) { log(`  không chép được thành phẩm vào ${exRoot}: ${e.message}`); }
@@ -856,6 +858,21 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   // từ Drive, Supabase không tốn lưu lượng video). Ổ chưa có thì quay về "Video xuất ra" trên máy như trước.
   const videoToDrive = () => !!(cfg.videoDriveRoot && cfg.driveRoot && fs.existsSync(cfg.driveRoot));
   const exportRoot = (room) => (room === "edit-video" && videoToDrive() ? cfg.videoDriveRoot : EXPORTS[room] && cfg[EXPORTS[room].rootKey]);
+  // Thư mục video theo brand trên Drive (Sếp chốt 22/12/2026): <thuMuc>/<năm>/<tháng hoặc bộ source>/<ngày>_<chủ-đề>/.
+  // Trả null (dùng thư mục chung) khi brand chưa cấu hình hoặc thư mục EDITED của brand chưa có trên ổ đồng bộ.
+  function videoBrandDir(t, dir) {
+    const b = (cfg.videoDriveBrands || {})[String(t.brand || "").toUpperCase()];
+    if (!b || !b.thuMuc || !cfg.driveRoot) return null;
+    const base = path.join(cfg.driveRoot, ...String(b.thuMuc).split("/"));
+    if (!fs.existsSync(base)) return null;
+    const day = new Date(t.created_at || Date.now()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+    const [nam, thang] = day.split("-");
+    const clean = (x) => String(x || "").replace(/[\\/:*?"<>|\r\n\t]+/g, " ").replace(/\s+/g, " ").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 80);
+    let bo = "";
+    try { bo = clean(fs.readFileSync(path.join(dir, "bo-source.txt"), "utf8").split(/\r?\n/).find((l) => l.trim()) || ""); } catch { /* phòng không ghi */ }
+    const con = String(b.con || "{nam}").replace(/\{nam\}/g, nam).replace(/\{thang\}/g, String(+thang)).replace(/\{bo_source\}/g, bo || "Khác");
+    return path.join(base, ...con.split("/").map(clean).filter(Boolean), `${day}_${slug(WF.fullTitle(t))}`);
+  }
   const DRIVE_ID = /^[A-Za-z0-9_-]{20,80}$/;
   // Tra mã file Drive của video vừa chép (để app nhúng trình phát). Một lượt Claude rất ngắn, chỉ công cụ tìm file Drive.
   // Chạy 5 phút một lần cho việc đang chờ duyệt mà video chưa có mã; tối đa 8 lần mỗi việc (file lớn cần thời gian đồng bộ).

@@ -49,6 +49,15 @@ const DEFAULTS = {
   // Thư mục trên ổ Drive đồng bộ nhận video chính của phòng Edit video: <videoDriveRoot>/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/.
   // Trống = "<driveRoot>/Toon's Office/Video". Ổ Drive chưa có thì quay về videoExportRoot trên máy như trước.
   videoDriveRoot: "",
+  // Thư mục video theo brand (Sếp chốt 22/12/2026), tính từ driveRoot: <thuMuc>/<con>/<YYYY-MM-DD>_<chủ-đề>/.
+  // {nam}, {thang} theo ngày tạo việc (giờ VN, tháng không có số 0 đầu); {bo_source} = tên bộ source phòng Edit video ghi
+  // vào bo-source.txt (TLG chia theo bộ source). Thư mục brand chưa đồng bộ về máy, hoặc brand khác (Step Up, HFI, TNGG…)
+  // thì dùng videoDriveRoot như trên.
+  videoDriveBrands: {
+    HFP: { thuMuc: "[HT Fitness] Marketing/HFP/VIDEO/EDITED", con: "{nam}/THÁNG {thang}" },
+    HFA: { thuMuc: "[HT Fitness] Marketing/HFA/VIDEO/EDITED", con: "{nam}/{thang}-{nam}" },
+    TLG: { thuMuc: "[HT Fitness] Marketing/THE LEGEND GYM/VIDEO/EDITED", con: "{nam}/{bo_source}" },
+  },
   // Tra mã file Drive của video để app nhúng trình phát: một lượt Claude rất ngắn (model haiku, chỉ công cụ tìm file
   // Google Drive) khi file đã đồng bộ lên Drive, thử tối đa 8 lần, 5 phút một lần. false = tắt, app chỉ hiện nút mở Drive.
   driveIdLookup: true,
@@ -70,7 +79,7 @@ const DEFAULTS = {
 function loadConfig(file = path.join(ROOT, "config.json")) {
   if (!fs.existsSync(file)) return null;
   const user = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
-  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) }, thuKy: { ...DEFAULTS.thuKy, ...(user.thuKy || {}) }, roomModels: { ...DEFAULTS.roomModels, ...(user.roomModels || {}) }, briefFolders: { ...DEFAULTS.briefFolders, ...(user.briefFolders || {}) }, hanMuc: { ...DEFAULTS.hanMuc, ...(user.hanMuc || {}) }, luuLuong: { ...DEFAULTS.luuLuong, ...(user.luuLuong || {}) } };
+  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) }, thuKy: { ...DEFAULTS.thuKy, ...(user.thuKy || {}) }, roomModels: { ...DEFAULTS.roomModels, ...(user.roomModels || {}) }, briefFolders: { ...DEFAULTS.briefFolders, ...(user.briefFolders || {}) }, hanMuc: { ...DEFAULTS.hanMuc, ...(user.hanMuc || {}) }, luuLuong: { ...DEFAULTS.luuLuong, ...(user.luuLuong || {}) }, videoDriveBrands: { ...DEFAULTS.videoDriveBrands, ...(user.videoDriveBrands || {}) } };
   cfg.outputRoot = path.resolve(ROOT, cfg.outputRoot);
   cfg.libraryRoot = path.resolve(ROOT, cfg.libraryRoot);
   if (cfg.videoExportRoot) cfg.videoExportRoot = path.resolve(ROOT, cfg.videoExportRoot);

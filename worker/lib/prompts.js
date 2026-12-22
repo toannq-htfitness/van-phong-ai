@@ -136,7 +136,8 @@ ${CONTENT_SKILLS}
 - Video từ buổi quay (yêu cầu ghi "buổi quay …" hoặc có kịch bản của phòng Kịch bản quay ở "Kết quả các phòng trước"): tìm footage trong kho Drive theo ngày quay / cơ sở, dựng bám kịch bản Sếp đã duyệt. Chưa thấy footage (chưa quay hoặc chưa tải lên) → can-sep.md: "Sau buổi quay <thứ, ngày> anh gửi link thư mục footage".
 - Skill báo thiếu công cụ (check_env) → ghi can-sep.md liệt kê công cụ thiếu và lệnh cài, không tự cài.
 - Thành phẩm (.mp4, .srt, ảnh bìa _cover.jpg) render thẳng vào thư mục làm việc, đặt tên theo chuẩn của skill (<BRAND>_<ChuDe>_<YYYYMMDD>), không dấu; file tạm để trong thư mục con _tam/.
-  Worker sẽ tự chép thành phẩm và ket-qua.md (thành PHIEU-DUYET.md) vào thư mục video trên Google Drive (Toon's Office/Video/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/) để Sếp xem, duyệt và đăng từ đó. Bạn không tự chép.
+  Worker sẽ tự chép thành phẩm và ket-qua.md (thành PHIEU-DUYET.md) vào thư mục video trên Google Drive (HFP, HFA: <brand>/VIDEO/EDITED/<năm>/<tháng>/; TLG: THE LEGEND GYM/VIDEO/EDITED/<năm>/<bộ source>/; brand khác: Toon's Office/Video/) để Sếp xem, duyệt và đăng từ đó. Bạn không tự chép.
+- Việc TLG: ghi tên bộ source đã dựng vào file bo-source.txt (một dòng) trong thư mục làm việc, đúng tên thư mục footage trên Drive mà bạn đã dùng (vd. "Tập lưng TLG (Tiên Hoàng, Duy Phúc, Gia Huy)"); footage lấy từ nhiều thư mục thì ghi tên thư mục chung của buổi quay. Worker dùng tên này làm thư mục con trên Drive.
 - Mỗi video chỉ xuất MỘT bản chính (Sếp chốt 22/12/2026): KHÔNG làm bản xem trước <tên>_preview.mp4 hay bản nhẹ riêng, kể cả khi skill dựng có bước xuất preview (bỏ qua bước đó). Sếp xem bản chính trên Drive.
 - CAPTION đi kèm (bắt buộc, Sếp duyệt video và caption cùng lúc): viết sau khi dựng xong, bám đúng lời thoại / nội dung video thật (đọc .srt), hook caption khớp hook video.
 ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
