@@ -991,7 +991,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     if (now() - lastClean >= 15 * 60000) { lastClean = now(); try { await cleanPreviews(); } catch (e) { log(`[dọn preview] ${e.message}`); } }
     if (!tg.enabled) return;
     const list = await store.list({ status: "eq.cho-sep" });
-    await announceNew(list);
+    // Bảng việc chỉ cập nhật MỘT lần mỗi lượt (cuối hàm); trước đây gọi hai lần mỗi phút = gấp đôi lưu lượng.
     for (const t of list) {
       const r = summary(t);
       const urgent = !r.waitingShoot && (r.alert || t.urgency === 1 || (r.next && Date.parse(r.next) - now() <= 2 * 3600e3));

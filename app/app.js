@@ -655,10 +655,12 @@ function renderSheet() {
     const url = await api.imageUrl(el.dataset.ticketStorage); if (url) el.href = url; else el.textContent += " (chưa mở được, xem bản PC)";
   });
   // Video chỉ tải khi anh bấm xem: mở chi tiết việc không còn kéo video từ Supabase (lưu lượng gói Free).
+  // Tải một lần rồi giữ trong máy (cachedVideo): xem lại, tua, mở lại app không tải lại từ Supabase.
   $("#sheetBody").querySelectorAll("[data-play]").forEach((b) => b.addEventListener("click", async () => {
     const v = b.parentElement.querySelector("video[data-vid]"); if (!v) return;
-    b.disabled = true;
-    const url = await api.imageUrl(v.dataset.vid);
+    b.disabled = true; b.textContent = "Đang tải video…";
+    const kept = await cachedVideo(v.dataset.vid);
+    const url = kept === null ? await api.imageUrl(v.dataset.vid) : kept;
     if (!url) { b.replaceWith(Object.assign(document.createElement("div"), { className: "files", textContent: "Bản preview đã xóa sau khi duyệt hoặc chưa tải lên — xem trên Telegram hoặc bản trên PC." })); return; }
     b.hidden = true; v.hidden = false; v.src = url; v.play().catch(() => {});
   }));
@@ -675,6 +677,28 @@ function render() {
   document.querySelectorAll(".view").forEach((v) => { v.hidden = v.dataset.view !== tab; });
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   if (openId) renderSheet();
+}
+
+// Video preview giữ trong máy (Cache Storage "vp-video", tối đa VID_KEEP video gần nhất). 21/12/2026 một preview ~15 MB
+// bị tải 5–9 lần (mỗi lần xem / tua là một lượt tải từ Supabase) ≈ 200 MB/ngày. Trả "" khi không có file trên app,
+// null khi máy không giữ được (trình duyệt cũ, đầy bộ nhớ…) để xem thẳng như trước.
+const VID_CACHE = "vp-video", VID_KEEP = 8;
+async function cachedVideo(path) {
+  if (!path || typeof caches === "undefined") return null;
+  let blob = null;
+  try {
+    const c = await caches.open(VID_CACHE), key = new Request(new URL("__vid/" + encodeURIComponent(path), location.href).href);
+    const hit = await c.match(key);
+    if (hit) return URL.createObjectURL(await hit.blob());
+    const url = await api.imageUrl(path); if (!url) return "";
+    const res = await fetch(url); if (!res.ok) return res.status === 400 || res.status === 404 ? "" : null;
+    blob = await res.blob();
+    try {
+      await c.put(key, new Response(blob, { headers: { "Content-Type": res.headers.get("Content-Type") || "video/mp4" } }));
+      const ks = await c.keys(); for (const k of ks.slice(0, Math.max(0, ks.length - VID_KEEP))) await c.delete(k);
+    } catch { /* đầy bộ nhớ: vẫn xem được bản vừa tải */ }
+    return URL.createObjectURL(blob);
+  } catch { return blob ? URL.createObjectURL(blob) : null; }
 }
 
 // Giảm lưu lượng Supabase: thường chỉ tải các việc vừa đổi (theo updated_at), 10 phút tải đủ một lần
