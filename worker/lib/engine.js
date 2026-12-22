@@ -20,10 +20,13 @@ const { excerpt, KPI_SECTIONS } = require("./sotay");
 const { planFlows } = require("./plan");
 const SkillDrive = require("./skill-drive");
 const { createDonDuAn } = require("./don-du-an");
+const VideoDrive = require("./video-drive");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const VID = /\.(mp4|mov)$/i;
 const isPreviewVid = (name) => /_preview\.(mp4|mov)$/i.test(name);
+// Link xem video trên Drive: có mã file thì mở thẳng file, chưa có thì mở ô tìm kiếm Drive theo tên file.
+const driveUrl = (f) => (f.id ? `https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view` : `https://drive.google.com/drive/search?q=${encodeURIComponent(`"${f.name}"`)}`);
 // File phòng vừa làm ra ở lượt này: sửa sau lúc nhận việc (trừ 1 phút lệch giờ). Lượt không ghi file mới nào
 // (dùng lại kết quả) thì coi tất cả là của lượt này như trước.
 function newOfRun(list, started) {
@@ -68,16 +71,19 @@ const EXPORTS = {
 };
 const EXPORT_ROOMS = new Set(Object.keys(EXPORTS));
 let upSeq = 0; // số thứ tự lượt tải lên trong phiên worker (hai lượt cùng mili-giây vẫn khác thư mục)
-function exportOutput(room, root, t, dir, prev) {
+function exportOutput(room, root, t, dir, prev, outDir = null) {
   const spec = EXPORTS[room];
   const day = new Date(t.created_at || Date.now()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
-  const out = path.join(root, spec.folder(day, t));
+  const out = outDir || path.join(root, spec.folder(day, t));
   fs.mkdirSync(out, { recursive: true });
-  for (const f of (prev && prev.files) || []) { try { fs.unlinkSync(path.join(out, f)); } catch { /* đã xóa */ } }
+  // Bản của lượt trước: xóa đúng nơi nó nằm (thư mục cũ có thể khác, vd. TLG đổi tên bộ source khi dựng lại).
+  for (const f of (prev && prev.files) || []) { try { fs.unlinkSync(path.join(prev.dir || out, f)); } catch { /* đã xóa */ } }
   const files = [];
   for (const name of fs.readdirSync(dir)) {
     const p = path.join(dir, name);
     if (!spec.file.test(name) || name.startsWith("_") || !fs.statSync(p).isFile()) continue;
+    // Video: chỉ một bản chính (22/12/2026), bản _preview cũ (nếu skill vẫn xuất) không chép sang thư mục thành phẩm / Drive.
+    if (room === "edit-video" && spec.preview.test(name)) continue;
     fs.copyFileSync(p, path.join(out, name)); files.push(name);
   }
   const res = path.join(dir, "ket-qua.md");
@@ -595,16 +601,20 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
         }
         // Video preview của lượt này lên app để Sếp xem (15/12/2026). Lưu lượng chỉ tính khi Sếp bấm ▶ Xem video
         // (app tải lúc bấm, preload none). Bản quá previewUploadMaxMb (mặc định 15 MB) thì Sếp xem qua Telegram / PC.
-        if (upPrev.has(name) && fs.statSync(p).size <= (cfg.previewUploadMaxMb ?? 15) * 1048576) {
+        if (!videoToDrive() && (cfg.previewUploadMaxMb ?? 0) > 0 && upPrev.has(name) && fs.statSync(p).size <= cfg.previewUploadMaxMb * 1048576) {
           try { f.storage = await store.upload(`${upDir}/${name}`, fs.readFileSync(p), /\.mov$/i.test(name) ? "video/quicktime" : "video/mp4"); }
           catch (e) { log(`  không tải được preview ${name}: ${e.message}`); }
         }
         files.push(f);
       }
       let exported = null;
-      const exRoot = EXPORTS[room] && cfg[EXPORTS[room].rootKey];
+      const exRoot = EXPORTS[room] && exportRoot(room);
       if (exRoot) {
-        try { exported = exportOutput(room, exRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export); log(`  thành phẩm → ${exported.dir}`); }
+        try {
+          const brandDir = room === "edit-video" && videoToDrive() ? videoBrandDir(t, dir) : null;
+          exported = exportOutput(room, exRoot, t, dir, t.outputs && t.outputs[room] && t.outputs[room].export, brandDir); log(`  thành phẩm → ${exported.dir}`);
+          if (room === "edit-video" && videoToDrive()) exported.drive = true;
+        }
         catch (e) { log(`  không chép được thành phẩm vào ${exRoot}: ${e.message}`); }
       }
       // Cập nhật skill xong: đẩy bản mới lên MỘT thư mục Drive thống nhất, ghi đè bản cũ (skill-drive.js).
@@ -637,7 +647,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
           } catch (e) { log(`[phiếu] không lưu được tệp riêng tư: ${e.message}`); }
         }
       }
-      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(reusable ? { input_key: keyIn } : {}), ...(posts ? { posts } : {}), ...(phieu ? { phieu, ticket_schema: 1, ticket_files: ticketFiles } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}), ...(skillDrive ? { skill_drive: skillDrive } : {}) } };
+      const outputs = { ...(t.outputs || {}), [room]: { text, summary: r.summary, files, ...(reusable ? { input_key: keyIn } : {}), ...(posts ? { posts } : {}), ...(phieu ? { phieu, ticket_schema: 1, ticket_files: ticketFiles } : {}), ...(r.code ? { lap_bang: "code" } : {}), ...(room === "dang-bai" ? { lich: t.lich_dang || null } : {}), at: new Date(now()).toISOString(), secs: r.secs, costUsd: r.costUsd, ...(r.tokens ? { tokens: r.tokens } : {}), ...(exported ? { export: exported } : {}), ...(exported && exported.drive ? { drive: { dir: exported.dir, files: exported.files.filter((n) => VID.test(n)).map((name) => ({ name })), tries: 0 } } : {}), ...(skillDrive ? { skill_drive: skillDrive } : {}) } };
       // Video chưa có caption: phòng Viết content viết xong → điền caption vào nguyên liệu bàn giao Sếp tự đăng.
       if (room === "viet-content" && outputs._ban_giao) {
         const c = approvedCaption({ "viet-content": { text } });
@@ -844,6 +854,48 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     } finally { recurringBusy = false; }
   }
 
+  // ---- Video chính lên Drive (22/12/2026) ----
+  // Ổ Drive đồng bộ có thì thành phẩm video vào <videoDriveRoot>/<ngày>_<BRAND>_<chủ-đề>/ (bản gốc ở lại Drive, app phát
+  // từ Drive, Supabase không tốn lưu lượng video). Ổ chưa có thì quay về "Video xuất ra" trên máy như trước.
+  const videoToDrive = () => !!(cfg.videoDriveRoot && cfg.driveRoot && fs.existsSync(cfg.driveRoot));
+  const exportRoot = (room) => (room === "edit-video" && videoToDrive() ? cfg.videoDriveRoot : EXPORTS[room] && cfg[EXPORTS[room].rootKey]);
+  // Thư mục video theo brand trên Drive (Sếp chốt 22/12/2026, lib/video-drive.js). null = dùng thư mục chung.
+  function videoBrandDir(t, dir) {
+    const r = VideoDrive.brandTarget(cfg, t, dir, slug(WF.fullTitle(t)));
+    if (!r.dir && cfg.videoDriveBrands && cfg.videoDriveBrands[String(t.brand || "").toUpperCase()]) log(`  việc #${t.id}: ${r.why}, video vào thư mục chung`);
+    return r.dir;
+  }
+  const DRIVE_ID = /^[A-Za-z0-9_-]{20,80}$/;
+  // Tra mã file Drive của video vừa chép (để app nhúng trình phát). Một lượt Claude rất ngắn, chỉ công cụ tìm file Drive.
+  // Chạy 5 phút một lần cho việc đang chờ duyệt mà video chưa có mã; tối đa 8 lần mỗi việc (file lớn cần thời gian đồng bộ).
+  async function driveIds() {
+    if (cfg.driveIdLookup === false || !store.list) return;
+    const list = await store.list({ status: "in.(cho,cho-sep,dang-lam)" });
+    for (const t of list) {
+      for (const room of Object.keys(t.outputs || {})) {
+        const o = t.outputs[room], d = o && o.drive;
+        if (!d || !Array.isArray(d.files) || d.files.every((f) => f.id) || (d.tries || 0) >= 8) continue;
+        if (d.last && now() - Date.parse(d.last) < 5 * 60000) continue;
+        const want = d.files.filter((f) => !f.id).map((f) => f.name);
+        const prompt = `Chỉ dùng công cụ tìm file Google Drive (search_files). Với MỖI tên file dưới đây, tìm đúng file video có tiêu đề trùng hoàn toàn (query: title = '<tên>' and trashed = false), lấy bản sửa gần nhất nếu có nhiều bản. Không mở, không tải, không sửa file nào.
+Trả lời DUY NHẤT một dòng JSON dạng {"<tên file>": "<mã file Drive>"}; tên nào chưa thấy thì bỏ ra khỏi JSON.
+Tên file:
+${want.map((n) => `- ${n}`).join("\n")}`;
+        const r = await runOne({ prompt, tony: true, cwd: cfg.outputRoot, timeoutMin: 3, model: cfg.driveIdModel || "haiku", extraDirs: [], chrome: false, tools: ["mcp__claude_ai_Google_Drive__search_files"] });
+        record(r, t.id, "tra-ma-drive", t);
+        let found = {};
+        try { const m = /\{[\s\S]*\}/.exec(r.text || ""); found = m ? JSON.parse(m[0]) : {}; } catch { found = {}; }
+        const files = d.files.map((f) => (!f.id && typeof found[f.name] === "string" && DRIVE_ID.test(found[f.name]) ? { ...f, id: found[f.name] } : f));
+        const full = await store.get(t.id);
+        if (!full || !full.outputs || !full.outputs[room] || !full.outputs[room].drive) continue;
+        const nd = { ...full.outputs[room].drive, files, tries: (d.tries || 0) + 1, last: new Date(now()).toISOString() };
+        await store.patch(t.id, { outputs: { ...full.outputs, [room]: { ...full.outputs[room], drive: nd } } }, guard(full)).catch(() => {});
+        if (files.some((f, i) => f.id && !d.files[i].id)) log(`  việc #${t.id}: đã có mã Drive cho ${files.filter((f) => f.id).map((f) => f.name).join(", ")}`);
+        if (r.limited) return; // hết hạn mức: để lượt sau
+      }
+    }
+  }
+
   // ---- Dọn dung lượng PC khi việc xong (Sếp 19/12/2026, lib/don-du-an.js) ----
   // Thư mục của một việc: thư mục làm việc (tên kết thúc bằng _<mã việc>) + thư mục thành phẩm nằm ngay dưới
   // "Video xuất ra" / "Ảnh final". Không trả đường dẫn nào khác.
@@ -918,6 +970,8 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     const where = o.export?.dir ? `\nBản đầy đủ trên PC: ${esc(o.export.dir)}` : "";
     const miss = m.vids > m.sent ? `\n⚠ ${m.vids - m.sent} video quá 49 MB, Telegram không nhận — xem trên PC hoặc app.` : "";
     const buttons = [[{ text: `#${r.id} Duyệt đầu ra`, callback_data: `ok:${r.id}:${r.gate}` }, { text: "Yêu cầu sửa", callback_data: `sua:${r.id}:${r.gate}` }], [detailBtn(r)]];
+    const dv = o.drive && o.drive.files && o.drive.files[0];
+    if (dv) buttons.push([{ text: "Xem bản chính trên Drive", url: driveUrl(dv) }]);
     await tg.send(`Xem xong bấm duyệt — duyệt thì worker xóa bản preview trong máy, giữ bản đầy đủ.${where}${miss}`, buttons);
     await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t)).catch(() => {});
   }
@@ -968,15 +1022,41 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
     for (const t of list) await backfillPreview(t).catch((e) => log(`  không tải được preview #${t.id}: ${e.message}`));
   }
 
+  // Dọn một lần mọi video preview cũ còn trên Supabase (Sếp chọn "Dọn sau khi gộp" 22/12/2026): từ nay video xem qua Drive.
+  // Chỉ xóa file _preview của phòng Edit video đã ghi trong việc; bỏ đường dẫn app khỏi việc để app không hiện trình phát hỏng.
+  async function donVideoApp() {
+    const flag = path.join(cfg.outputRoot, ".don-video-app.json");
+    if (fs.existsSync(flag) || !store.remove || !store.list) return null;
+    const all = await store.list({});
+    const paths = [], touched = [];
+    for (const t of all) {
+      let changed = false; const outputs = { ...(t.outputs || {}) };
+      for (const [room, o] of Object.entries(outputs)) {
+        if (!o || !Array.isArray(o.files) || !o.files.some((f) => f.storage && isPreviewVid(f.name))) continue;
+        paths.push(...o.files.filter((f) => f.storage && isPreviewVid(f.name)).map((f) => f.storage));
+        outputs[room] = { ...o, files: o.files.map((f) => (f.storage && isPreviewVid(f.name) ? (({ storage, ...rest }) => rest)(f) : f)) };
+        changed = true;
+      }
+      if (changed) touched.push({ t, outputs });
+    }
+    for (let i = 0; i < paths.length; i += 100) await store.remove(paths.slice(i, i + 100));
+    for (const { t, outputs } of touched) await store.patch(t.id, { outputs }, guard(t)).catch(() => {});
+    fs.mkdirSync(cfg.outputRoot, { recursive: true });
+    fs.writeFileSync(flag, JSON.stringify({ at: new Date(now()).toISOString(), da_xoa: paths }));
+    if (paths.length) { log(`🧹 Đã xóa ${paths.length} video preview cũ trên Supabase`); await store.event(touched[0].t.id, "don-dep", null, `Xóa ${paths.length} video preview cũ trên Supabase (video xem qua Drive từ 22/12/2026): ${paths.join(", ")}`).catch(() => {}); }
+    return { removed: paths.length };
+  }
+
   // Video đang chờ duyệt mà app chưa có preview (dựng trước bản 15/12/2026, hoặc lần tải trước lỗi):
   // tải đúng một preview mới nhất lên app. Không gọi Claude, không đụng bản đầy đủ.
   async function backfillPreview(t) {
+    if (videoToDrive() || !((cfg.previewUploadMaxMb ?? 0) > 0)) return; // video xem qua Drive, không tải lên Supabase
     if (t.status !== "cho-sep" || t.room !== "nha-sep" || WF.kind(t) !== "duyet") return;
     const room = t.pipeline[t.step - 1], o = t.outputs && t.outputs[room];
     if (room !== "edit-video" || !o || !Array.isArray(o.files) || o.files.some((f) => isPreviewVid(f.name) && f.storage)) return;
     const cand = o.files.filter((f) => isPreviewVid(f.name) && f.local && fs.existsSync(f.local))
       .map((f) => ({ f, st: fs.statSync(f.local) })).sort((a, b) => b.st.mtimeMs - a.st.mtimeMs)[0];
-    if (!cand || cand.st.size > (cfg.previewUploadMaxMb ?? 15) * 1048576) return;
+    if (!cand || cand.st.size > cfg.previewUploadMaxMb * 1048576) return;
     const upDir = `${t.id}/${room}/${new Date(now()).toISOString().replace(/[-:.]/g, "").slice(0, 18)}-${(++upSeq).toString(36)}`;
     const storage = await store.upload(`${upDir}/${cand.f.name}`, fs.readFileSync(cand.f.local), /\.mov$/i.test(cand.f.name) ? "video/quicktime" : "video/mp4");
     const files = o.files.map((f) => (f === cand.f ? { ...f, storage } : f));
@@ -986,7 +1066,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
   }
 
   // Dọn preview cần tải đủ nội dung việc 3 ngày gần nhất: 15 phút một lần là đủ (trước đây mỗi phút).
-  let lastClean = 0;
+  let lastClean = 0, lastBoard = 0;
   async function remind() {
     if (now() - lastClean >= 15 * 60000) { lastClean = now(); try { await cleanPreviews(); } catch (e) { log(`[dọn preview] ${e.message}`); } }
     if (!tg.enabled) return;
@@ -1004,6 +1084,9 @@ ${line(r)}`, controlRows(r), quiet() ? { disable_notification: true } : {});
       else await notifyBoss(t, quiet());
       await store.patch(t.id, { last_reminded_at: iso(now()) }, guard(t));
     }
+    // Chế độ tiết kiệm lưu lượng (lib/luu-luong.js): bảng việc 5 phút cập nhật một lần thay vì mỗi phút.
+    if (store.saving && store.saving() && now() - lastBoard < 5 * 60000) return;
+    lastBoard = now();
     await board().catch((e) => log(`[bảng việc] ${e.message}`)); // tiến độ cập nhật ngay trên bảng hôm nay
   }
 
@@ -1642,7 +1725,7 @@ ${esc(list)}
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); await Promise.all([...jobs]); }
 
-  return { donDuAn, appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
+  return { donVideoApp, driveIds, donDuAn, appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, newOfRun, previewsToUpload, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };

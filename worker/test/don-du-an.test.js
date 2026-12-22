@@ -41,14 +41,16 @@ test("chỉ xóa khi cả nhóm (việc mẹ + việc bàn giao) đã xong; xóa
   clock += 60000;
   for (const r of store.rows.values()) r.updated_at = new Date(clock).toISOString();
   await run();
-  assert.ok(!fs.existsSync(exp), "thư mục thành phẩm đã xóa");
+  // 22/12/2026: b.mp4 chưa có bản trên Drive → GIỮ LẠI (không xóa nữa); a.mp4 đã có trên Drive → xóa.
+  assert.ok(fs.existsSync(path.join(exp, "b.mp4")), "thành phẩm chưa có trên Drive được giữ");
+  assert.ok(!fs.existsSync(path.join(exp, "a.mp4")) && !fs.existsSync(path.join(exp, "PHIEU-DUYET.md")), "phần còn lại của thư mục thành phẩm đã xóa");
   assert.ok(!fs.existsSync(path.join(pdir, "edit-video", "a.mp4")) && !fs.existsSync(path.join(pdir, "edit-video", "_tam", "build")));
   assert.ok(!fs.existsSync(path.join(pdir, "edit-video", "_tam", "raw", "goc.mp4")), "footage tải về đã xóa");
   assert.ok(fs.existsSync(onDrive), "footage trên ổ Drive (qua liên kết) giữ nguyên");
   assert.ok(fs.existsSync(outside), "không xóa ngoài thư mục gốc đã cấu hình");
   const ev = store.events.find((e) => e.kind === "don-dep");
   assert.equal(ev.id, parent.id);
-  assert.match(ev.msg, /Chưa thấy bản trên Drive[^\n]*b\.mp4/); assert.doesNotMatch(ev.msg.split("Chưa thấy")[1], /a\.mp4/);
+  assert.match(ev.msg, /Giữ lại trên máy \(chưa thấy bản trên Drive[^\n]*b\.mp4/); assert.doesNotMatch(ev.msg.split("Giữ lại trên máy")[1].split("\n")[0], /a\.mp4/);
   assert.match(ev.msg, /footage đã tải về máy/); assert.match(ev.msg, /Giữ \(liên kết/);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
@@ -81,5 +83,35 @@ test("file có vị trí thật thuộc ổ Drive không bao giờ bị xóa, k�
   assert.deepEqual(r.files.map((f) => path.basename(f.p)), ["out.mp4"]);
   assert.equal(r.kept.length, 1);
   assert.deepEqual(scan(path.join(cfg.driveRoot), [cfg.driveRoot]).files, [], "thư mục thuộc ổ Drive: không nhận file nào");
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+test("quét một lần việc xong trước mốc (sổ cũ chưa có quet_cu): dọn, giữ video chưa có trên Drive, chỉ chạy một lần", async () => {
+  const { tmp, cfg, mk } = setup();
+  let clock = Date.parse("2026-12-22T05:00:00Z");
+  const store = fakeStore();
+  const old = store.insert({ title: "Video cũ", brand: "HFA", pipeline: ["edit-video", "nha-sep"], step: 2 });
+  store.rows.get(old.id).updated_at = "2026-12-15T03:00:00.000Z";
+  const huy = store.insert({ title: "Nhóm có hủy", brand: "HFA", pipeline: ["edit-video"], step: 1 });
+  store.insert({ title: "con hủy", brand: "HFA", pipeline: ["nha-sep"], status: "huy", outputs: { _parent: huy.id } });
+  const d1 = path.join(cfg.outputRoot, `x_${old.id}`), d2 = path.join(cfg.outputRoot, `x_${huy.id}`);
+  mk(path.join(d1, "edit-video", "_tam", "build.tmp"), 7000); const vid = mk(path.join(d1, "edit-video", "final.mp4"), 5000);
+  const keep2 = mk(path.join(d2, "edit-video", "_tam", "b.tmp"), 100);
+  fs.mkdirSync(cfg.outputRoot, { recursive: true });
+  fs.writeFileSync(path.join(cfg.outputRoot, ".don-du-an.json"), JSON.stringify({ since: "2026-12-19T03:00:00.000Z", done: {} })); // sổ trên TOON từ 19/12
+  const logs = [];
+  const run = createDonDuAn({ store, cfg, log: (m) => logs.push(m), now: () => clock, dirsOf: (t) => [path.join(cfg.outputRoot, `x_${t.id}`)] });
+  await run();
+  assert.ok(!fs.existsSync(path.join(d1, "edit-video", "_tam")), "việc xong trước 19/12 được dọn");
+  assert.ok(fs.existsSync(vid), "video thành phẩm chưa có trên Drive: giữ");
+  assert.ok(fs.existsSync(keep2), "nhóm có việc hủy: không đụng");
+  assert.ok(logs.some((m) => /quét một lần/.test(m)));
+  const st = JSON.parse(fs.readFileSync(path.join(cfg.outputRoot, ".don-du-an.json"), "utf8"));
+  assert.ok(st.quet_cu, "đánh dấu đã quét");
+  const old2 = store.insert({ title: "Cũ khác", brand: "HFA", pipeline: ["edit-video"], step: 1 });
+  store.rows.get(old2.id).updated_at = "2026-12-10T03:00:00.000Z";
+  const f3 = mk(path.join(cfg.outputRoot, `x_${old2.id}`, "edit-video", "_tam", "c.tmp"));
+  await run();
+  assert.ok(fs.existsSync(f3), "lần sau không quét việc cũ nữa");
   fs.rmSync(tmp, { recursive: true, force: true });
 });

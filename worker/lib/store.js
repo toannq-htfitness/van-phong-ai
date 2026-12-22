@@ -5,10 +5,8 @@
 // Các khóa trong outputs mà hàng chờ cần (không kéo toàn văn kết quả).
 const WF = require("../../app/workflow.js"); // fit(): Step Up bỏ khâu phiếu base; named(): quy chuẩn tên việc
 const KEYS = ["_prep", "_defer_until", "_approval", "_reuse", "_rush", "_pin"];
-const OUT_KEYS = KEYS.map((k) => `${k}:outputs->${k}`).join(",");
-const slim = (rows) => rows.map((r) => { const t = { ...r }, outputs = {}; for (const k of KEYS) { outputs[k] = t[k]; delete t[k]; } return { ...t, outputs }; });
 
-function createStore({ url, key, fetch = globalThis.fetch }) {
+function createStore({ url, key, fetch = globalThis.fetch, meter = null }) {
   if (!url || !key) throw new Error("Thiếu supabaseUrl hoặc supabaseServiceKey trong worker/config.json");
   // Khóa mới (sb_secret_…) chỉ gửi ở header apikey; khóa cũ dạng JWT (eyJ…) gửi thêm Authorization.
   const base = /^eyJ/.test(key) ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
@@ -20,6 +18,8 @@ function createStore({ url, key, fetch = globalThis.fetch }) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
+    // Đếm lưu lượng tải về (lib/luu-luong.js): thân trả về + ~400 byte header ước.
+    if (meter) meter.add(Buffer.byteLength(text) + 400);
     if (!res.ok) throw new Error(`Supabase ${method} ${p.split("?")[0]} → ${res.status}: ${text.slice(0, 300)}`);
     return text ? JSON.parse(text) : null;
   }
@@ -28,18 +28,26 @@ function createStore({ url, key, fetch = globalThis.fetch }) {
   // Giảm egress (22/12/2026: vượt 12,76 GB / 5,5 GB của gói Free). Trước đây bảng việc Telegram mỗi phút kéo toàn văn
   // ~120 việc (≈1,5 MB/lần, ≈2.400 lần/ngày). Nay: hỏi trước "mã + giờ sửa" (vài KB), chỉ tải toàn văn việc mới đổi,
   // việc không đổi lấy từ bộ nhớ của worker. updated_at do trigger trong schema.sql cập nhật mỗi lần sửa nên luôn đúng.
-  const cache = new Map(); // id → bản đầy đủ gần nhất
-  const keep = (row) => { if (row && row.id != null && row.updated_at) cache.set(row.id, row); return row; };
+  const caches = { tasks: new Map(), viec_dinh_ky: new Map() }; // bảng → (id → bản đầy đủ gần nhất)
+  const cache = caches.tasks;
+  const keep = (row, table = "tasks") => { if (row && row.id != null && row.updated_at) caches[table].set(row.id, row); return row; };
   const copy = (row) => (row ? JSON.parse(JSON.stringify(row)) : row);
-  async function hydrate(stamps) {
-    const need = stamps.filter((s) => cache.get(s.id)?.updated_at !== s.updated_at).map((s) => s.id);
+  async function hydrate(stamps, table = "tasks") {
+    const c = caches[table];
+    const need = stamps.filter((s) => c.get(s.id)?.updated_at !== s.updated_at).map((s) => s.id);
     for (let i = 0; i < need.length; i += 100) {
-      for (const r of await req("GET", `/rest/v1/tasks?${q({ id: `in.(${need.slice(i, i + 100).join(",")})` })}`)) keep(r);
+      for (const r of await req("GET", `/rest/v1/${table}?${q({ id: `in.(${need.slice(i, i + 100).join(",")})` })}`)) keep(r, table);
     }
-    return stamps.map((s) => cache.get(s.id)).filter(Boolean).map(copy);
+    return stamps.map((s) => c.get(s.id)).filter(Boolean).map(copy);
   }
+  // Chỉ giữ các khóa outputs hàng chờ cần (như select gọn trước đây), từ bản đầy đủ trong bộ nhớ.
+  const pick = (r, cols) => { const o = {}; for (const k of cols) o[k] = r[k]; const outputs = {}; for (const k of KEYS) outputs[k] = r.outputs && r.outputs[k] !== undefined ? r.outputs[k] : null; return { ...o, outputs }; };
+  const stampList = async (filter, order) => hydrate(await req("GET", `/rest/v1/tasks?${q({ select: "id,updated_at", ...filter, order })}`));
 
   return {
+    // Đã chạm ngưỡng lưu lượng tháng (lib/luu-luong.js): engine / worker chạy thưa hơn.
+    saving: () => !!(meter && meter.saving()),
+    meter,
     async calendarTasks(since, linkedIds = []) {
       const select = "id,brand,room,status,step,pipeline,_calendar:outputs->_calendar,_posts:outputs->dang-bai-lich->posts";
       const all = new Map();
@@ -66,12 +74,14 @@ function createStore({ url, key, fetch = globalThis.fetch }) {
     },
     async queueCandidates(rooms) {
       if (!rooms.length) return [];
-      return req("GET", `/rest/v1/tasks?${q({ select: `id,title,brand,urgency,step,pipeline,room,status,due_at,lich_dang,created_at,${OUT_KEYS}`, status: "eq.cho", room: `in.(${rooms.join(",")})`, order: "due_at.asc.nullslast,urgency.asc,id.asc" })}`)
-        .then(slim);
+      // Hỏi mã + giờ sửa (20 giây/lần), toàn văn lấy từ bộ nhớ: trước đây kéo lại cột gọn mỗi lượt.
+      const rows = await stampList({ status: "eq.cho", room: `in.(${rooms.join(",")})` }, "due_at.asc.nullslast,urgency.asc,id.asc");
+      return rows.map((r) => pick(r, ["id", "title", "brand", "urgency", "step", "pipeline", "room", "status", "due_at", "lich_dang", "created_at"]));
     },
     // Mọi việc còn mở (gọn, không kéo nội dung kết quả): để biết phòng nào còn giữ việc chưa xong.
     async openBrief() {
-      return req("GET", `/rest/v1/tasks?${q({ select: `id,room,status,step,pipeline,ask,${OUT_KEYS}`, status: "in.(cho,dang-lam,cho-sep,loi)", order: "id.asc" })}`).then(slim);
+      const rows = await stampList({ status: "in.(cho,dang-lam,cho-sep,loi)" }, "id.asc");
+      return rows.map((r) => pick(r, ["id", "room", "status", "step", "pipeline", "ask"]));
     },
     // Nhận việc: chỉ thành công nếu việc vẫn đang "cho" (tránh hai worker cùng nhận).
     async claim(id) {
@@ -124,14 +134,15 @@ function createStore({ url, key, fetch = globalThis.fetch }) {
     },
     // Việc định kỳ đang bật mà tới giờ giao, hoặc chưa tính lần tới.
     async listRecurring() {
-      return req("GET", `/rest/v1/viec_dinh_ky?${q({ bat: "eq.true", order: "id.asc" })}`);
+      const stamps = await req("GET", `/rest/v1/viec_dinh_ky?${q({ select: "id,updated_at", bat: "eq.true", order: "id.asc" })}`);
+      return hydrate(stamps, "viec_dinh_ky");
     },
     // Chỉ sửa khi lan_toi vẫn như lúc đọc: hai lần quét không giao trùng.
     async patchRecurring(id, fields, lanToi) {
       const filt = { id: `eq.${id}` };
       filt.lan_toi = lanToi ? `eq.${lanToi}` : "is.null";
       const rows = await req("PATCH", `/rest/v1/viec_dinh_ky?${q(filt)}`, fields, { Prefer: "return=representation" });
-      return rows[0] || null;
+      return copy(keep(rows[0], "viec_dinh_ky")) || null;
     },
     // Khung chat Tony trong app.
     async chatPending() {
@@ -154,7 +165,9 @@ function createStore({ url, key, fetch = globalThis.fetch }) {
     async download(objectPath) {
       const res = await fetch(`${url}/storage/v1/object/thu-vien/${objectPath.split("/").map(encodeURIComponent).join("/")}`, { headers: base });
       if (!res.ok) throw new Error(`Tải file thư viện lỗi ${res.status}`);
-      return Buffer.from(await res.arrayBuffer());
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (meter) meter.add(buf.length + 400);
+      return buf;
     },
     // Thử lại tối đa 3 lần khi mạng / Supabase chập chờn (10/12/2026: preview #37 6,7 MB tải lên thất bại một lần,
     // thử lại thì được → app không có video để duyệt). Lỗi 4xx khác 408 / 429 là lỗi thật, không thử lại.
@@ -185,7 +198,9 @@ function createStore({ url, key, fetch = globalThis.fetch }) {
           body: JSON.stringify({ prefix, limit: 1000, offset, sortBy: { column: "name", order: "asc" } }),
         });
         if (!res.ok) throw new Error(`Liệt kê kho lỗi ${res.status}: ${(await res.text()).slice(0, 200)}`);
-        const rows = await res.json();
+        const raw = await res.text();
+        if (meter) meter.add(Buffer.byteLength(raw) + 400);
+        const rows = JSON.parse(raw);
         for (const r of rows) (r.id ? files : folders).push(prefix ? `${prefix}/${r.name}` : r.name);
         if (rows.length < 1000) break;
       }

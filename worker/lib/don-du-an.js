@@ -9,8 +9,8 @@
 //     bản dùng thẳng từ ổ Drive đồng bộ (G:, H:, I:) thì giữ, vì xóa ở đó là xóa trên Drive. Code phân biệt bằng vị trí
 //     thật của file: chỉ xóa file có đường dẫn thật (realpath) nằm trong thư mục của việc; liên kết / junction trỏ ra ngoài,
 //     và mọi đường dẫn thuộc ổ Drive (driveRoot + donDuAnGiuO, mặc định G:/ H:/ I:/) không bao giờ bị xóa.
-//   - Trước khi xóa ghi một sự kiện (task_events, kind "don-dep") liệt kê đường dẫn + dung lượng, và file thành phẩm nào
-//     chưa thấy bản trên Drive (so tên + dung lượng trong các thư mục Drive cấu hình). Không tự tải lên Drive.
+//   - Trước khi xóa ghi một sự kiện (task_events, kind "don-dep") liệt kê đường dẫn + dung lượng. Thành phẩm (video / ảnh)
+//     chưa thấy bản trên Drive (so tên + dung lượng trong các thư mục Drive cấu hình) thì GIỮ LẠI trên máy (22/12/2026).
 //   - Chỉ xét việc kết thúc SAU lần đầu chạy bản này (sổ .don-du-an.json): không quét dọn hàng loạt dự án cũ.
 const fs = require("fs");
 const path = require("path");
@@ -94,18 +94,21 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
   const roots = [cfg.outputRoot, cfg.videoExportRoot, cfg.imageExportRoot].filter(Boolean);
   // Ổ Drive đồng bộ: không bao giờ xóa gì ở đây (xóa là mất trên Drive).
   const guard = [cfg.driveRoot, ...(cfg.donDuAnGiuO || ["G:/", "H:/", "I:/"])].filter(Boolean);
-  const driveDirs = () => cfg.donDuAnDrive || [cfg.driveRoot && path.join(cfg.driveRoot, "[HT Fitness] Marketing")].filter(Boolean);
+  const driveDirs = () => [...(cfg.donDuAnDrive || [cfg.driveRoot && path.join(cfg.driveRoot, "[HT Fitness] Marketing")]), cfg.videoDriveRoot, ...require("./video-drive").brandBases(cfg)].filter(Boolean);
   let drive = null, driveAt = 0;
   return async function donDuAn() {
     let st = null;
     try { st = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* lần đầu */ }
-    if (!st || !st.since) { st = { since: new Date(now()).toISOString(), done: {} }; fs.mkdirSync(cfg.outputRoot, { recursive: true }); fs.writeFileSync(file, JSON.stringify(st)); }
+    if (!st || !st.since) { st = { since: new Date(now()).toISOString(), done: {}, quet_cu: "lan-dau" }; /* máy mới: không quét dọn hàng loạt */ fs.mkdirSync(cfg.outputRoot, { recursive: true }); fs.writeFileSync(file, JSON.stringify(st)); }
     const save = () => fs.writeFileSync(file, JSON.stringify(st));
-    const ended = await store.list({ status: "eq.xong", updated_at: `gt.${st.since}` });
+    // Quét một lần các việc xong TRƯỚC mốc since (Sếp chọn "Dọn sau khi gộp" 22/12/2026), cùng mọi quy tắc an toàn:
+    // nhóm có việc dở / bị hủy không đụng, footage trên Drive giữ, video thành phẩm chưa có bản trên Drive giữ.
+    const sweepOld = cfg.donDuAnQuetCu !== false && !st.quet_cu;
+    const ended = await store.list(sweepOld ? { status: "eq.xong" } : { status: "eq.xong", updated_at: `gt.${st.since}` });
     const seen = new Set();
     let total = 0;
     for (const t of ended) {
-      if (t.status !== "xong" || st.done[t.id] || seen.has(t.id) || !(Date.parse(t.updated_at || 0) > Date.parse(st.since))) continue;
+      if (t.status !== "xong" || st.done[t.id] || seen.has(t.id) || (!sweepOld && !(Date.parse(t.updated_at || 0) > Date.parse(st.since)))) continue;
       const fam = await family(store, t);
       if (!fam) continue;
       fam.members.forEach((m) => seen.add(m.id));
@@ -113,18 +116,31 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
       // Thư mục của từng việc trong nhóm, chỉ nhận thư mục nằm hẳn trong các thư mục gốc đã cấu hình.
       const dirs = [...new Set(fam.members.flatMap((m) => dirsOf(m)).filter((d) => d && fs.existsSync(d) && roots.some((r) => inside(r, d)) && !guard.some((g) => under(g, real(d) || d))))];
       const plan = dirs.map((d) => ({ d, ...scan(d, guard) }));
+      // Thành phẩm (video / ảnh, không phải footage, bản _preview hay file tạm trong thư mục "_…") chưa thấy bản trên Drive
+      // thì GIỮ LẠI, không xóa (22/12/2026: 5 video đã duyệt bị xóa khỏi máy khi chưa có bản trên Drive).
+      // Chỉ áp cho video (ảnh vẫn dọn như trước). Cùng một video có bản trong thư mục làm việc và bản thành phẩm thì chỉ giữ
+      // MỘT bản (ưu tiên bản thành phẩm), bản trùng tên + dung lượng còn lại vẫn xóa.
+      const isFinal = (f) => /\.(mp4|mov)$/i.test(f.p) && !f.footage && !/_preview\./i.test(f.p) && !/[\\/]_[^\\/]*[\\/]/.test(f.p);
+      if (plan.some((x) => x.files.some(isFinal)) && (!drive || now() - driveAt > 6 * 3600e3)) { drive = driveIndex(driveDirs()); driveAt = now(); }
+      const held = [], heldKey = new Set(), keyOf = (f) => `${path.basename(f.p).toLowerCase()}|${f.size}`;
+      const exportFirst = [...plan].sort((a, b) => Number([cfg.videoExportRoot, cfg.imageExportRoot].some((r) => inside(r, b.d))) - Number([cfg.videoExportRoot, cfg.imageExportRoot].some((r) => inside(r, a.d))));
+      for (const x of exportFirst) x.files = x.files.filter((f) => {
+        if (!isFinal(f) || drive.has(path.basename(f.p), f.size) || heldKey.has(keyOf(f))) return true;
+        heldKey.add(keyOf(f)); held.push(f); return false;
+      });
       const files = plan.flatMap((x) => x.files), size = files.reduce((a, f) => a + f.size, 0);
       const ids = fam.members.map((m) => "#" + m.id).join(", ");
-      if (!files.length) { fam.members.forEach((m) => { st.done[m.id] = new Date(now()).toISOString(); }); save(); continue; }
-      // Thành phẩm (video / ảnh trong Video xuất ra / Ảnh final) chưa có bản trên Drive: ghi rõ trước khi xóa.
-      const finals = files.filter((f) => MEDIA.test(f.p) && !/_preview\./i.test(f.p) && [cfg.videoExportRoot, cfg.imageExportRoot].some((r) => inside(r, f.p)));
-      if (finals.length && (!drive || now() - driveAt > 6 * 3600e3)) { drive = driveIndex(driveDirs()); driveAt = now(); }
-      const missing = finals.filter((f) => !drive.has(path.basename(f.p), f.size)).map((f) => path.basename(f.p));
+      if (!files.length) {
+        if (held.length) await store.event(fam.rootId, "don-dep", null, `Giữ lại ${held.length} thành phẩm chưa thấy bản trên Drive: ${held.map((f) => path.basename(f.p)).join(", ")}`);
+        fam.members.forEach((m) => { st.done[m.id] = new Date(now()).toISOString(); }); save(); continue;
+      }
+      const finals = files.filter(isFinal);
+      const missing = held.map((f) => path.basename(f.p));
       const lines = plan.filter((x) => x.files.length).map((x) => `${x.d.split(path.sep).join("/")} (${gb(x.files.reduce((a, f) => a + f.size, 0))}, ${x.files.length} file)`);
       const msg = [`Dọn dung lượng PC: nhóm việc ${ids} đã xong, xóa ${files.length} file (${gb(size)}):`, ...lines,
         files.some((f) => f.footage) ? `Gồm footage đã tải về máy: ${gb(files.filter((f) => f.footage).reduce((a, f) => a + f.size, 0))} (bản gốc trên Drive giữ nguyên).` : "",
         plan.some((x) => x.kept.length) ? `Giữ (liên kết / file thuộc ổ Drive): ${plan.flatMap((x) => x.kept).slice(0, 10).map((p) => p.split(path.sep).join("/")).join("; ")}` : "",
-        missing.length ? `⚠ Chưa thấy bản trên Drive (không tự tải lên): ${missing.join(", ")}${drive.partial ? " (Drive quá lớn, chỉ dò được một phần)" : ""}` : finals.length ? "Thành phẩm đã có bản trên Drive." : ""].filter(Boolean).join("\n");
+        missing.length ? `Giữ lại trên máy (chưa thấy bản trên Drive, không xóa): ${missing.join(", ")}${drive.partial ? " (Drive quá lớn, chỉ dò được một phần)" : ""}` : finals.length ? "Thành phẩm đã có bản trên Drive." : ""].filter(Boolean).join("\n");
       await store.event(fam.rootId, "don-dep", null, msg);
       let freed = 0; const failed = [];
       for (const x of plan) { const r = removeAll(x.d, x.files); freed += r.freed; failed.push(...r.failed); }
@@ -132,8 +148,9 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
       fam.members.forEach((m) => { st.done[m.id] = new Date(now()).toISOString(); });
       save();
       total += freed;
-      log(`🧹 Dọn PC: nhóm ${ids} giải phóng ${gb(freed)}${missing.length ? ` (${missing.length} thành phẩm chưa thấy trên Drive)` : ""}`);
+      log(`🧹 Dọn PC: nhóm ${ids} giải phóng ${gb(freed)}${missing.length ? ` (giữ ${missing.length} thành phẩm chưa thấy trên Drive)` : ""}`);
     }
+    if (sweepOld) { st.quet_cu = new Date(now()).toISOString(); save(); log(`🧹 Dọn PC (quét một lần việc xong trước ${st.since.slice(0, 10)}): giải phóng ${gb(total)}`); }
     // Sổ chỉ giữ 2.000 mục gần nhất.
     const keys = Object.keys(st.done);
     if (keys.length > 2000) { for (const k of keys.sort((a, b) => st.done[a].localeCompare(st.done[b])).slice(0, keys.length - 2000)) delete st.done[k]; save(); }

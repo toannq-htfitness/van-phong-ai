@@ -216,9 +216,10 @@ async function run() {
   assert.equal(calls[0].chrome, false);
   const ex = tv.outputs["edit-video"].export;
   assert.ok(ex && ex.dir.startsWith(cfg.videoExportRoot) && /_TLG_video-thu$/.test(ex.dir), "thư mục thành phẩm <ngày>_<BRAND>_<chủ-đề>");
-  assert.deepEqual(fs.readdirSync(ex.dir).sort(), ["PHIEU-DUYET.md", "clip.mp4", "clip_cover.jpg", "clip_preview.mp4"]);
+  // 22/12/2026: chỉ một bản chính, bản _preview (nếu skill vẫn xuất) không chép sang thư mục thành phẩm.
+  assert.deepEqual(fs.readdirSync(ex.dir).sort(), ["PHIEU-DUYET.md", "clip.mp4", "clip_cover.jpg"]);
   await eng4.cleanPreviews();
-  assert.ok(fs.existsSync(path.join(ex.dir, "clip_preview.mp4")), "chưa duyệt thì giữ preview");
+  assert.ok(fs.existsSync(pv.local), "chưa duyệt thì giữ preview trong thư mục làm việc");
   await eng4.boss.approve(v.id);
   await eng4.cleanPreviews();
   assert.deepEqual(fs.readdirSync(ex.dir).sort(), ["PHIEU-DUYET.md", "clip.mp4", "clip_cover.jpg"], "duyệt xong: xóa preview, giữ bản đầy đủ");

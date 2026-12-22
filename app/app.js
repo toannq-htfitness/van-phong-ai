@@ -620,9 +620,12 @@ function renderSheet() {
     const o = t.outputs[r], cur = (o.files || []).filter((f) => !f.cu), nOld = (o.files || []).length - cur.length; // cu: file của lượt dựng trước
     const imgs = cur.filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
     const vids = (o.files || []).filter((f) => f.storage && /\.(mp4|mov)$/i.test(f.name));
-    const vidOff = !vids.length && (o.files || []).some((f) => /\.(mp4|mov)$/i.test(f.name));
+    // Video chính trên Google Drive (từ 22/12/2026): có mã file thì nhúng trình phát Drive, chưa có thì nút mở Drive.
+    const dvs = Array.isArray(o.drive?.files) ? o.drive.files : [];
+    const vidOff = !vids.length && !dvs.length && (o.files || []).some((f) => /\.(mp4|mov)$/i.test(f.name));
     h += `<div class="block"><h3><span>Kết quả · ${esc(roomName(r))}</span><button class="ghost small" data-copy="${esc(r)}">Chép chữ</button></h3>
       ${vids.map((f) => `<div class="vid"><button class="ghost small" data-play>▶ Xem video</button><video data-vid="${esc(f.storage)}" controls playsinline preload="none" hidden style="width:100%;max-height:70vh;background:#000;border-radius:8px"></video><div class="files">${esc(f.name)}</div></div>`).join("")}
+      ${dvs.map((f) => driveVideo(f)).join("")}
       ${vidOff ? `<div class="files">Video không tải lên app để tiết kiệm lưu lượng: xem bản preview trên Telegram hoặc bản trên PC.</div>` : ""}
       <div class="md clamp" data-md>${md(o.text || "")}</div><button class="ghost small" data-more>Xem hết</button>
       ${imgs.length ? `<div class="imgs">${imgs.map((f) => `<a data-img="${esc(f.storage || "")}" target="_blank" rel="noopener"><img alt="${esc(f.name)}" loading="lazy"></a>`).join("")}</div>` : ""}
@@ -636,6 +639,7 @@ function renderSheet() {
   }
   // Giữ nguyên trình phát video đang mở khi bảng vẽ lại (dữ liệu đổi) để không bị phát lại từ đầu.
   const oldVids = new Map([...$("#sheetBody").querySelectorAll("video[data-vid]")].filter((v) => v.src).map((v) => [v.dataset.vid, v]));
+  const oldFrames = new Map([...$("#sheetBody").querySelectorAll("iframe[data-drive-fr]")].map((f) => [f.dataset.driveFr, f]));
   // Vẽ lại cùng một việc: giữ chữ đang gõ (kể cả ô ngày giờ), ô đang mở, con trỏ và vị trí cuộn.
   const same = sheetShown === t.id, card = $("#sheet .sheet-card"), body = $("#sheetBody");
   const kept = same ? [...body.querySelectorAll("textarea[id], input[id], select[id]")].filter((x) => x.type !== "file" && (x.type === "checkbox" ? x.checked !== x.defaultChecked : x.value !== x.defaultValue)).map((x) => [x.id, x.type === "checkbox" ? x.checked : x.value]) : [];
@@ -649,11 +653,19 @@ function renderSheet() {
   if ((briefOpen || briefDraft) && $("#briefEdit")) { $("#briefBox") && ($("#briefBox").open = true); $("#briefEdit").hidden = false; $("#briefView") && ($("#briefView").hidden = true); const eb = body.querySelector('[data-a="editbrief"]'); if (eb) eb.hidden = true; }
   if (card && same) card.scrollTop = scroll;
   if (focus) { const el = document.getElementById(focus.id); if (el && body.contains(el)) { el.focus({ preventScroll: true }); try { el.setSelectionRange(focus.a, focus.b); } catch { /* ô không có con trỏ */ } } }
+  $("#sheetBody").querySelectorAll("[data-drive]").forEach((b) => { const old = oldFrames.get(b.dataset.drive); if (old) b.replaceWith(old); });
   $("#sheetBody").querySelectorAll("video[data-vid]").forEach((v) => { const old = oldVids.get(v.dataset.vid); if (old) { v.replaceWith(old); const b = old.parentElement?.querySelector("[data-play]"); if (b) b.hidden = true; } });
   $("#sheet").hidden = false;
   $("#sheetBody").querySelectorAll("[data-ticket-storage]").forEach(async (el) => {
     const url = await api.imageUrl(el.dataset.ticketStorage); if (url) el.href = url; else el.textContent += " (chưa mở được, xem bản PC)";
   });
+  $("#sheetBody").querySelectorAll("[data-drive]").forEach((b) => b.addEventListener("click", () => {
+    if (!DRIVE_ID.test(b.dataset.drive || "")) return;
+    const fr = Object.assign(document.createElement("iframe"), { src: `https://drive.google.com/file/d/${encodeURIComponent(b.dataset.drive)}/preview`, allow: "autoplay; fullscreen", allowFullscreen: true });
+    fr.style.cssText = "width:100%;aspect-ratio:9/16;max-height:75vh;border:0;border-radius:8px;background:#000";
+    fr.dataset.driveFr = b.dataset.drive;
+    b.replaceWith(fr);
+  }));
   // Video chỉ tải khi anh bấm xem: mở chi tiết việc không còn kéo video từ Supabase (lưu lượng gói Free).
   // Tải một lần rồi giữ trong máy (cachedVideo): xem lại, tua, mở lại app không tải lại từ Supabase.
   $("#sheetBody").querySelectorAll("[data-play]").forEach((b) => b.addEventListener("click", async () => {
@@ -677,6 +689,15 @@ function render() {
   document.querySelectorAll(".view").forEach((v) => { v.hidden = v.dataset.view !== tab; });
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   if (openId) renderSheet();
+}
+
+// Trình phát Google Drive cho video chính. Chỉ tải khi anh bấm (iframe tạo lúc bấm), xem được khi trình duyệt / điện thoại
+// đang đăng nhập tài khoản Google có quyền xem thư mục video. Lưu lượng đi từ Google, không tính vào Supabase.
+const DRIVE_ID = /^[A-Za-z0-9_-]{20,80}$/;
+function driveVideo(f) {
+  const id = DRIVE_ID.test(f.id || "") ? f.id : "";
+  const open = id ? `https://drive.google.com/file/d/${encodeURIComponent(id)}/view` : `https://drive.google.com/drive/search?q=${encodeURIComponent(`"${f.name}"`)}`;
+  return `<div class="vid">${id ? `<button class="ghost small" data-drive="${esc(id)}">▶ Xem video</button>` : ""}<a class="ghost small" href="${esc(open)}" target="_blank" rel="noopener">${id ? "Mở trên Drive" : "Mở trên Drive (đang đồng bộ, tìm theo tên)"}</a><div class="files">${esc(f.name)}</div></div>`;
 }
 
 // Video preview giữ trong máy (Cache Storage "vp-video", tối đa VID_KEEP video gần nhất). 21/12/2026 một preview ~15 MB

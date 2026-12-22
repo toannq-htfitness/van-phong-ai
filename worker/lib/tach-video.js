@@ -18,7 +18,8 @@ const platformOf = (page) => /^tiktok/i.test(page) ? "TikTok" : /^web/i.test(pag
 // Caption đăng = phần thân của mục con "### …" (bỏ dòng tiêu đề mục con).
 const captionBody = (cap) => (cap ? String(cap.text || cap).replace(/^###[^\n]*\n?/, "").trim() : null);
 
-// Nguyên liệu bàn giao Sếp tự đăng. Ưu tiên bản trong thư mục "Video xuất ra" (bản đầy đủ Sếp dùng), không có thì bản trong
+// Nguyên liệu bàn giao Sếp tự đăng. Ưu tiên bản trong thư mục thành phẩm (thư mục video trên Drive từ 22/12/2026, trước đó
+// "Video xuất ra"), không có thì bản trong
 // thư mục làm việc. Không gồm bản _preview (worker xóa khi Sếp duyệt video).
 function banGiao({ files, exp, caption, lich, buoc, parent, now = Date.now() }) {
   const pick = (re) => { const f = files.find((x) => re.test(x.name) && !PREVIEW.test(x.name)); if (!f) return null;
@@ -109,19 +110,21 @@ function plan(t, stepAt, editRoom = "edit-video", now = Date.now()) {
     const { text, hasCaption } = textFor(o.text, v, i, vids.length);
     const tail = hasCaption ? TAIL_CAPTION : TAIL_NO_CAPTION;
     const name = v.video.name, srt = v.files.find((f) => /\.srt$/i.test(f.name));
+    const lich = t.lich_dang ? { ...t.lich_dang, ...(Number.isFinite(gio) ? { gio: new Date(gio + i * DAY).toISOString() } : {}) } : null;
+    const pipeline = [...prefix, ...tail], buoc = pipeline.indexOf("nha-sep", prefix.length);
+    const ban = banGiao({ files: v.files, exp: o.export, caption: hasCaption ? captionBody(captionFor(o.text, v.base, i, vids.length)) : null, lich, buoc, parent: t.id, now });
+    // Bản chính trên Drive (22/12/2026): việc bàn giao chỉ giữ mã Drive của đúng video này.
+    const drive = o.drive && Array.isArray(o.drive.files) ? { drive: { ...o.drive, files: o.drive.files.filter((f) => f.name === name) } } : {};
     const topic = v.base.replace(/^[A-Z]{2,6}_/, "").replace(/_?\d{6,8}$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
     const brief = [
       `${WF.FULL_PREFIX} ${topic} (${i + 1}/${vids.length}) · ${WF.fullTitle(t)}`,
       `Video ${i + 1}/${vids.length} của việc #${t.id} (${t.title}): ${name} — Sếp đã duyệt video.`,
-      `File: ${v.video.local}${srt ? `\nPhụ đề: ${srt.local}` : ""}`,
+      `File: ${ban.video || v.video.local}${srt ? `\nPhụ đề: ${ban.srt || srt.local}` : ""}`,
       hasCaption ? "Caption đã có trong kết quả phòng Edit video (Sếp duyệt cùng video). Sếp tự đăng theo nguyên liệu bàn giao."
         : "Chưa có caption: phòng Viết content viết CAPTION đăng kèm video này (không phải bài dài) — bám đúng lời thoại / chữ trên hình (đọc file .srt), hook caption khớp hook video, footer theo Thư viện / sổ tay. Sếp tự đăng theo nguyên liệu bàn giao.",
       "Sếp đăng xong bấm Hoàn thành; sau đó tạo / cập nhật phiếu Base cho riêng video này (trừ Step Up).",
       t.brief ? `\nYêu cầu gốc của Sếp:\n${t.brief}` : "",
     ].filter(Boolean).join("\n");
-    const lich = t.lich_dang ? { ...t.lich_dang, ...(Number.isFinite(gio) ? { gio: new Date(gio + i * DAY).toISOString() } : {}) } : null;
-    const pipeline = [...prefix, ...tail], buoc = pipeline.indexOf("nha-sep", prefix.length);
-    const ban = banGiao({ files: v.files, exp: o.export, caption: hasCaption ? captionBody(captionFor(o.text, v.base, i, vids.length)) : null, lich, buoc, parent: t.id, now });
     return {
       key: `tach-video:${t.id}:${v.base}`,
       hasCaption,
@@ -131,7 +134,7 @@ function plan(t, stepAt, editRoom = "edit-video", now = Date.now()) {
         brand: t.brand, urgency: t.urgency, brief, due_at: t.due_at || null, lich_dang: lich,
         // Có caption: vào thẳng ô bàn giao (status cho → trigger Supabase đổi thành cho-sep ở ô Nhà Sếp).
         pipeline, step: prefix.length, status: "cho",
-        outputs: { ...keep, [editRoom]: { ...o, text, files: v.files, summary: `${name}${hasCaption ? " · có caption" : " · chưa có caption"}` }, _parent: t.id, _ban_giao: ban },
+        outputs: { ...keep, [editRoom]: { ...o, text, files: v.files, ...drive, summary: `${name}${hasCaption ? " · có caption" : " · chưa có caption"}` }, _parent: t.id, _ban_giao: ban },
       },
     };
   });
