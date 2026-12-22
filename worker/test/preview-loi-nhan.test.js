@@ -40,7 +40,8 @@ test("phòng dựng xong: xóa ask cũ, chỉ bản mới lên app + Telegram, b
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "vp-preview-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const store = fakeStore(), tg = fakeTg();
-  const cfg = { ...DEFAULTS, outputRoot: root, videoExportRoot: null, imageExportRoot: null, driveRoot: root, appUrl: "https://test.invalid/app/", quietHours: [0, 0] };
+  // Chế độ cũ (trước 22/12/2026): không có thư mục video Drive, bật tải preview lên app.
+  const cfg = { ...DEFAULTS, outputRoot: root, videoExportRoot: null, imageExportRoot: null, driveRoot: root, videoDriveRoot: "", previewUploadMaxMb: 15, appUrl: "https://test.invalid/app/", quietHours: [0, 0] };
   const engine = createEngine({ store, tg, meta: loadRooms(), cfg, runner: fakeRunner([]), log() {}, now: () => Date.now() });
   const v = store.insert({ title: "Reel buổi tập 1:1", brand: "HFP", pipeline: PIPE, ask: "Câu hỏi cũ đã được trả lời" });
   const dir = path.join(taskDir(root, v), "edit-video");
@@ -64,7 +65,8 @@ test("việc đang chờ duyệt chưa có preview trên app: worker tải đún
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "vp-backfill-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const store = fakeStore(), tg = fakeTg();
-  const cfg = { ...DEFAULTS, outputRoot: root, videoExportRoot: null, imageExportRoot: null, driveRoot: root, appUrl: "https://test.invalid/app/", quietHours: [0, 0] };
+  // Chế độ cũ (trước 22/12/2026): không có thư mục video Drive, bật tải preview lên app.
+  const cfg = { ...DEFAULTS, outputRoot: root, videoExportRoot: null, imageExportRoot: null, driveRoot: root, videoDriveRoot: "", previewUploadMaxMb: 15, appUrl: "https://test.invalid/app/", quietHours: [0, 0] };
   const engine = createEngine({ store, tg, meta: loadRooms(), cfg, runner: fakeRunner([]), log() {}, now: () => Date.now() });
   const p1 = path.join(root, "a_preview.mp4"), p2 = path.join(root, "b_preview.mp4"), big = path.join(root, "c.mp4");
   fs.writeFileSync(p1, "x"); fs.writeFileSync(p2, "y"); fs.writeFileSync(big, "z");

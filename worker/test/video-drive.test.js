@@ -1,0 +1,58 @@
+"use strict";
+// 22/12/2026: video chính lên thư mục Drive, không tải video lên Supabase, app phát từ Drive (mã file tra bằng Claude ngắn).
+const assert = require("node:assert/strict");
+const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+const { test } = require("node:test");
+const { createEngine } = require("../lib/engine");
+const { loadRooms, DEFAULTS } = require("../lib/config");
+const { fakeStore, fakeTg, fakeRunner } = require("./engine.test");
+
+test("video dựng xong: bản chính vào thư mục Drive, không tải video lên app, có nút Drive, tra được mã Drive", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-drive-"));
+  const drive = path.join(tmp, "G"); fs.mkdirSync(drive);
+  const cfg = { ...DEFAULTS, outputRoot: path.join(tmp, "ket-qua"), videoExportRoot: path.join(tmp, "Video xuat ra"), imageExportRoot: path.join(tmp, "Anh final"),
+    agentDocsRoot: path.join(tmp, "so-tay"), driveRoot: drive, videoDriveRoot: path.join(drive, "Toon's Office", "Video"), appUrl: "https://vi-du.github.io/van-phong-ai/", quietHours: [0, 0] };
+  fs.mkdirSync(cfg.outputRoot);
+  const store = fakeStore(), tg = fakeTg(), calls = [];
+  const runner = async (o) => {
+    calls.push(o);
+    if (o.tools && o.tools.length === 1 && /search_files$/.test(o.tools[0])) return { ok: true, text: 'Đây: {"clip.mp4": "1AbCdEfGhIjKlMnOpQrStUvWxYz012345"}', secs: 1 };
+    return fakeRunner(["ok"])(o);
+  };
+  const eng = createEngine({ store, tg, runner, cfg, meta: loadRooms(), log: () => {} });
+  const v = store.insert({ title: "Video Drive", brand: "HFA", urgency: 1, pipeline: ["edit-video", "nha-sep"] });
+  await eng.tick(); await eng.idle();
+  const o = store.rows.get(v.id).outputs["edit-video"];
+  assert.ok(o.export.dir.startsWith(cfg.videoDriveRoot), "thành phẩm vào thư mục Drive");
+  assert.deepEqual(fs.readdirSync(o.export.dir).sort(), ["PHIEU-DUYET.md", "clip.mp4", "clip_cover.jpg"], "không chép bản preview");
+  assert.ok(!fs.existsSync(cfg.videoExportRoot), "không còn bản trong Video xuất ra trên máy");
+  assert.ok(o.files.filter((f) => /\.mp4$/.test(f.name)).every((f) => !f.storage), "không tải video nào lên Supabase");
+  assert.deepEqual(o.drive.files, [{ name: "clip.mp4" }]);
+  const btn = tg.sent.flatMap((m) => (m.buttons || []).flat()).find((b) => b.url && /drive\.google\.com/.test(b.url));
+  assert.ok(btn && /search\?q=/.test(btn.url), "Telegram có nút mở Drive (chưa có mã thì tìm theo tên)");
+
+  await eng.driveIds();
+  const d = store.rows.get(v.id).outputs["edit-video"].drive;
+  assert.equal(d.files[0].id, "1AbCdEfGhIjKlMnOpQrStUvWxYz012345");
+  const look = calls.find((c) => c.tools && c.tools.length === 1);
+  assert.equal(look.model, "haiku"); assert.match(look.prompt, /clip\.mp4/);
+  const n = calls.length;
+  await eng.driveIds();
+  assert.equal(calls.length, n, "đủ mã rồi thì không tra nữa");
+});
+
+test("mã Drive lạ (không đúng dạng) thì bỏ qua; tối đa 8 lần thử", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-drive2-"));
+  const cfg = { ...DEFAULTS, outputRoot: tmp, driveRoot: tmp, videoDriveRoot: path.join(tmp, "V"), quietHours: [0, 0] };
+  const store = fakeStore();
+  let clock = Date.now();
+  const runner = async () => ({ ok: true, text: '{"a.mp4": "../../etc"}', secs: 1 });
+  const eng = createEngine({ store, tg: fakeTg(), runner, cfg, meta: loadRooms(), log: () => {}, now: () => clock });
+  const t = store.insert({ title: "x", brand: "HFA", pipeline: ["edit-video", "nha-sep"] });
+  const row = store.rows.get(t.id); row.step = 1; row.room = "nha-sep"; row.status = "cho-sep";
+  row.outputs["edit-video"] = { text: "", files: [], drive: { dir: "x", files: [{ name: "a.mp4" }], tries: 0 } };
+  for (let i = 0; i < 10; i++) { await eng.driveIds(); clock += 6 * 60000; }
+  const d = store.rows.get(t.id).outputs["edit-video"].drive;
+  assert.equal(d.files[0].id, undefined);
+  assert.equal(d.tries, 8);
+});

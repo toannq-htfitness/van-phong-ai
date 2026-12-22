@@ -43,7 +43,19 @@ const DEFAULTS = {
   quietHours: [22, 7],        // từ 22h tới 7h: nhắc lại thì không kêu chuông
   timezone: "Asia/Ho_Chi_Minh",
   model: "",                  // để trống = model mặc định của Claude Code
-  previewUploadMaxMb: 15,     // video preview của lượt mới nhất tải lên app (MB); 0 = không tải, Sếp xem qua Telegram
+  // 22/12/2026: không tải video lên Supabase nữa (vượt 5,5 GB lưu lượng gói Free). Video chính chép vào thư mục Drive
+  // (videoDriveRoot), app phát thẳng từ Drive. Đặt số > 0 chỉ khi muốn tải lại preview lên app như trước.
+  previewUploadMaxMb: 0,
+  // Thư mục trên ổ Drive đồng bộ nhận video chính của phòng Edit video: <videoDriveRoot>/<YYYY-MM-DD>_<BRAND>_<chủ-đề>/.
+  // Trống = "<driveRoot>/Toon's Office/Video". Ổ Drive chưa có thì quay về videoExportRoot trên máy như trước.
+  videoDriveRoot: "",
+  // Tra mã file Drive của video để app nhúng trình phát: một lượt Claude rất ngắn (model haiku, chỉ công cụ tìm file
+  // Google Drive) khi file đã đồng bộ lên Drive, thử tối đa 8 lần, 5 phút một lần. false = tắt, app chỉ hiện nút mở Drive.
+  driveIdLookup: true,
+  driveIdModel: "haiku",
+  // Đếm lưu lượng worker tải từ Supabase (lib/luu-luong.js): canhBaoGb = ngưỡng báo Telegram + chạy tiết kiệm,
+  // ngayChuKy = ngày bắt đầu chu kỳ tính phí hằng tháng (xem trang Billing của Supabase), tat: true = không đếm.
+  luuLuong: { canhBaoGb: 3.5, ngayChuKy: 1 },
   // Dọn dung lượng PC khi việc xong (lib/don-du-an.js): false = tắt. donDuAnDrive: thư mục Drive để dò bản sao thành phẩm
   // (mặc định "<driveRoot>/[HT Fitness] Marketing"); chưa thấy bản trên Drive thì chỉ ghi vào nhật ký việc, vẫn xóa.
   // donDuAnGiuO: ổ / thư mục không bao giờ xóa (ổ Drive đồng bộ), mặc định ["G:/", "H:/", "I:/"] + driveRoot.
@@ -58,10 +70,11 @@ const DEFAULTS = {
 function loadConfig(file = path.join(ROOT, "config.json")) {
   if (!fs.existsSync(file)) return null;
   const user = JSON.parse(fs.readFileSync(file, "utf8").replace(/^﻿/, ""));
-  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) }, thuKy: { ...DEFAULTS.thuKy, ...(user.thuKy || {}) }, roomModels: { ...DEFAULTS.roomModels, ...(user.roomModels || {}) }, briefFolders: { ...DEFAULTS.briefFolders, ...(user.briefFolders || {}) }, hanMuc: { ...DEFAULTS.hanMuc, ...(user.hanMuc || {}) } };
+  const cfg = { ...DEFAULTS, ...user, remindMinutes: { ...DEFAULTS.remindMinutes, ...(user.remindMinutes || {}) }, thuKy: { ...DEFAULTS.thuKy, ...(user.thuKy || {}) }, roomModels: { ...DEFAULTS.roomModels, ...(user.roomModels || {}) }, briefFolders: { ...DEFAULTS.briefFolders, ...(user.briefFolders || {}) }, hanMuc: { ...DEFAULTS.hanMuc, ...(user.hanMuc || {}) }, luuLuong: { ...DEFAULTS.luuLuong, ...(user.luuLuong || {}) } };
   cfg.outputRoot = path.resolve(ROOT, cfg.outputRoot);
   cfg.libraryRoot = path.resolve(ROOT, cfg.libraryRoot);
   if (cfg.videoExportRoot) cfg.videoExportRoot = path.resolve(ROOT, cfg.videoExportRoot);
+  if (!cfg.videoDriveRoot && cfg.driveRoot) cfg.videoDriveRoot = path.join(cfg.driveRoot, "Toon's Office", "Video");
   if (cfg.agentDocsRoot) cfg.agentDocsRoot = path.resolve(ROOT, cfg.agentDocsRoot);
   if (cfg.imageExportRoot) cfg.imageExportRoot = path.resolve(ROOT, cfg.imageExportRoot);
   cfg.supabaseUrl = String(cfg.supabaseUrl || "").replace(/\/+$/, "");

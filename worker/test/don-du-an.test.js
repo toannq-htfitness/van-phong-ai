@@ -41,14 +41,16 @@ test("chỉ xóa khi cả nhóm (việc mẹ + việc bàn giao) đã xong; xóa
   clock += 60000;
   for (const r of store.rows.values()) r.updated_at = new Date(clock).toISOString();
   await run();
-  assert.ok(!fs.existsSync(exp), "thư mục thành phẩm đã xóa");
+  // 22/12/2026: b.mp4 chưa có bản trên Drive → GIỮ LẠI (không xóa nữa); a.mp4 đã có trên Drive → xóa.
+  assert.ok(fs.existsSync(path.join(exp, "b.mp4")), "thành phẩm chưa có trên Drive được giữ");
+  assert.ok(!fs.existsSync(path.join(exp, "a.mp4")) && !fs.existsSync(path.join(exp, "PHIEU-DUYET.md")), "phần còn lại của thư mục thành phẩm đã xóa");
   assert.ok(!fs.existsSync(path.join(pdir, "edit-video", "a.mp4")) && !fs.existsSync(path.join(pdir, "edit-video", "_tam", "build")));
   assert.ok(!fs.existsSync(path.join(pdir, "edit-video", "_tam", "raw", "goc.mp4")), "footage tải về đã xóa");
   assert.ok(fs.existsSync(onDrive), "footage trên ổ Drive (qua liên kết) giữ nguyên");
   assert.ok(fs.existsSync(outside), "không xóa ngoài thư mục gốc đã cấu hình");
   const ev = store.events.find((e) => e.kind === "don-dep");
   assert.equal(ev.id, parent.id);
-  assert.match(ev.msg, /Chưa thấy bản trên Drive[^\n]*b\.mp4/); assert.doesNotMatch(ev.msg.split("Chưa thấy")[1], /a\.mp4/);
+  assert.match(ev.msg, /Giữ lại trên máy \(chưa thấy bản trên Drive[^\n]*b\.mp4/); assert.doesNotMatch(ev.msg.split("Giữ lại trên máy")[1].split("\n")[0], /a\.mp4/);
   assert.match(ev.msg, /footage đã tải về máy/); assert.match(ev.msg, /Giữ \(liên kết/);
   fs.rmSync(tmp, { recursive: true, force: true });
 });

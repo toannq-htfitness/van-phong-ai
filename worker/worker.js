@@ -7,6 +7,7 @@
 //   node worker.js --tim-chat-id  in chat id Telegram (nhắn 1 tin cho bot trước)
 const { loadConfig, loadRooms } = require("./lib/config");
 const { createStore } = require("./lib/store");
+const LuuLuong = require("./lib/luu-luong");
 const { createTelegram } = require("./lib/telegram");
 const { findClaude, runClaude, checkConnectors, probeUsage } = require("./lib/claude");
 const { createEngine } = require("./lib/engine");
@@ -34,7 +35,11 @@ async function main() {
   }
 
   const meta = loadRooms();
-  const store = createStore({ url: cfg.supabaseUrl, key: cfg.supabaseServiceKey });
+  // Đếm lưu lượng tải từ Supabase theo chu kỳ tính phí; chạm ngưỡng thì báo Telegram một lần và chạy tiết kiệm.
+  const ll = cfg.luuLuong || {};
+  const meter = ll.tat ? null : LuuLuong.createMeter({ file: require("path").join(cfg.outputRoot, ".luu-luong.json"), cycleDay: ll.ngayChuKy || 1, warnGb: ll.canhBaoGb ?? 3.5,
+    onWarn: (s) => { if (tg.enabled && cfg.telegramChatId) tg.send(`⚠️ Lưu lượng Supabase của worker đã ${s.text}. Văn phòng chuyển sang chạy tiết kiệm (quét thưa hơn) tới hết chu kỳ để không vượt 5,5 GB của gói Free.`).catch(() => {}); } });
+  const store = createStore({ url: cfg.supabaseUrl, key: cfg.supabaseServiceKey, meter });
   const bin = findClaude(cfg.claudeBin);
 
   if (args.includes("--kiem-tra")) {
@@ -106,13 +111,16 @@ async function main() {
   if (!tg.enabled) log("(chưa cấu hình Telegram: sẽ không có nhắc việc)");
 
   let stopped = false;
-  process.on("SIGINT", () => { log("Dừng worker…"); stopped = true; setTimeout(() => process.exit(0), 500); });
+  process.on("SIGINT", () => { log("Dừng worker…"); stopped = true; if (meter) meter.save(); setTimeout(() => process.exit(0), 500); });
 
   const safe = (name, fn) => async () => { try { await fn(); } catch (e) { log(`[${name}] ${e.message}`); } };
   await safe("khôi phục", () => engine.recoverStale(0))();
   const loop = safe("hàng việc", async () => { while (await engine.tick()) { /* nhận tiếp nếu còn chỗ */ } });
   await loop();
-  setInterval(loop, cfg.pollSeconds * 1000);
+  // Chế độ tiết kiệm lưu lượng: hàng việc quét 3 lượt bỏ 2 (20 giây → 1 phút).
+  let loopN = 0;
+  setInterval(() => { if (store.saving() && ++loopN % 3) return; void loop(); }, cfg.pollSeconds * 1000);
+  if (meter) { log(`Lưu lượng Supabase (worker): ${meter.state().text}`); setInterval(() => meter.save(), 10 * 60000); }
   setInterval(safe("khôi phục", engine.recoverStale), 10 * 60000);
   const calendar = createCalendarSync({ cfg, store, meta, log });
   if (calendar) {
@@ -140,6 +148,8 @@ async function main() {
   if (donKho) { const run = safe("dọn kho", donKho); setTimeout(run, 2 * 60000); setInterval(run, 6 * 3600e3); }
   // Dọn dung lượng PC: việc (và các việc tách từ nó) đã xong thì xóa thư mục dựng + thành phẩm, 30 phút một lần.
   if (engine.donDuAn) { const run = safe("dọn PC", engine.donDuAn); setTimeout(run, 3 * 60000); setInterval(run, 30 * 60000); }
+  // Mã file Drive của video chính (để app nhúng trình phát Drive): 5 phút một lần, chỉ việc còn thiếu mã.
+  if (cfg.driveIdLookup !== false && engine.driveIds) { const run = safe("mã Drive", engine.driveIds); setTimeout(run, 4 * 60000); setInterval(run, 5 * 60000); }
   const rec = safe("việc định kỳ", engine.recurring);
   await rec();
   setInterval(rec, 60000);
@@ -155,7 +165,7 @@ async function main() {
     chatBusy = true;
     try { if (await engine.appChat()) chatLast = Date.now(); }
     catch (e) { chatOffUntil = Date.now() + 10 * 60000; log(`[chat Tony] ${/tony_chat|PGRST205|404/.test(e.message) ? "chưa có bảng tony_chat: chạy supabase/tony-chat.sql trong Supabase" : e.message}`); }
-    finally { chatBusy = false; chatNext = Date.now() + (Date.now() - chatLast < 5 * 60000 ? 0 : 16000); }
+    finally { chatBusy = false; chatNext = Date.now() + (Date.now() - chatLast < 5 * 60000 ? 0 : store.saving() ? 56000 : 16000); }
   }, 4000);
   // Kết nối Google (claude.ai) của các phòng: kiểm tra lúc mở và mỗi 3 giờ. Hỏng → báo Sếp MỘT lần kèm cách sửa; có lại → báo.
   let gBad = false;
