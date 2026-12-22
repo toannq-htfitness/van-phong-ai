@@ -519,6 +519,8 @@ function md(s) {
 }
 
 let sheetShown = null; // id việc đang hiện trong khung (để biết lần vẽ lại là cùng việc)
+let sheetHtmlKey = ""; // nội dung khung lần vẽ trước (bỏ chữ "x phút trước"), để không vẽ lại khi không có gì đổi
+const sheetKey = (h) => String(h).replace(/(<span data-ago="[^"]*">)[^<]*(<\/span>)/g, "$1$2");
 function renderSheet() {
   const t = taskById(openId);
   if (!t) { $("#sheet").hidden = true; openId = null; sheetShown = null; return; }
@@ -630,13 +632,22 @@ function renderSheet() {
       <div class="md clamp" data-md>${md(o.text || "")}</div><button class="ghost small" data-more>Xem hết</button>
       ${imgs.length ? `<div class="imgs">${imgs.map((f) => `<a data-img="${esc(f.storage || "")}" target="_blank" rel="noopener"><img alt="${esc(f.name)}" loading="lazy"></a>`).join("")}</div>` : ""}
       ${cur.length ? `<div class="files">File trên PC: ${cur.map((f) => esc(f.local || f.name)).join(" · ")}${nOld ? ` · (còn ${nOld} file của bản cũ trong thư mục)` : ""}</div>` : ""}
-      <div class="files">${o.at ? esc(ago(o.at)) : ""}${o.secs ? ` · ${Math.round(o.secs / 60)} phút` : ""}</div></div>`;
+      <div class="files">${o.at ? `<span data-ago="${esc(o.at)}">${esc(ago(o.at))}</span>` : ""}${o.secs ? ` · ${Math.round(o.secs / 60)} phút` : ""}</div></div>`;
   }
   h += reviewActions;
   if (!["xong", "huy"].includes(t.status)) {
     h += `<div class="toolbar"><select data-a="urgency" aria-label="Đổi mức khẩn">${META.muc_khan.map((m) => `<option value="${m.so}" ${m.so === t.urgency ? "selected" : ""}>Mức: ${esc(m.ten)}</option>`).join("")}</select>
       ${t.status === "loi" ? `<button class="primary small" data-a="retry">Giao lại</button>` : ""}${t.status === "dang-lam" && t.room !== "nha-sep" ? `<button class="ghost small" data-q="pause">Tạm dừng</button>` : ""}${WF.kind(t) === "tulam" ? "" : `<button class="ghost small" data-q="finish">Hoàn thiện</button>`}<button class="ghost small" data-a="cancel">Hủy việc</button></div>`;
   }
+  // Nội dung khung chi tiết không đổi (chỉ khác dòng "x phút trước") thì KHÔNG vẽ lại (22/12/2026): mỗi lần realtime báo
+  // một việc bất kỳ đổi (worker sửa việc liên tục) app gọi render(), vẽ lại bằng innerHTML làm khung trình phát Drive bị
+  // gỡ ra gắn lại → tải lại từ đầu, video Drive không xem được; video preview cũng bị dừng.
+  const key = sheetKey(h);
+  if (sheetShown === t.id && key === sheetHtmlKey && !$("#sheet").hidden) {
+    $("#sheetBody").querySelectorAll("[data-ago]").forEach((el) => { el.textContent = ago(el.dataset.ago); });
+    return;
+  }
+  sheetHtmlKey = key;
   // Giữ nguyên trình phát video đang mở khi bảng vẽ lại (dữ liệu đổi) để không bị phát lại từ đầu.
   const oldVids = new Map([...$("#sheetBody").querySelectorAll("video[data-vid]")].filter((v) => v.src).map((v) => [v.dataset.vid, v]));
   const oldFrames = new Map([...$("#sheetBody").querySelectorAll("iframe[data-drive-fr]")].map((f) => [f.dataset.driveFr, f]));
