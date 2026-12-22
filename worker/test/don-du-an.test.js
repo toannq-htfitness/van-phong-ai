@@ -115,3 +115,42 @@ test("quét một lần việc xong trước mốc (sổ cũ chưa có quet_cu):
   assert.ok(fs.existsSync(f3), "lần sau không quét việc cũ nữa");
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+test("việc dựng đã xong nhưng việc bàn giao còn chờ anh đăng: giữ nguyên thư mục dựng + video xuất (lỗi #143 22/12/2026)", async () => {
+  const { tmp, cfg, mk } = setup();
+  let clock = Date.parse("2026-12-22T03:00:00Z");
+  const store = fakeStore();
+  const run0 = createDonDuAn({ store, cfg, log: () => {}, now: () => clock, dirsOf: () => [] });
+  await run0(); // mốc since
+  clock += 60000;
+  const exp = path.join(cfg.videoExportRoot, "2026-12-09_HFP_gym-kid");
+  const parent = store.insert({ title: "Gym Kid phỏng vấn", brand: "HFP", pipeline: ["nha-sep", "edit-video", "nha-sep", "tach-video"], step: 4 });
+  store.rows.get(parent.id).outputs["edit-video"] = { export: { dir: exp, files: ["a.mp4"] } };
+  const pdir = path.join(cfg.outputRoot, `2026-12-09_HFP_gym-kid_${parent.id}`);
+  const vid = mk(path.join(exp, "a.mp4"), 3000), work = mk(path.join(pdir, "edit-video", "a.mp4"), 3000);
+  mk(path.join(cfg.driveRoot, "[HT Fitness] Marketing", "a.mp4"), 3000); // có bản trên Drive: luật "giữ thành phẩm chưa có trên Drive" không cứu
+  const banGiao = { video: vid.split(path.sep).join("/"), buoc: 3 };
+  // (a) việc con có _parent: nhóm chưa xong → không dọn.
+  const kid = store.insert({ title: "Video: Gym Kid", brand: "HFP", pipeline: ["nha-sep", "edit-video", "nha-sep", "nha-sep", "phieu-base-xong"], step: 3, outputs: { _parent: parent.id, _ban_giao: banGiao } });
+  const dirsOf = (t) => [path.join(cfg.outputRoot, `2026-12-09_HFP_gym-kid_${t.id}`), t.outputs?.["edit-video"]?.export?.dir].filter(Boolean);
+  const run = createDonDuAn({ store, cfg, log: () => {}, now: () => clock, dirsOf });
+  for (const r of store.rows.values()) r.updated_at = new Date(clock).toISOString();
+  await run();
+  assert.equal(store.rows.get(kid.id).status, "cho-sep");
+  assert.ok(fs.existsSync(vid) && fs.existsSync(work), "cha xong, con còn chờ: không xóa gì");
+  // (b) mất liên kết nhóm (con không ghi _parent) nhưng nguyên liệu bàn giao trỏ vào thư mục xuất: chốt thứ hai vẫn giữ.
+  delete store.rows.get(kid.id).outputs._parent;
+  clock += 60000;
+  for (const r of store.rows.values()) r.updated_at = new Date(clock).toISOString();
+  await run();
+  assert.ok(fs.existsSync(vid), "thư mục video xuất đang được việc mở dùng: giữ");
+  assert.ok(store.events.some((e) => e.kind === "don-dep" && /Giữ, chưa dọn[^]*#\d+ còn mở đang dùng/.test(e.msg)));
+  // (c) anh bấm Hoàn thành ở việc bàn giao, việc con xong → lượt sau mới dọn.
+  store.rows.get(kid.id).outputs._parent = parent.id;
+  await store.patch(kid.id, { step: 5 });
+  clock += 60000;
+  for (const r of store.rows.values()) r.updated_at = new Date(clock).toISOString();
+  await run();
+  assert.ok(!fs.existsSync(vid) && !fs.existsSync(work), "cả nhóm xong: dọn (video đã có bản trên Drive)");
+  fs.rmSync(tmp, { recursive: true, force: true });
+});

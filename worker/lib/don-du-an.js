@@ -77,6 +77,25 @@ function driveIndex(dirs, { maxDepth = 6, maxEntries = 60000 } = {}) {
   return { has: (name, size) => idx.has(`${String(name).toLowerCase()}|${size}`), partial: n > maxEntries };
 }
 
+// Mọi đường dẫn mà việc CÒN MỞ đang dùng (22/12/2026: #143 chờ anh đăng mà file bàn giao báo không tồn tại).
+// Lấy từ thư mục của việc (dirsOf), file kết quả các phòng (files[].local), thư mục thành phẩm (export / drive) và nguyên
+// liệu bàn giao (_ban_giao.video / thumb / srt). Trả [{ p, id }].
+function inUseOf(openTasks, dirsOf) {
+  const out = [];
+  const add = (p, id) => { if (typeof p === "string" && p.trim()) out.push({ p, id }); };
+  for (const t of openTasks || []) {
+    for (const d of dirsOf(t) || []) add(d, t.id);
+    for (const [k, o] of Object.entries(t.outputs || {})) {
+      if (!o || typeof o !== "object") continue;
+      if (k === "_ban_giao") { add(o.video, t.id); add(o.thumb, t.id); add(o.srt, t.id); continue; }
+      for (const f of Array.isArray(o.files) ? o.files : []) add(f && f.local, t.id);
+      if (o.export) add(o.export.dir, t.id);
+      if (o.drive) add(o.drive.dir, t.id);
+    }
+  }
+  return out;
+}
+
 // Nhóm việc dùng chung file: việc mẹ (dựng video) + các việc tách từ nó (outputs._parent).
 async function family(store, t) {
   const rootId = t.outputs && t.outputs._parent ? t.outputs._parent : t.id;
@@ -107,6 +126,11 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
     const ended = await store.list(sweepOld ? { status: "eq.xong" } : { status: "eq.xong", updated_at: `gt.${st.since}` });
     const seen = new Set();
     let total = 0;
+    // Chốt an toàn thứ hai, độc lập với cách nhóm việc: thư mục nào chứa (hoặc nằm trong) đường dẫn của một việc còn mở
+    // thì không xóa gì trong thư mục đó. Không đọc được danh sách việc mở thì bỏ lượt dọn này.
+    let inUse;
+    try { inUse = inUseOf(await store.list({ status: "in.(cho,dang-lam,cho-sep,loi)" }), dirsOf); } catch (e) { log(`[dọn PC] không đọc được việc đang mở, bỏ lượt: ${e.message}`); return { freed: 0 }; }
+    const usersOf = (d) => [...new Set(inUse.filter((u) => under(d, u.p) || under(u.p, d)).map((u) => u.id))];
     for (const t of ended) {
       if (t.status !== "xong" || st.done[t.id] || seen.has(t.id) || (!sweepOld && !(Date.parse(t.updated_at || 0) > Date.parse(st.since)))) continue;
       const fam = await family(store, t);
@@ -114,7 +138,17 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
       fam.members.forEach((m) => seen.add(m.id));
       if (fam.members.some((m) => m.status !== "xong")) continue; // còn việc dở hoặc có việc bị hủy: không xóa gì
       // Thư mục của từng việc trong nhóm, chỉ nhận thư mục nằm hẳn trong các thư mục gốc đã cấu hình.
-      const dirs = [...new Set(fam.members.flatMap((m) => dirsOf(m)).filter((d) => d && fs.existsSync(d) && roots.some((r) => inside(r, d)) && !guard.some((g) => under(g, real(d) || d))))];
+      const cand = [...new Set(fam.members.flatMap((m) => dirsOf(m)).filter((d) => d && fs.existsSync(d) && roots.some((r) => inside(r, d)) && !guard.some((g) => under(g, real(d) || d))))];
+      const busy = cand.map((d) => ({ d, ids: usersOf(d) })).filter((x) => x.ids.length);
+      const dirs = cand.filter((d) => !busy.some((x) => x.d === d));
+      if (busy.length) {
+        const key = busy.map((x) => `${x.d}:${x.ids.join(",")}`).join("|");
+        if (st.busy?.[fam.rootId] !== key) { // ghi một lần mỗi khi danh sách việc đang dùng đổi
+          st.busy = { ...(st.busy || {}), [fam.rootId]: key }; save();
+          await store.event(fam.rootId, "don-dep", null, `Giữ, chưa dọn: ${busy.map((x) => `${x.d.split(path.sep).join("/")} (việc ${x.ids.map((i) => "#" + i).join(", ")} còn mở đang dùng)`).join("; ")}`);
+        }
+        if (!dirs.length) continue; // chưa đánh dấu xong: khi các việc kia kết thúc sẽ dọn lại
+      }
       const plan = dirs.map((d) => ({ d, ...scan(d, guard) }));
       // Thành phẩm (video / ảnh, không phải footage, bản _preview hay file tạm trong thư mục "_…") chưa thấy bản trên Drive
       // thì GIỮ LẠI, không xóa (22/12/2026: 5 video đã duyệt bị xóa khỏi máy khi chưa có bản trên Drive).
@@ -132,7 +166,8 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
       const ids = fam.members.map((m) => "#" + m.id).join(", ");
       if (!files.length) {
         if (held.length) await store.event(fam.rootId, "don-dep", null, `Giữ lại ${held.length} thành phẩm chưa thấy bản trên Drive: ${held.map((f) => path.basename(f.p)).join(", ")}`);
-        fam.members.forEach((m) => { st.done[m.id] = new Date(now()).toISOString(); }); save(); continue;
+        if (!busy.length) fam.members.forEach((m) => { st.done[m.id] = new Date(now()).toISOString(); });
+        save(); continue;
       }
       const finals = files.filter(isFinal);
       const missing = held.map((f) => path.basename(f.p));
@@ -145,7 +180,7 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
       let freed = 0; const failed = [];
       for (const x of plan) { const r = removeAll(x.d, x.files); freed += r.freed; failed.push(...r.failed); }
       if (failed.length) await store.event(fam.rootId, "don-dep", null, `Không xóa được ${failed.length} file (đang mở?): ${failed.slice(0, 5).join("; ")}`);
-      fam.members.forEach((m) => { st.done[m.id] = new Date(now()).toISOString(); });
+      if (!busy.length) fam.members.forEach((m) => { st.done[m.id] = new Date(now()).toISOString(); }); // còn thư mục bị giữ: lượt sau xét lại
       save();
       total += freed;
       log(`🧹 Dọn PC: nhóm ${ids} giải phóng ${gb(freed)}${missing.length ? ` (giữ ${missing.length} thành phẩm chưa thấy trên Drive)` : ""}`);
@@ -158,4 +193,4 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
   };
 }
 
-module.exports = { createDonDuAn, scan, inside, under, driveIndex, family };
+module.exports = { createDonDuAn, scan, inside, under, driveIndex, family, inUseOf };
