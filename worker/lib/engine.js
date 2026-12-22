@@ -896,6 +896,56 @@ ${want.map((n) => `- ${n}`).join("\n")}`;
     }
   }
 
+  // ---- Chép bù video lên Drive (Sếp 22/12/2026) ----
+  // Video dựng trước khi có tính năng chép lên Drive (PR #9, 22/12 10:25) chỉ nằm ở "Video xuất ra" trên máy nên app không
+  // phát được. Việc còn mở (chờ / chờ Sếp / đang làm, gồm việc bàn giao con mang outputs chép từ việc cha) mà thành phẩm
+  // video chưa có bản trên Drive: CHÉP (không di chuyển) sang đúng thư mục Drive brand như lúc dựng, ghi outputs.drive để
+  // driveIds() tra mã. Không đổi export.dir (đường dẫn bàn giao trên máy giữ nguyên). Việc sắp dựng lại thì bỏ qua (bản mới sẽ
+  // tự lên Drive). Tối đa 3 bộ một lượt, chép không chặn worker; chép dở (máy tắt) thì lượt sau chép lại theo dung lượng.
+  const onDriveDisk = (p) => !!cfg.driveRoot && (path.resolve(p) + path.sep).toLowerCase().startsWith((path.resolve(cfg.driveRoot) + path.sep).toLowerCase());
+  async function driveBackfill() {
+    if (!videoToDrive() || !store.list) return;
+    const list = await store.list({ status: "in.(cho,cho-sep,dang-lam)" });
+    const done = new Map(); // export.dir → thư mục Drive (cha và con chung một bộ thành phẩm)
+    let copied = 0;
+    for (const t of list) {
+      const o = t.outputs && t.outputs["edit-video"], ex = o && o.export;
+      if (!ex || !ex.dir || ex.drive || o.drive || !Array.isArray(ex.files) || t.room === "edit-video" || onDriveDisk(ex.dir)) continue;
+      const vids = ex.files.filter((n) => VID.test(n) && !isPreviewVid(n) && fs.existsSync(path.join(ex.dir, n)));
+      if (!vids.length) continue;
+      let target = done.get(ex.dir);
+      if (!target) {
+        if (copied >= 3) continue;
+        // Tên thư mục cũ "<ngày>_<BRAND>_<chủ-đề>" giữ ngày + chủ-đề như lúc dựng (việc con tạo sau vẫn vào đúng tháng).
+        const m = /^(\d{4}-\d{2}-\d{2})_[^_]+_(.+)$/.exec(path.basename(ex.dir));
+        const parent = t.outputs._parent && store.get ? await store.get(t.outputs._parent).catch(() => null) : null;
+        const base = { ...t, ...(m ? { created_at: `${m[1]}T12:00:00+07:00` } : {}) };
+        const work = [t, parent].filter(Boolean).map((x) => path.join(taskDir(cfg.outputRoot, x), "edit-video")).find((d) => fs.existsSync(d)) || ex.dir;
+        const r = VideoDrive.brandTarget(cfg, base, work, m ? m[2] : slug(WF.fullTitle(t)));
+        if (!r.dir && cfg.videoDriveBrands && cfg.videoDriveBrands[String(t.brand || "").toUpperCase()]) log(`  việc #${t.id}: ${r.why}, chép bù video vào thư mục chung`);
+        target = r.dir || path.join(cfg.videoDriveRoot, path.basename(ex.dir));
+        try {
+          fs.mkdirSync(target, { recursive: true });
+          for (const n of ex.files) {
+            const src = path.join(ex.dir, n), dst = path.join(target, n);
+            if (isPreviewVid(n) || !fs.existsSync(src)) continue;
+            if (fs.existsSync(dst) && fs.statSync(dst).size === fs.statSync(src).size) continue;
+            await fs.promises.copyFile(src, dst);
+          }
+        } catch (e) { log(`  việc #${t.id}: chưa chép bù được video lên Drive (${e.message}), lượt sau thử lại`); continue; }
+        copied++; done.set(ex.dir, target);
+      }
+      const full = await store.get(t.id);
+      const fo = full && full.outputs && full.outputs["edit-video"];
+      if (!fo || fo.drive || !fo.export || fo.export.dir !== ex.dir) continue;
+      const drive = { dir: target, files: vids.map((name) => ({ name })), tries: 0, chep_bu: new Date(now()).toISOString() };
+      const ok = await store.patch(t.id, { outputs: { ...full.outputs, "edit-video": { ...fo, drive } } }, guard(full)).catch(() => null);
+      if (!ok) continue;
+      await store.event(t.id, "chep-drive", full.room, `Chép bù video lên Drive để xem trên app: ${target}`).catch(() => {});
+      log(`  việc #${t.id}: đã chép bù video lên Drive → ${target}`);
+    }
+  }
+
   // ---- Dọn dung lượng PC khi việc xong (Sếp 19/12/2026, lib/don-du-an.js) ----
   // Thư mục của một việc: thư mục làm việc (tên kết thúc bằng _<mã việc>) + thư mục thành phẩm nằm ngay dưới
   // "Video xuất ra" / "Ảnh final". Không trả đường dẫn nào khác.
@@ -1725,7 +1775,7 @@ ${esc(list)}
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); await Promise.all([...jobs]); }
 
-  return { donVideoApp, driveIds, donDuAn, appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
+  return { donVideoApp, driveIds, driveBackfill, donDuAn, appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, newOfRun, previewsToUpload, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };

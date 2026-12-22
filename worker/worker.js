@@ -151,6 +151,8 @@ async function main() {
   // Dọn một lần video preview cũ trên Supabase (bản 22/12/2026), sau khi worker chạy ổn 5 phút.
   if (engine.donVideoApp) setTimeout(safe("dọn video app", engine.donVideoApp), 5 * 60000);
   // Mã file Drive của video chính (để app nhúng trình phát Drive): 5 phút một lần, chỉ việc còn thiếu mã.
+  // Chép bù lên Drive video của việc còn mở dựng trước khi có tính năng chép Drive (22/12/2026): 15 phút một lần.
+  if (engine.driveBackfill) { const run = safe("chép bù Drive", engine.driveBackfill); setTimeout(run, 150000); setInterval(run, 15 * 60000); }
   if (cfg.driveIdLookup !== false && engine.driveIds) { const run = safe("mã Drive", engine.driveIds); setTimeout(run, 4 * 60000); setInterval(run, 5 * 60000); }
   const rec = safe("việc định kỳ", engine.recurring);
   await rec();
