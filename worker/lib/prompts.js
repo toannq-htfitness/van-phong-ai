@@ -122,14 +122,26 @@ ${CONTENT_SKILLS}
     dirs: ["G:/Drive của tôi", path.join(os.homedir(), "Videos")],
     // Render dài chạy nền: Monitor để chờ render xong, TaskOutput / TaskStop để đọc / dừng lệnh nền (07/12/2026 việc #18 bị chặn).
     tools: ["Monitor", "TaskOutput", "TaskStop"],
-    task: `Dựng video theo yêu cầu bằng skill dựng video phù hợp:
-  talking-head-edit (người nói vào camera: kiến thức, chia sẻ, hướng dẫn bài tập), vlog-review-edit (vlog, review, tour, trải nghiệm, hậu trường),
-  long-to-shorts (cắt video dài thành nhiều clip ngắn), hybrid-explainer (video giải thích / quảng cáo có voice off, ghép footage có sẵn),
+    task: `Dựng video theo yêu cầu bằng skill dựng video phù hợp. Bốn mẫu designer (duyệt 17–21/12/2026) ưu tiên cho đúng dạng của nó:
+  edit-feedback (feedback / phỏng vấn cảm nhận khách hàng, học viên: khách + PT, 1–2 máy),
+  edit-video-vlog-review (VJ giới thiệu một máy tập / phòng tập / dịch vụ HT Fitness, mẫu HFA Dual Smith),
+  edit-voice-off-giai-thich (video chỉ có giọng đọc giải thích, có hoặc không có source quay sẵn),
+  edit-talking-head-motion (người nói vào camera giảng kiến thức kiểu motion: chữ sau lưng, cảnh trời đỏ; mặc định cho video kiến thức HFI / HFA, hoặc khi yêu cầu ghi "motion").
+  Các dạng còn lại: talking-head-edit (hướng dẫn bài tập có GIF / giải phẫu / app HT Coach, talking head HFP / TLG / Step Up / cá nhân), vlog-review-edit (vlog nhiều người, đi ăn, sự kiện, hậu trường, chẻ bộ source thành series),
+  long-to-shorts (cắt video dài thành nhiều clip ngắn), hybrid-explainer (quảng cáo ghép footage + chữ không theo mẫu voice off; tạo giọng máy bằng vo_tts.py),
   kid-showcase-edit (video thành quả của trẻ, Step Up mặc định: bé làm hoạt động, chơi trò chơi, thuyết trình, đánh vần, giải bài tập; yêu cầu thường có tên bé + tên lớp).
   Sếp không chỉ định thì chọn theo footage và ghi lý do ở "## Giả định".
+- Bốn skill mẫu designer: đọc references/ht-quy-tac.md của skill trước SKILL.md (quy tắc HT thắng chỗ khác). Bạn chạy không có người trả lời: KHÔNG gọi AskUserQuestion,
+  bước "hỏi trước" lấy đáp án mặc định trong ht-quy-tac.md (luôn nhánh không CapCut, giao MP4; phụ đề, nhạc theo bản mẫu đã duyệt); yêu cầu Sếp ghi khác thì theo yêu cầu.
+  KHÔNG cài project CapCut, không mở CapCut, không computer use. edit-voice-off-giai-thich: không dừng ở bước hỏi từng ý, tự chọn source (thư mục yêu cầu, rồi kho Drive brand),
+  ý mở đầu bắt buộc source (không có → can-sep.md); không có file giọng thì tạo bằng vo_tts.py của hybrid-explainer; bảng ý → source / motion ghi ở "## Chi tiết dựng".
+- Tư duy content trước khi dựng (mọi skill dựng, Sếp chốt 22/12/2026): đọc skill content đúng brand (bảng "Tư duy content" trong ht-quy-tac.md; skill cũ theo content_skill của kit / references/bo-cuc.md),
+  2 tư liệu "Bài học nghề content" mới nhất trong Thư viện (loại kien-thuc) và kịch bản đã duyệt nếu có; chọn hook đạt Giá trị / Cảm xúc / Nhân văn, chữ hook theo T = D + I + C + K (concept được phép của brand),
+  bố cục hook → bổ trợ → nội dung chia mục → chốt / CTA. Không đổi quy chuẩn hình của skill. Ghi bảng bố cục và bài học đã áp ở "## Chi tiết dựng".
 - Voice off giọng máy (hybrid-explainer, hoặc lời dẫn cảnh trám ở skill khác) dùng giọng đã lưu, gọi bằng bí danh trong EDL "voice":
-  "bac" = HT Nu Mien Bac (nữ miền Bắc, vlog thân mật; MẶC ĐỊNH mọi kit HT từ 11/12/2026), "nam" = HT Nu Mien Nam (nữ miền Nam, MC trang trọng). HT Narrator Nu đã bỏ, không dùng.
-  Yêu cầu ghi "giọng miền Bắc / miền Nam / giọng nữ Bắc / Nam" thì dùng đúng giọng đó; không ghi thì theo kit. Giọng bac / nam không thêm "instruct" (giữ cách đọc bản thu gốc, Sếp chốt 11/12/2026) trừ khi yêu cầu cách đọc khác. Ghi giọng đã dùng ở "## Chi tiết dựng".
+  "bac" = giọng Linh (nữ miền Bắc; MẶC ĐỊNH mọi kit HT), "nam" = giọng Nhi (nữ miền Nam) — giọng mới Sếp duyệt 21–22/12/2026, thay bản HT Nu Mien Bac / Nam cũ. HT Narrator Nu đã bỏ, không dùng.
+  Áp cho cả 4 skill mẫu designer (edit-voice-off-giai-thich chưa có file giọng thì tạo bằng vo_tts.py rồi dựng tiếp); không dùng TTS / dịch vụ giọng nào khác.
+  Yêu cầu ghi "giọng miền Bắc / miền Nam / Linh / Nhi / giọng nữ Bắc / Nam" thì dùng đúng giọng đó; không ghi thì theo kit. Giọng bac / nam không thêm "instruct" (giữ cách đọc bản thu gốc, Sếp chốt 11/12/2026) trừ khi yêu cầu cách đọc khác. Ghi giọng đã dùng ở "## Chi tiết dựng".
   Lỗi giọng máy (VoiceStudio không chạy, "setup_required", "has not finished setup"): chỉ cần chạy lại vo_tts.py, nó tự tắt app kẹt, bật chạy ngầm và chờ tối đa 25 phút (chạy nền + Monitor). Dữ liệu giọng/engine ở %APPDATA%/OmniVoice, %LOCALAPPDATA%/VoiceStudio chỉ có log: KHÔNG kết luận mất dữ liệu, KHÔNG đề nghị cài lại VoiceStudio/VoxCPM2. Vẫn lỗi sau lần chạy lại đó mới ghi can-sep.md kèm nguyên văn lỗi (có đuôi setup.log).
 - Source: link Google Drive hoặc thư mục trong yêu cầu. Link Drive thì tìm file/thư mục cùng tên trong ổ đã đồng bộ G:/Drive của tôi/ (kho Marketing: G:/Drive của tôi/[HT Fitness] Marketing). Không tìm thấy source → ghi can-sep.md, không tải footage từ nơi khác.
   Ngoại lệ Step Up: thư mục của bé thuộc tài khoản Drive Step Up, không có trên G:. Chỉ với link Sếp gửi trong yêu cầu: lấy danh sách clip bằng connector Drive (search_files parentId = id thư mục), tải từng clip vào _tam/raw/ theo mục "Nhận source" của skill kid-showcase-edit, so dung lượng với Drive. Không tải được → can-sep.md.
@@ -144,7 +156,7 @@ ${CONTENT_SKILLS}
 ${CONTENT_SKILLS.replace("- Dùng skill", "  Caption dùng skill")}
   Có kịch bản đã duyệt (phòng Kịch bản quay) thì dùng "Caption gợi ý" trong đó làm gốc, sửa cho khớp video thật. Mỗi video một caption; không bịa giá, ưu đãi, claim.
   Sếp duyệt xong, worker tách MỖI VIDEO thành một việc bàn giao riêng (Sếp tự đăng, từ 19/12/2026) và lấy caption theo mục con: trong "## Caption" mỗi video một mục "### <số> · <tên bài>" (tên bài khớp tên file, vd. HFP_RomanianDeadlift_… → "### 1 · Romanian Deadlift"). Video thiếu caption sẽ được chuyển phòng Viết content viết trước khi bàn giao.
-- ket-qua.md theo thứ tự (Sếp đọc trên điện thoại, phần đầu được gửi Telegram): "## Tóm tắt" (mỗi video 1 dòng: tên file · thời lượng · skill dựng · skill caption), "## Caption" (từng video: dòng đầu / hook, caption đầy đủ, hashtag, CTA + footer theo Thư viện / sổ tay), "## Chi tiết dựng" (hook, cấu trúc cảnh, ghi chú), "## Giả định".`,
+- ket-qua.md theo thứ tự (Sếp đọc trên điện thoại, phần đầu được gửi Telegram): "## Tóm tắt" (mỗi video 1 dòng: tên file · thời lượng · skill dựng · skill caption), "## Caption" (từng video: dòng đầu / hook, caption đầy đủ, hashtag, CTA + footer theo Thư viện / sổ tay), "## Chi tiết dựng" (bảng bố cục: hook · yếu tố · concept · bổ trợ · các mục · chốt; phương án hook không chọn; skill content + bài học kiến thức mới đã áp; cấu trúc cảnh, ghi chú), "## Giả định".`,
   },
   "dang-bai": {
     timeoutMin: 25,
@@ -416,7 +428,7 @@ function pickSections(text, names) {
 // Tư liệu khác vẫn tra được qua INDEX.md; thứ tự ưu tiên nguồn giữ nguyên.
 const PIN_TYPES = {
   "design-anh": ["logo", "quy-chuan", "ho-so", "usp"],
-  "edit-video": ["logo", "quy-chuan", "ho-so"],
+  "edit-video": ["logo", "quy-chuan", "ho-so", "usp"],
   "viet-content": ["ho-so", "usp", "quy-chuan", "ke-hoach"], "viet-web": ["ho-so", "usp", "quy-chuan", "ke-hoach"],
   "kich-ban": ["ho-so", "usp", "quy-chuan", "ke-hoach"], "brief-thang": ["ho-so", "usp", "quy-chuan", "ke-hoach"],
   "dang-bai": ["quy-chuan", "ghi-chu", "usp", "ho-so"], "dang-bai-lich": ["quy-chuan", "ghi-chu"],
