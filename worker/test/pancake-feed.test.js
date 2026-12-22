@@ -23,6 +23,11 @@ test("Pancake API dùng UTC, đúng endpoint, chỉ GET; redact token khi lỗi"
   const fail=createPancakeClient({wait:async()=>{},fetcher:async()=>{throw new Error("something secret");}});
   await a.rejects(fail.messages("Page1","secret","C1"),e=>!e.message.includes("secret"));
 });
+test("lỗi mạng/quá giờ lần đầu được thử lại, không bỏ cả Page",async()=>{
+  let n=0;
+  const api=createPancakeClient({wait:async()=>{},fetcher:async()=>{if(++n<3)throw new Error("timeout");return {status:200,ok:true,json:async()=>({conversations:[]})};}});
+  a.deepEqual(await api.list("P",  "t",{from:0,to:1}),[]); a.equal(n,3);
+});
 test("chỉ từ khóa khách; bot không tính phản hồi và không tính SLA nếu lịch sử bị cắt",()=>{
   const first=gather("Page1",cv,[normal],mapping,"salt");
   a.equal(first.at,utc(orig));a.equal(first.minutes,4);

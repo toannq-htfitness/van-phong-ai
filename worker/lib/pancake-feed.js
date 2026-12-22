@@ -21,8 +21,11 @@ function createPancakeClient({ fetcher = fetch, wait = sleep } = {}) {
       // Chừa khoảng cách cho các tích hợp khác trên cùng Page (Pancake: tối đa 5 request/s/Page).
       await wait(300);
       let r;
-      try { r = await fetcher(url, { method:"GET", redirect:"error", cache:"no-store", signal:AbortSignal.timeout(15000) }); }
-      catch { throw new Error("Không kết nối được API Pancake"); } // không in URL, token hoặc response body
+      try { r = await fetcher(url, { method:"GET", redirect:"error", cache:"no-store", signal:AbortSignal.timeout(30000) }); }
+      catch { // mạng chập chờn/quá giờ: thử lại trước khi báo lỗi; không in URL, token hoặc response body
+        if (tries < 2) { await wait(2000 * 2 ** tries); continue; }
+        throw new Error("Không kết nối được API Pancake (đã thử 3 lần)");
+      }
       if ((r.status === 429 || r.status >= 500) && tries < 2) {
         const retry = Number(r.headers?.get("retry-after"));
         if (Number.isFinite(retry) && retry > 8) throw httpError(r.status); // để vòng worker sau thử lại
