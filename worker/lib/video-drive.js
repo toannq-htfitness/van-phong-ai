@@ -35,11 +35,20 @@ function videoKind(t, dir) {
     if (/^(vj|branding|branding-vj)$/.test(k)) return "vj";
     if (/^(kien-thuc|video-kien-thuc)$/.test(k)) return "kien-thuc";
   } catch { /* phòng không ghi */ }
-  const txt = `${t.title || ""} ${t.brief || ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
-  if (/goc cua con|goccuacon|kid-showcase|thanh qua|showcase/.test(txt)) return "tre";
-  if (/\bvj\b/.test(txt)) return "vj";
-  if (/kien thuc/.test(txt)) return "kien-thuc";
-  return null;
+  // Đoán theo tên việc trước, rồi tới yêu cầu (brief). Bỏ các câu phủ định ("KHÔNG dùng skill kid-showcase-edit"…) vì chữ
+  // trong đó không nói video là loại gì (#122 22/12/2026: video VJ chỉ đường bị xếp vào THÀNH QUẢ). VJ / chỉ đường /
+  // branding xét trước video trẻ.
+  const flat = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
+  const NEG = /(không|đừng|chớ|cấm|chưa)/i;
+  const positive = (x) => String(x || "").split(/[\n.;!?]+/).filter((c) => !NEG.test(c)).join(" ");
+  const guess = (x) => {
+    const f = flat(x);
+    if (/\bvj\b|chi duong|branding/.test(f)) return "vj";
+    if (/goc cua con|goccuacon|kid-showcase|thanh qua|showcase/.test(f)) return "tre";
+    if (/kien thuc/.test(f)) return "kien-thuc";
+    return null;
+  };
+  return guess(positive(t.title)) || guess(positive(t.brief));
 }
 
 // Thư mục đích cho một việc dựng video, hoặc { dir: null, why } khi phải dùng thư mục chung.

@@ -133,3 +133,16 @@ test("dọn một lần video preview cũ trên Supabase: xóa file, bỏ đư�
   assert.equal(files.find((f) => f.name === "a_cover.jpg").storage, "1/edit-video/x/a_cover.jpg");
   assert.equal(await eng.donVideoApp(), null, "đã dọn thì không chạy lại");
 });
+
+test("đoán loại video Step Up: bỏ câu phủ định, VJ / chỉ đường xét trước video trẻ (#122, 22/12/2026)", () => {
+  const { videoKind } = require("../lib/video-drive");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vp-kind-"));
+  const brief = 'Dựng video dọc 1080×1920, 40–50s. Người dẫn: VJ (không phải video học sinh, KHÔNG dùng skill kid-showcase-edit; dựng theo kit Step Up).\nĐã xem trước 2 clip: IMG_5028 = VJ áo Step Up cầm mic nói trước camera trên đường Vũ Chí Thắng.';
+  assert.equal(videoKind({ title: "SU12-10 · Từ đường Vũ Chí Thắng vào Step Up: đi thế nào? (VJ chỉ đường)", brief }, dir), "vj");
+  assert.equal(videoKind({ title: "Video: Đường vào Step Up (1/1)", brief }, dir), "vj", "tên ngắn không có VJ: vẫn ra VJ từ brief, không vì câu KHÔNG kid-showcase");
+  assert.equal(videoKind({ title: "Video: Đường vào Step Up", brief: "KHÔNG dùng skill kid-showcase-edit." }, dir), null, "chỉ có câu phủ định: chưa rõ loại");
+  assert.equal(videoKind({ title: "Video: Góc của con #8", brief: "Dùng skill kid-showcase-edit." }, dir), "tre");
+  assert.equal(videoKind({ title: "Mẹo dạy con đọc sớm", brief: "Video kiến thức cho phụ huynh." }, dir), "kien-thuc");
+  fs.writeFileSync(path.join(dir, "loai-video.txt"), "tre\n");
+  assert.equal(videoKind({ title: "x (VJ chỉ đường)", brief }, dir), "tre", "loại bước dựng ghi luôn được ưu tiên");
+});
