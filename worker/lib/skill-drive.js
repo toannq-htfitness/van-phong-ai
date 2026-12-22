@@ -9,10 +9,12 @@ const zlib = require("zlib");
 
 const DEFAULT_SUB = "Skill Claude (đầy đủ)";
 // Skill tự xây (repo edit-video-skill) và skill mẫu designer: worker khởi động thì đẩy skill nào CHƯA có trên thư mục Drive (bản đầu tiên).
-const DEFAULT_SYNC = ["brand-architecture", "brand-audit", "brand-context", "competitor-branding", "hybrid-explainer", "image-design",
-  "kid-showcase-edit", "long-to-shorts", "post-scheduler", "talking-head-edit", "vlog-review-edit",
-  // Skill mẫu designer (22/12/2026): edit-feedback mới, 3 skill còn lại thay cho dạng tương ứng.
+const DEFAULT_SYNC = ["brand-architecture", "brand-audit", "brand-context", "competitor-branding", "image-design",
+  "kid-showcase-edit", "long-to-shorts", "post-scheduler",
+  // Skill dựng video (22/12/2026): 4 mẫu designer gánh mọi dạng HT; talking-head-edit, vlog-review-edit, hybrid-explainer đã gộp vào và bỏ.
   "edit-feedback", "edit-video-vlog-review", "edit-voice-off-giai-thich", "edit-talking-head-motion"];
+// Skill đã bỏ: lần đẩy sau xóa gói cũ cùng tên trên thư mục Drive (bản mới thay bản cũ, không để sót bản cũ).
+const RETIRED = ["talking-head-edit", "vlog-review-edit", "hybrid-explainer"];
 // Ổ Drive for desktop: <chữ>:/Drive của tôi hoặc <chữ>:/My Drive. roots dùng cho test.
 function findDriveDir(roots) {
   const list = roots || (process.platform === "win32" ? "DEFGHIJKLMNOPQRSTUVWXYZ".split("").flatMap((l) => [`${l}:/Drive của tôi`, `${l}:/My Drive`]) : []);
@@ -54,12 +56,19 @@ function files(dir, base, skipExt) {
   return out;
 }
 
-// image-design dùng brand kit của talking-head-edit; bản đóng gói kèm bản sao ở brands/ (bỏ video outro/popup cho nhẹ).
+// Brand kit nằm ở image-design/brands (chuyển từ talking-head-edit 22/12/2026). Gói image-design bỏ video outro/popup cho nhẹ.
 function entries(skillsRoot, ten) {
-  const src = path.join(skillsRoot, ten), out = files(src, ten);
-  const kit = path.join(skillsRoot, "talking-head-edit", "brands");
-  if (ten === "image-design" && !fs.existsSync(path.join(src, "brands")) && fs.existsSync(kit)) out.push(...files(kit, `${ten}/brands`, /\.(mp4|mov)$/i));
-  return out;
+  const src = path.join(skillsRoot, ten);
+  return ten === "image-design" ? files(src, ten, /\.(mp4|mov)$/i) : files(src, ten);
+}
+// Xóa gói .skill của skill đã bỏ (nếu còn) trong thư mục Drive, gồm thư mục con (bản lọc trên Drive vp chia thư mục con).
+// Trên ổ Drive for desktop, xóa = vào Thùng rác Drive 30 ngày. Trả danh sách file đã xóa.
+function pruneRetired(dir, names = RETIRED) {
+  const gone = [], want = new Set(names.map((n) => `${n}.skill`));
+  if (!dir || !fs.existsSync(dir)) return gone;
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.isFile() && want.has(e.name)) { try { fs.unlinkSync(p); gone.push(p.split(path.sep).join("/")); } catch { /* bỏ qua */ } } } };
+  walk(dir);
+  return gone;
 }
 
 // names: tên skill (thư mục trong skillsRoot). Bỏ tên lạ, skill đồng bộ (synced) và skill không có SKILL.md.
@@ -104,4 +113,4 @@ function dedupe(dir) {
   return removed;
 }
 
-module.exports = { pushSkills, pushMissing, dedupe, skillDriveDir, findDriveDir, zip, DEFAULT_SUB, DEFAULT_SYNC };
+module.exports = { pushSkills, pushMissing, dedupe, pruneRetired, RETIRED, skillDriveDir, findDriveDir, zip, DEFAULT_SUB, DEFAULT_SYNC };

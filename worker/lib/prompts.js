@@ -122,23 +122,22 @@ ${CONTENT_SKILLS}
     dirs: ["G:/Drive của tôi", path.join(os.homedir(), "Videos")],
     // Render dài chạy nền: Monitor để chờ render xong, TaskOutput / TaskStop để đọc / dừng lệnh nền (07/12/2026 việc #18 bị chặn).
     tools: ["Monitor", "TaskOutput", "TaskStop"],
-    task: `Dựng video theo yêu cầu bằng skill dựng video phù hợp. Bốn mẫu designer (duyệt 17–21/12/2026) ưu tiên cho đúng dạng của nó:
-  edit-feedback (feedback / phỏng vấn cảm nhận khách hàng, học viên: khách + PT, 1–2 máy),
-  edit-video-vlog-review (VJ giới thiệu một máy tập / phòng tập / dịch vụ HT Fitness, mẫu HFA Dual Smith),
-  edit-voice-off-giai-thich (video chỉ có giọng đọc giải thích, có hoặc không có source quay sẵn),
-  edit-talking-head-motion (người nói vào camera giảng kiến thức kiểu motion: chữ sau lưng, cảnh trời đỏ; mặc định cho video kiến thức HFI / HFA, hoặc khi yêu cầu ghi "motion").
-  Các dạng còn lại: talking-head-edit (hướng dẫn bài tập có GIF / giải phẫu / app HT Coach, talking head HFP / TLG / Step Up / cá nhân), vlog-review-edit (vlog nhiều người, đi ăn, sự kiện, hậu trường, chẻ bộ source thành series),
-  long-to-shorts (cắt video dài thành nhiều clip ngắn), hybrid-explainer (quảng cáo ghép footage + chữ không theo mẫu voice off; tạo giọng máy bằng vo_tts.py),
-  kid-showcase-edit (video thành quả của trẻ, Step Up mặc định: bé làm hoạt động, chơi trò chơi, thuyết trình, đánh vần, giải bài tập; yêu cầu thường có tên bé + tên lớp).
+    task: `Dựng video theo yêu cầu bằng đúng một skill dựng (Sếp chốt 22/12/2026: 4 skill mẫu designer gánh mọi dạng HT, skill cũ trùng đã bỏ):
+  edit-feedback (khách hàng, học viên chia sẻ cảm nhận, kết quả: khách + PT, 1–2 máy),
+  edit-video-vlog-review (VJ / nhân vật đi trải nghiệm: review máy, phòng, dịch vụ, món; tour; coaching 1:1 trên sàn; sự kiện, hậu trường; chẻ một bộ source thành nhiều video / series),
+  edit-voice-off-giai-thich (video chỉ có giọng đọc: giải thích, quảng cáo ghép footage + chữ + stock; giọng máy Linh / Nhi tạo bằng vo_tts.py của skill này),
+  edit-talking-head-motion (người nói vào camera: kiến thức, hướng dẫn bài tập có thẻ nhóm cơ / app HT Coach, talking head mọi brand HT và cá nhân),
+  kid-showcase-edit (riêng Step Up: video thành quả của bé, "Góc của con"; bé làm hoạt động, trò chơi, thuyết trình, đánh vần; yêu cầu thường có tên bé + tên lớp),
+  long-to-shorts (video dài: tách thành các clip ngắn đứng độc lập theo quy chuẩn content, rồi mỗi clip dựng bằng một trong các skill trên).
   Sếp không chỉ định thì chọn theo footage và ghi lý do ở "## Giả định".
 - Bốn skill mẫu designer: đọc references/ht-quy-tac.md của skill trước SKILL.md (quy tắc HT thắng chỗ khác). Bạn chạy không có người trả lời: KHÔNG gọi AskUserQuestion,
   bước "hỏi trước" lấy đáp án mặc định trong ht-quy-tac.md (luôn nhánh không CapCut, giao MP4; phụ đề, nhạc theo bản mẫu đã duyệt); yêu cầu Sếp ghi khác thì theo yêu cầu.
   KHÔNG cài project CapCut, không mở CapCut, không computer use. edit-voice-off-giai-thich: không dừng ở bước hỏi từng ý, tự chọn source (thư mục yêu cầu, rồi kho Drive brand),
-  ý mở đầu bắt buộc source (không có → can-sep.md); không có file giọng thì tạo bằng vo_tts.py của hybrid-explainer; bảng ý → source / motion ghi ở "## Chi tiết dựng".
+  ý mở đầu bắt buộc source (không có → can-sep.md); không có file giọng thì tạo bằng vo_tts.py (edit-voice-off-giai-thich/scripts); bảng ý → source / motion ghi ở "## Chi tiết dựng".
 - Tư duy content trước khi dựng (mọi skill dựng, Sếp chốt 22/12/2026): đọc skill content đúng brand (bảng "Tư duy content" trong ht-quy-tac.md; skill cũ theo content_skill của kit / references/bo-cuc.md),
   2 tư liệu "Bài học nghề content" mới nhất trong Thư viện (loại kien-thuc) và kịch bản đã duyệt nếu có; chọn hook đạt Giá trị / Cảm xúc / Nhân văn, chữ hook theo T = D + I + C + K (concept được phép của brand),
   bố cục hook → bổ trợ → nội dung chia mục → chốt / CTA. Không đổi quy chuẩn hình của skill. Ghi bảng bố cục và bài học đã áp ở "## Chi tiết dựng".
-- Voice off giọng máy (hybrid-explainer, hoặc lời dẫn cảnh trám ở skill khác) dùng giọng đã lưu, gọi bằng bí danh trong EDL "voice":
+- Voice off giọng máy (edit-voice-off-giai-thich, hoặc lời dẫn cảnh trám ở skill khác) dùng giọng đã lưu, gọi bằng bí danh trong EDL "voice":
   "bac" = giọng Linh (nữ miền Bắc; MẶC ĐỊNH mọi kit HT), "nam" = giọng Nhi (nữ miền Nam) — giọng mới Sếp duyệt 21–22/12/2026, thay bản HT Nu Mien Bac / Nam cũ. HT Narrator Nu đã bỏ, không dùng.
   Áp cho cả 4 skill mẫu designer (edit-voice-off-giai-thich chưa có file giọng thì tạo bằng vo_tts.py rồi dựng tiếp); không dùng TTS / dịch vụ giọng nào khác.
   Yêu cầu ghi "giọng miền Bắc / miền Nam / Linh / Nhi / giọng nữ Bắc / Nam" thì dùng đúng giọng đó; không ghi thì theo kit. Giọng bac / nam không thêm "instruct" (giữ cách đọc bản thu gốc, Sếp chốt 11/12/2026) trừ khi yêu cầu cách đọc khác. Ghi giọng đã dùng ở "## Chi tiết dựng".

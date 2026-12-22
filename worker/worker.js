@@ -140,7 +140,7 @@ async function main() {
   // Dọn bản skill trùng tên (giữ bản mới nhất) ở thư mục vp và thư mục toannq: khi khởi động và 6 giờ một lần.
   const donSkill = safe("dọn skill trùng", () => {
     const SkillDrive = require("./lib/skill-drive");
-    for (const d of [cfg.skillVpDir, SkillDrive.skillDriveDir(cfg)]) { const x = SkillDrive.dedupe(d); if (x.length) log(`đã xóa bản skill cũ: ${x.join(", ")}`); }
+    for (const d of [cfg.skillVpDir, SkillDrive.skillDriveDir(cfg)]) { const x = [...SkillDrive.dedupe(d), ...SkillDrive.pruneRetired(d)]; if (x.length) log(`đã xóa bản skill cũ: ${x.join(", ")}`); }
   });
   setTimeout(donSkill, 90000); setInterval(donSkill, 6 * 3600e3);
   // Dọn kho Supabase 6 giờ một lần (lần đầu sau 2 phút để worker khởi động xong).
