@@ -1022,6 +1022,31 @@ ${want.map((n) => `- ${n}`).join("\n")}`;
     for (const t of list) await backfillPreview(t).catch((e) => log(`  không tải được preview #${t.id}: ${e.message}`));
   }
 
+  // Dọn một lần mọi video preview cũ còn trên Supabase (Sếp chọn "Dọn sau khi gộp" 22/12/2026): từ nay video xem qua Drive.
+  // Chỉ xóa file _preview của phòng Edit video đã ghi trong việc; bỏ đường dẫn app khỏi việc để app không hiện trình phát hỏng.
+  async function donVideoApp() {
+    const flag = path.join(cfg.outputRoot, ".don-video-app.json");
+    if (fs.existsSync(flag) || !store.remove || !store.list) return null;
+    const all = await store.list({});
+    const paths = [], touched = [];
+    for (const t of all) {
+      let changed = false; const outputs = { ...(t.outputs || {}) };
+      for (const [room, o] of Object.entries(outputs)) {
+        if (!o || !Array.isArray(o.files) || !o.files.some((f) => f.storage && isPreviewVid(f.name))) continue;
+        paths.push(...o.files.filter((f) => f.storage && isPreviewVid(f.name)).map((f) => f.storage));
+        outputs[room] = { ...o, files: o.files.map((f) => (f.storage && isPreviewVid(f.name) ? (({ storage, ...rest }) => rest)(f) : f)) };
+        changed = true;
+      }
+      if (changed) touched.push({ t, outputs });
+    }
+    for (let i = 0; i < paths.length; i += 100) await store.remove(paths.slice(i, i + 100));
+    for (const { t, outputs } of touched) await store.patch(t.id, { outputs }, guard(t)).catch(() => {});
+    fs.mkdirSync(cfg.outputRoot, { recursive: true });
+    fs.writeFileSync(flag, JSON.stringify({ at: new Date(now()).toISOString(), da_xoa: paths }));
+    if (paths.length) { log(`🧹 Đã xóa ${paths.length} video preview cũ trên Supabase`); await store.event(touched[0].t.id, "don-dep", null, `Xóa ${paths.length} video preview cũ trên Supabase (video xem qua Drive từ 22/12/2026): ${paths.join(", ")}`).catch(() => {}); }
+    return { removed: paths.length };
+  }
+
   // Video đang chờ duyệt mà app chưa có preview (dựng trước bản 15/12/2026, hoặc lần tải trước lỗi):
   // tải đúng một preview mới nhất lên app. Không gọi Claude, không đụng bản đầy đủ.
   async function backfillPreview(t) {
@@ -1700,7 +1725,7 @@ ${esc(list)}
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); await Promise.all([...jobs]); }
 
-  return { driveIds, donDuAn, appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
+  return { donVideoApp, driveIds, donDuAn, appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, newOfRun, previewsToUpload, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };

@@ -148,6 +148,8 @@ async function main() {
   if (donKho) { const run = safe("dọn kho", donKho); setTimeout(run, 2 * 60000); setInterval(run, 6 * 3600e3); }
   // Dọn dung lượng PC: việc (và các việc tách từ nó) đã xong thì xóa thư mục dựng + thành phẩm, 30 phút một lần.
   if (engine.donDuAn) { const run = safe("dọn PC", engine.donDuAn); setTimeout(run, 3 * 60000); setInterval(run, 30 * 60000); }
+  // Dọn một lần video preview cũ trên Supabase (bản 22/12/2026), sau khi worker chạy ổn 5 phút.
+  if (engine.donVideoApp) setTimeout(safe("dọn video app", engine.donVideoApp), 5 * 60000);
   // Mã file Drive của video chính (để app nhúng trình phát Drive): 5 phút một lần, chỉ việc còn thiếu mã.
   if (cfg.driveIdLookup !== false && engine.driveIds) { const run = safe("mã Drive", engine.driveIds); setTimeout(run, 4 * 60000); setInterval(run, 5 * 60000); }
   const rec = safe("việc định kỳ", engine.recurring);

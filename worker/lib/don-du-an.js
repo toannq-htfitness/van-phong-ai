@@ -99,13 +99,16 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
   return async function donDuAn() {
     let st = null;
     try { st = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* lần đầu */ }
-    if (!st || !st.since) { st = { since: new Date(now()).toISOString(), done: {} }; fs.mkdirSync(cfg.outputRoot, { recursive: true }); fs.writeFileSync(file, JSON.stringify(st)); }
+    if (!st || !st.since) { st = { since: new Date(now()).toISOString(), done: {}, quet_cu: "lan-dau" }; /* máy mới: không quét dọn hàng loạt */ fs.mkdirSync(cfg.outputRoot, { recursive: true }); fs.writeFileSync(file, JSON.stringify(st)); }
     const save = () => fs.writeFileSync(file, JSON.stringify(st));
-    const ended = await store.list({ status: "eq.xong", updated_at: `gt.${st.since}` });
+    // Quét một lần các việc xong TRƯỚC mốc since (Sếp chọn "Dọn sau khi gộp" 22/12/2026), cùng mọi quy tắc an toàn:
+    // nhóm có việc dở / bị hủy không đụng, footage trên Drive giữ, video thành phẩm chưa có bản trên Drive giữ.
+    const sweepOld = cfg.donDuAnQuetCu !== false && !st.quet_cu;
+    const ended = await store.list(sweepOld ? { status: "eq.xong" } : { status: "eq.xong", updated_at: `gt.${st.since}` });
     const seen = new Set();
     let total = 0;
     for (const t of ended) {
-      if (t.status !== "xong" || st.done[t.id] || seen.has(t.id) || !(Date.parse(t.updated_at || 0) > Date.parse(st.since))) continue;
+      if (t.status !== "xong" || st.done[t.id] || seen.has(t.id) || (!sweepOld && !(Date.parse(t.updated_at || 0) > Date.parse(st.since)))) continue;
       const fam = await family(store, t);
       if (!fam) continue;
       fam.members.forEach((m) => seen.add(m.id));
@@ -147,6 +150,7 @@ function createDonDuAn({ store, cfg, log = console.log, now = () => Date.now(), 
       total += freed;
       log(`🧹 Dọn PC: nhóm ${ids} giải phóng ${gb(freed)}${missing.length ? ` (giữ ${missing.length} thành phẩm chưa thấy trên Drive)` : ""}`);
     }
+    if (sweepOld) { st.quet_cu = new Date(now()).toISOString(); save(); log(`🧹 Dọn PC (quét một lần việc xong trước ${st.since.slice(0, 10)}): giải phóng ${gb(total)}`); }
     // Sổ chỉ giữ 2.000 mục gần nhất.
     const keys = Object.keys(st.done);
     if (keys.length > 2000) { for (const k of keys.sort((a, b) => st.done[a].localeCompare(st.done[b])).slice(0, keys.length - 2000)) delete st.done[k]; save(); }

@@ -117,3 +117,19 @@ test("Step Up: chọn thư mục theo loại video trên ổ Drive Step Up; chư
   assert.equal(path.dirname(dirOf("vj")), path.join(iDrive, "MARKETING", "VIDEO ", "BRANDING", "EDITED", y, `THÁNG ${+m}`), "loai-video.txt quyết định");
   assert.ok(dirOf("none").startsWith(cfg.videoDriveRoot), "chưa rõ loại: thư mục chung");
 });
+
+test("dọn một lần video preview cũ trên Supabase: xóa file, bỏ đường dẫn app, không chạy lại", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-donapp-"));
+  const cfg = { ...DEFAULTS, outputRoot: tmp, driveRoot: tmp, quietHours: [0, 0] };
+  const store = fakeStore();
+  const t = store.insert({ title: "x", brand: "HFA", pipeline: ["edit-video", "nha-sep"] });
+  store.rows.get(t.id).outputs["edit-video"] = { text: "", files: [{ name: "a_preview.mp4", storage: "1/edit-video/x/a_preview.mp4" }, { name: "a_cover.jpg", storage: "1/edit-video/x/a_cover.jpg" }, { name: "a.mp4", local: "C:/a.mp4" }] };
+  const eng = createEngine({ store, tg: fakeTg(), runner: fakeRunner([]), cfg, meta: loadRooms(), log: () => {} });
+  const r = await eng.donVideoApp();
+  assert.equal(r.removed, 1);
+  assert.deepEqual(store.removed, ["1/edit-video/x/a_preview.mp4"], "chỉ xóa video preview, giữ ảnh bìa");
+  const files = store.rows.get(t.id).outputs["edit-video"].files;
+  assert.equal(files.find((f) => f.name === "a_preview.mp4").storage, undefined);
+  assert.equal(files.find((f) => f.name === "a_cover.jpg").storage, "1/edit-video/x/a_cover.jpg");
+  assert.equal(await eng.donVideoApp(), null, "đã dọn thì không chạy lại");
+});
