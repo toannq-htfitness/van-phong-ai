@@ -8,9 +8,11 @@ const path = require("path");
 const zlib = require("zlib");
 
 const DEFAULT_SUB = "Skill Claude (đầy đủ)";
-// Skill tự xây (repo edit-video-skill): worker khởi động thì đẩy skill nào CHƯA có trên thư mục Drive (bản đầu tiên).
+// Skill tự xây (repo edit-video-skill) và skill mẫu designer: worker khởi động thì đẩy skill nào CHƯA có trên thư mục Drive (bản đầu tiên).
 const DEFAULT_SYNC = ["brand-architecture", "brand-audit", "brand-context", "competitor-branding", "hybrid-explainer", "image-design",
-  "kid-showcase-edit", "long-to-shorts", "post-scheduler", "talking-head-edit", "vlog-review-edit"];
+  "kid-showcase-edit", "long-to-shorts", "post-scheduler", "talking-head-edit", "vlog-review-edit",
+  // Skill mẫu designer (22/12/2026): edit-feedback mới, 3 skill còn lại thay cho dạng tương ứng.
+  "edit-feedback", "edit-video-vlog-review", "edit-voice-off-giai-thich", "edit-talking-head-motion"];
 // Ổ Drive for desktop: <chữ>:/Drive của tôi hoặc <chữ>:/My Drive. roots dùng cho test.
 function findDriveDir(roots) {
   const list = roots || (process.platform === "win32" ? "DEFGHIJKLMNOPQRSTUVWXYZ".split("").flatMap((l) => [`${l}:/Drive của tôi`, `${l}:/My Drive`]) : []);

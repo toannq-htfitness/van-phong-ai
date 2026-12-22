@@ -55,6 +55,6 @@ order by id;
 
 ## Skill trên Drive
 - Phòng `cap-nhat-skill` ghi `skill-da-sua.json` (mảng tên skill). Worker đóng gói từng skill thành `<tên>.skill` và đẩy vào **một** thư mục:
-  `skillDriveDir` trong config.json, để trống thì worker tự tìm thư mục `Skill Claude (đầy đủ)` trong `Drive của tôi` (hoặc `My Drive`) trên mọi ổ Google Drive for desktop; thư mục này nằm ở Drive toannq, đăng nhập thêm vào Drive for desktop trên TOON thành một ổ riêng cạnh G:. Khi khởi động, worker đẩy các skill tự xây chưa có trên thư mục này (danh sách `skillDongBo`, mặc định 11 skill của repo edit-video-skill); image-design kèm brand kit của talking-head-edit (bỏ outro/popup).
+  `skillDriveDir` trong config.json, để trống thì worker tự tìm thư mục `Skill Claude (đầy đủ)` trong `Drive của tôi` (hoặc `My Drive`) trên mọi ổ Google Drive for desktop; thư mục này nằm ở Drive toannq, đăng nhập thêm vào Drive for desktop trên TOON thành một ổ riêng cạnh G:. Khi khởi động, worker đẩy các skill tự xây chưa có trên thư mục này (danh sách `skillDongBo`, mặc định 11 skill của repo edit-video-skill + 4 skill mẫu designer từ 22/12/2026: edit-feedback, edit-video-vlog-review, edit-voice-off-giai-thich, edit-talking-head-motion); image-design kèm brand kit của talking-head-edit (bỏ outro/popup).
 - Bản mới ghi đè bản cũ cùng tên; không tạo bản trùng. Đường dẫn ghi ở `outputs['cap-nhat-skill'].skill_drive`.
 - Các file `.skill` cũ rải ở thư mục khác trên Drive không bị đụng tới; anh tự gom hoặc xóa nếu muốn.
