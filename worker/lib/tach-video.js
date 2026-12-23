@@ -12,7 +12,6 @@ const VID = /\.(mp4|mov)$/i;
 const PREVIEW = /_preview\.(mp4|mov)$/i;
 const TAIL_CAPTION = ["nha-sep", "phieu-base-xong"];
 const TAIL_NO_CAPTION = ["viet-content", ...TAIL_CAPTION];
-const slash = (p) => String(p || "").replace(/\\/g, "/");
 // Loại nền tảng theo tên trang trong Danh bạ ("FB · …", "TikTok · …", "Web · …").
 const platformOf = (page) => /^tiktok/i.test(page) ? "TikTok" : /^web/i.test(page) ? "Website" : /^(ig|instagram)/i.test(page) ? "Instagram Reels" : /^(yt|youtube)/i.test(page) ? "YouTube Shorts" : "Facebook Reels";
 // Caption đăng = phần thân của mục con "### …" (bỏ dòng tiêu đề mục con).
@@ -26,12 +25,13 @@ const captionBody = (cap) => (cap ? String(cap.text || cap).replace(/^###[^\n]*\
 function banGiao({ files, exp, drive, caption, lich, buoc, parent, now = Date.now() }) {
   const inExp = (name) => (exp && exp.files || []).includes(name);
   const pick = (re) => { const f = files.find((x) => re.test(x.name) && !PREVIEW.test(x.name)); if (!f) return null;
-    if (drive && drive.dir && inExp(f.name)) return slash(`${drive.dir}/${f.name}`);
-    return slash(exp && exp.dir && inExp(f.name) ? `${exp.dir}/${f.name}` : f.local); };
+    if (drive && drive.dir && inExp(f.name)) return WF.winPath(`${drive.dir}/${f.name}`);
+    return WF.winPath(exp && exp.dir && inExp(f.name) ? `${exp.dir}/${f.name}` : f.local); };
+  const video = pick(VID);
   const pages = Array.isArray(lich && lich.trang) ? lich.trang : [];
   return {
     v: 1, buoc, viec_goc: parent,
-    video: pick(VID), thumb: pick(/_cover\.(jpe?g|png|webp)$/i) || pick(/\.(jpe?g|png|webp)$/i), srt: pick(/\.srt$/i),
+    video, thu_muc: WF.dirOf(video), thumb: pick(/_cover\.(jpe?g|png|webp)$/i) || pick(/\.(jpe?g|png|webp)$/i), srt: pick(/\.srt$/i),
     caption: caption || null,
     dang: pages.map((trang) => ({ trang, nen_tang: platformOf(trang), caption: caption || null })),
     gio_de_xuat: (lich && lich.gio) || null,

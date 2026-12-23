@@ -9,6 +9,14 @@
   const first = (...xs) => xs.find(Number.isFinite) ?? NaN;
   const min = (...xs) => first(...xs.filter(Number.isFinite).sort((a, b) => a - b));
   const iso = (n) => Number.isFinite(n) ? new Date(n).toISOString() : null;
+  // Đường dẫn file trên PC để Sếp dán vào hộp thoại Mở của Windows (23/12/2026: "G:/Drive của tôi/…" dán vào bị báo
+  // "Tên tệp không tồn tại"): dấu "\" của Windows, chữ có dấu dạng NFC. Đường dẫn không có ổ đĩa (thử nghiệm) giữ nguyên.
+  const winPath = (p) => {
+    if (typeof p !== "string" || !p) return p || null;
+    const s = p.normalize("NFC");
+    return /^[A-Za-z]:[\\/]/.test(s) ? s.replace(/\//g, "\\").replace(/\\{2,}/g, "\\") : s;
+  };
+  const dirOf = (p) => (typeof p === "string" && /[\\/]/.test(p) ? p.replace(/[\\/][^\\/]*$/, "") : null);
   const short = (s, max = 100) => {
     const x = String(s || "").replace(/\s+/g, " ").trim();
     return x.length > max ? x.slice(0, max - 1) + "…" : x;
@@ -430,7 +438,7 @@
     const han = [t.due_at ? "xong " + stamp(t.due_at) : "", l.gio ? "đăng " + stamp(l.gio) : ""].filter(Boolean).join(" · ") || "chưa đặt";
     return { goal, output: short(out, 120) + (flow ? ` (${flow})` : ""), due: han };
   }
-  return { hold, initial, kind, liveAsk, approve, answer, midway, hasMainVideo, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
+  return { hold, initial, kind, liveAsk, approve, answer, midway, hasMainVideo, winPath, dirOf, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
     started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches, runProgress, fit, skipsBase, isBase,
     cleanTitle, shortName, fullTitle, named, label, todo, report, brief3, FULL_PREFIX, handoff, videoTail, roomState, checklist };
 });

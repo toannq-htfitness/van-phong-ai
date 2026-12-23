@@ -557,13 +557,15 @@ function renderSheet() {
     if (k === "bangiao") {
       // Bàn giao video (19/12/2026): anh tự đăng theo nguyên liệu dưới, đăng xong bấm Hoàn thành → phòng sau làm tiếp.
       const bg = t.outputs._ban_giao || {}, cap = bg.caption || "";
-      const pth = (label, p) => p ? `<p><b>${label}:</b></p><pre class="ticket-caption">${esc(p)}</pre>` : "";
+      // Đường dẫn dạng Windows ("\", NFC) để dán vào hộp thoại Mở; bản lưu trước 23/12 có "/" cũng đổi khi hiện.
+      const pth = (label, p) => { const w = WF.winPath(p); return w ? `<p><b>${label}:</b> <button class="ghost small" data-copypath="${esc(w)}">Chép</button></p><pre class="ticket-caption">${esc(w)}</pre>` : ""; };
+      const dir = WF.winPath(bg.thu_muc) || WF.dirOf(WF.winPath(bg.video));
       const after = t.pipeline.slice(t.step + 1).filter((r) => r !== "nha-sep").map(roomName);
       // Link xem trên Drive theo mã file (worker tra mã sau khi file đồng bộ xong).
       const dv = (t.outputs["edit-video"]?.drive?.files || []).find((f) => DRIVE_ID.test(f.id || "") && (!bg.video || String(bg.video).endsWith(f.name)));
       const dlink = dv ? `<p><b>Trên Drive:</b> <a href="https://drive.google.com/file/d/${encodeURIComponent(dv.id)}/view" target="_blank" rel="noopener">Mở ${esc(dv.name)}</a></p>` : "";
       h += `<div class="block ask"><h3>Bàn giao: anh tự đăng</h3>
-        ${pth("Video", bg.video)}${dlink}${pth("Ảnh bìa", bg.thumb)}${pth("Phụ đề .srt", bg.srt)}
+        ${pth("Thư mục (dán vào ô địa chỉ của hộp thoại Mở)", dir)}${pth("Video", bg.video)}${dlink}${pth("Ảnh bìa", bg.thumb)}${pth("Phụ đề .srt", bg.srt)}
         <p><b>Giờ đăng đề xuất:</b> ${bg.gio_de_xuat ? esc(WF.stamp(bg.gio_de_xuat)) : "chưa đặt"}</p>
         ${(bg.dang || []).length ? `<p><b>Trang:</b> ${esc(bg.dang.map((d) => `${d.trang} (${d.nen_tang})`).join(" · "))}</p>` : "<p><b>Trang:</b> chưa chọn, theo Danh bạ Page</p>"}
         ${cap ? `<p><b>Caption</b> <button class="ghost small" data-copycap>Chép caption</button></p><pre class="ticket-caption">${esc(cap)}</pre>` : "<p>Chưa có caption.</p>"}
@@ -909,6 +911,8 @@ function wire() {
     const t = taskById(openId); if (!t) return;
     const more = e.target.closest("[data-more]");
     if (more) { more.previousElementSibling.classList.remove("clamp"); more.hidden = true; return; }
+    const cpth = e.target.closest("[data-copypath]");
+    if (cpth) { try { await navigator.clipboard.writeText(cpth.dataset.copypath); toast("Đã chép đường dẫn"); } catch { toast("Không chép được"); } return; }
     if (e.target.closest("[data-copycap]")) { try { await navigator.clipboard.writeText(t.outputs._ban_giao.caption || ""); toast("Đã chép caption"); } catch { toast("Không chép được"); } return; }
     const cp = e.target.closest("[data-copy]");
     if (cp) { try { await navigator.clipboard.writeText(t.outputs[cp.dataset.copy].text); toast("Đã chép"); } catch { toast("Không chép được"); } return; }

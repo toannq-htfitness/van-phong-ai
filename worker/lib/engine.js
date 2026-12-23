@@ -955,8 +955,9 @@ ${want.map((n) => `- ${n}`).join("\n")}`;
       const drive = { dir: target, files: vids.map((name) => ({ name })), tries: 0, chep_bu: new Date(now()).toISOString() };
       // Việc bàn giao tạo trước khi chép xong: nguyên liệu trỏ sang bản trên Drive (Sếp 23/12/2026).
       const bg = full.outputs._ban_giao, from = slashP(ex.dir) + "/";
-      const moved = (p) => (typeof p === "string" && slashP(p).startsWith(from) ? slashP(path.join(target, slashP(p).slice(from.length))) : p);
-      const banGiao = bg ? { _ban_giao: { ...bg, video: moved(bg.video), thumb: moved(bg.thumb), srt: moved(bg.srt) } } : {};
+      const moved = (p) => (typeof p === "string" && slashP(p).normalize("NFC").startsWith(from.normalize("NFC")) ? WF.winPath(path.join(target, slashP(p).normalize("NFC").slice(from.normalize("NFC").length))) : p);
+      const video = bg && moved(bg.video);
+      const banGiao = bg ? { _ban_giao: { ...bg, video, thu_muc: WF.dirOf(video) || bg.thu_muc || null, thumb: moved(bg.thumb), srt: moved(bg.srt) } } : {};
       const ok = await store.patch(t.id, { outputs: { ...full.outputs, ...banGiao, "edit-video": { ...fo, drive } } }, guard(full)).catch(() => null);
       if (!ok) continue;
       await store.event(t.id, "chep-drive", full.room, `Chép bù video lên Drive để xem trên app: ${target}`).catch(() => {});
