@@ -98,9 +98,24 @@
   const readyApproval = (t, now) => t.status === "cho-sep" && !deferred(t, now) && ["lam", "duyet", "dang", "bangiao"].includes(kind(t));
   // Sếp bấm Hoàn thành ở ô bàn giao: ghi giờ Sếp xác nhận đã đăng (và link bài nếu Sếp gửi), việc đi tiếp bước sau.
   const posted = (t, now, link) => ({ ...t.outputs, _ban_giao: { ...t.outputs._ban_giao, da_dang_at: iso(now), ...(link ? { link: short(link, 2000) } : {}) } });
-  function approve(t, now) {
+  // Phòng Edit video dừng ở điểm duyệt giữa chừng (long-to-shorts: bảng clip + hook, chưa có video .mp4; #147, #148
+  // 23/12/2026): Sếp bấm Duyệt = cho dựng tiếp. Việc quay lại phòng Edit video kèm lời Sếp, không sang bước sau (Tách video
+  // không có gì để tách). Cách đếm video giống phòng Tách video (bỏ bản _preview).
+  const MAIN_VID = /\.(mp4|mov)$/i, PREVIEW_VID = /_preview\.(mp4|mov)$/i;
+  const hasMainVideo = (o) => ((o && o.files) || []).some((f) => f && MAIN_VID.test(f.name || "") && !PREVIEW_VID.test(f.name || ""));
+  function midway(t) {
+    const prev = pipe(t)[t.step - 1];
+    return t.room === "nha-sep" && prev === "edit-video" && !!t.outputs?.[prev] && kind(t) === "duyet" && !hasMainVideo(t.outputs[prev]);
+  }
+  const midwayNote = (note, now) => [
+    `Sếp đã duyệt điểm duyệt giữa chừng (${stamp(iso(now))}). Điểm duyệt này đã xong: dựng tiếp theo bảng đã duyệt tới video .mp4 + .srt.`,
+    "Dùng lại file đã có (digest, danh sách clip, tiến độ), không chép lời lại. Câu nào Sếp không ghi thì theo phương án em đề xuất.",
+    ...(String(note || "").trim() ? [`Sếp chốt: ${String(note).trim()}`] : []),
+  ].join("\n");
+  function approve(t, now, note) {
     if (!readyApproval(t, now)) return null;
     if (kind(t) === "bangiao") return { status: "cho", boss_note: null, step: t.step + 1, outputs: posted(t, now) };
+    if (midway(t)) return { status: "cho", step: t.step - 1, boss_note: midwayNote(note, now), outputs: { ...t.outputs, _reuse: true } };
     return initial(t) ? { status: "cho", boss_note: null, outputs: { ...t.outputs, _approval: "approved", _paused: null } }
       : { status: "cho", boss_note: null, step: t.step + 1 };
   }
@@ -195,7 +210,8 @@
     const wait = t.status === "cho" && holders ? waitingOn(t, null, holders) : [];
     let action = t.status === "cho-sep" ? (paused(t) ? "Đã tạm dừng · bấm Chạy tiếp" : words[k]) : ({ cho: "Đã xếp hàng", "dang-lam": "Đang làm", loi: "Xem lỗi" }[t.status] || "");
     if (t.status === "cho") action += (pinned(t) ? " · ưu tiên" : "") + (rush(t) ? " · chạy ngay" : "") + (wait.length ? ` · phòng chờ ${wait.map((x) => "#" + x).join(", ")} xong` : "");
-    if (k === "duyet" && t.status === "cho-sep") {
+    if (k === "duyet" && t.status === "cho-sep" && midway(t)) action = "Duyệt điểm duyệt giữa chừng · duyệt xong phòng Edit video dựng tiếp";
+    else if (k === "duyet" && t.status === "cho-sep") {
       const nextRoom = pipe(t)[t.step + 1], prevRoom = pipe(t)[t.step - 1];
       if (nextRoom === "tach-viec") action += " · Tạo các việc chờ duyệt";
       if (nextRoom === "tach-video") action += " · duyệt xong mỗi video thành một việc bàn giao anh tự đăng";
@@ -208,7 +224,7 @@
     const alert = date.noTime && t.status !== "dang-lam" ? "Nguy cơ lỡ mốc: chọn dời lịch đăng hoặc chỉnh đầu ra." : "";
     const early = (date.post && ts(date.post) >= now + DAY && (stage === "kich-ban" || k === "source" || sourceAt(t) >= t.step && sourceAt(t) >= 0 || ts(date.next) <= now + 2 * DAY)) || alert;
     const priority = priorityOf(t, date, now, alert);
-    return { ...date, priority, priorityLabel: priorities[priority], deferred: deferred(t, now), urgency: t.urgency, status: t.status, id: t.id, code: "#" + t.id, brand: t.brand, title: shortName(t.title, t.brand).title, name: label(t), action, alert, early: !!early, kind: k, gate: gate(t), canApprove: readyApproval(t, now), paused: paused(t), pinned: !!pinned(t), rush: rush(t), waitingOn: wait };
+    return { ...date, priority, priorityLabel: priorities[priority], deferred: deferred(t, now), urgency: t.urgency, status: t.status, id: t.id, code: "#" + t.id, brand: t.brand, title: shortName(t.title, t.brand).title, name: label(t), action, alert, early: !!early, kind: k, midway: midway(t), gate: gate(t), canApprove: readyApproval(t, now), paused: paused(t), pinned: !!pinned(t), rush: rush(t), waitingOn: wait };
   }
   // Việc đang giữa quy trình (đã qua bước đầu): gom một chỗ ở Nhà Sếp. rank nhỏ = cần anh trước.
   function stage(t) {
@@ -414,7 +430,7 @@
     const han = [t.due_at ? "xong " + stamp(t.due_at) : "", l.gio ? "đăng " + stamp(l.gio) : ""].filter(Boolean).join(" · ") || "chưa đặt";
     return { goal, output: short(out, 120) + (flow ? ` (${flow})` : ""), due: han };
   }
-  return { hold, initial, kind, liveAsk, approve, answer, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
+  return { hold, initial, kind, liveAsk, approve, answer, midway, hasMainVideo, gate, row, rows, stamp, short, open, deferred, sourceAt, words, rowActions,
     started, approved, needsApproval, paused, pinned, rush, roomHolders, waitingOn, queueAction, queueOrder, stage, matches, runProgress, fit, skipsBase, isBase,
     cleanTitle, shortName, fullTitle, named, label, todo, report, brief3, FULL_PREFIX, handoff, videoTail, roomState, checklist };
 });

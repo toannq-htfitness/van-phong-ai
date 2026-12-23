@@ -717,6 +717,19 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
 
   // ---- Phòng nội bộ: worker tự làm, không gọi Claude ----
   async function internal(t, room, dir) {
+    // Tách video mà phòng Edit video chưa có video .mp4 (việc dừng ở điểm duyệt giữa chừng, bản cũ duyệt là đi tiếp; #147, #148
+    // 23/12/2026): không báo lỗi, trả việc về phòng Edit video dựng tiếp, giữ lời Sếp đã có.
+    if (room === "tach-video") {
+      const at = (t.pipeline || []).slice(0, t.step).lastIndexOf("edit-video");
+      if (at >= 0 && !WF.hasMainVideo(t.outputs && t.outputs["edit-video"])) {
+        const note = t.boss_note || "Tách video chưa có video .mp4 để tách: điểm duyệt đã xong, dựng tiếp tới video .mp4 + .srt. Dùng lại file đã có, không chép lời lại.";
+        const back = await store.patch(t.id, { step: at, status: "cho", boss_note: note, outputs: { ...(t.outputs || {}), _reuse: true }, attempts: 0, last_error: null }, { status: "dang-lam" });
+        if (!back) return;
+        await store.event(t.id, "tra-ve", "edit-video", "Chưa có video .mp4 để tách: trả về phòng Edit video dựng tiếp");
+        log(`↩ Việc #${t.id}: chưa có video .mp4, trả về phòng Edit video`);
+        return;
+      }
+    }
     let out;
     try { out = await INTERNAL[room]({ t, dir, store, meta, now, log }); }
     catch (e) {
@@ -978,7 +991,7 @@ ${want.map((n) => `- ${n}`).join("\n")}`;
     const q = (a, label) => ({ text: label, callback_data: `q:${r.id}:${a}:${r.gate}` });
     if (r.status === "cho") return [[{ ...detailBtn(r), text: `#${r.id} Xem` }, q("top", r.pinned ? QUEUE_BTN.untop : QUEUE_BTN.top), ...(r.rush ? [] : [q("rush", QUEUE_BTN.rush)])], [q("pause", QUEUE_BTN.pause), q("cancel", QUEUE_BTN.cancel)]];
     const main = [
-      ...(r.canApprove && r.kind !== "dang" ? [{ text: r.kind === "lam" ? (r.paused ? "▶ Chạy tiếp" : "✅ Duyệt để làm") : r.kind === "bangiao" ? "✅ Đã đăng · Hoàn thành" : "Duyệt đầu ra", callback_data: `ok:${r.id}:${r.gate}` }] : []),
+      ...(r.canApprove && r.kind !== "dang" ? [{ text: r.kind === "lam" ? (r.paused ? "▶ Chạy tiếp" : "✅ Duyệt để làm") : r.kind === "bangiao" ? "✅ Đã đăng · Hoàn thành" : r.midway ? "✅ Duyệt, dựng tiếp" : "Duyệt đầu ra", callback_data: `ok:${r.id}:${r.gate}` }] : []),
       detailBtn(r),
       ...(r.status !== "cho-sep" || r.kind === "dang" || r.deferred ? [] : [{ text: "Dời nhắc 24h", callback_data: `doi:${r.id}:${r.gate}` }]),
       ...(r.status === "cho-sep" && ["hoi", "source", "nhap", "bangiao"].includes(r.kind) ? [{ text: r.kind === "source" ? "📥 Gửi source" : r.kind === "bangiao" ? "🔗 Gửi link bài" : "Gửi dữ liệu", callback_data: `tl:${r.id}:${r.gate}` }] : []),

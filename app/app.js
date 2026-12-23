@@ -198,8 +198,9 @@ Em đề xuất: anh xử lý xong trên máy rồi bấm ✅, em giao lại nga
 // ---------- Hành động của Sếp ----------
 const cas = (t) => ({ status: t.status, step: t.step, ...(t.updated_at ? { updated_at: t.updated_at } : {}) });
 const boss = {
-  approve: (t) => {
-    const fields = WF.approve(t, Date.now());
+  // Điểm duyệt giữa chừng của phòng Edit video: chữ anh gõ trong ô đi kèm (câu chốt), việc về lại phòng Edit video dựng tiếp.
+  approve: (t, note) => {
+    const fields = WF.approve(t, Date.now(), WF.midway(t) ? note : "");
     if (!fields) throw new Error("Việc này không còn ở bước có thể duyệt.");
     return api.update(t.id, fields, cas(t));
   },
@@ -573,6 +574,9 @@ function renderSheet() {
     } else if (k === "lam") h += `<div class="block ask">${WF.paused(t) ? "Anh đã tạm dừng việc này. Bấm Chạy tiếp để phòng làm tiếp từ bước đang dừng." : "Việc mới chỉ chạy khi anh duyệt. Phòng đang giữ việc chưa xong thì việc này đợi tới lượt, trừ khi anh chọn Chạy ngay."}</div>
       <div class="actions"><button class="ok-btn" data-a="approve" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>${WF.paused(t) ? "Chạy tiếp" : "Duyệt để làm"}</button>
       <button class="ghost" data-q="approverush" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>${WF.paused(t) ? "Chạy tiếp ngay" : "Duyệt, chạy ngay"}</button></div>`;
+    else if (k === "duyet" && WF.midway(t)) reviewActions = `<div class="block ask">Phòng Edit video đang dừng ở điểm duyệt giữa chừng, chưa có video. Anh duyệt thì phòng dựng tiếp; câu chốt (VD: 1a, 2b, đổi hook clip 2) gõ vào ô dưới rồi bấm Duyệt, để trống thì theo phương án phòng đề xuất.</div>
+      <div class="actions"><button class="ok-btn" data-a="approve" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>Duyệt, dựng tiếp</button>
+      <textarea id="note" rows="3" placeholder="Câu chốt cho phòng Edit video (để trống = theo đề xuất)"></textarea><button class="ghost" data-a="revise">Gửi yêu cầu sửa</button></div>`;
     else if (["duyet", "dang"].includes(k)) reviewActions = `<div class="actions"><button class="ok-btn" data-a="approve" ${WF.deferred(t, Date.now()) ? "disabled" : ""}>${publish ? "Duyệt phiếu, cho đăng" : plan ? "Duyệt kế hoạch, tạo việc chờ duyệt" : "Duyệt đầu ra"}</button>
       <textarea id="note" rows="3" placeholder="Cần sửa gì? (VD: hook mạnh hơn, bỏ giá)"></textarea><button class="ghost" data-a="revise">Gửi yêu cầu sửa</button></div>`;
     else h += `<div class="actions"><textarea id="note" rows="3" placeholder="${k === "hoi" ? "Câu trả lời của anh" : "Link source, từ khóa, dữ liệu…"}"></textarea><button class="primary" data-a="answer">${k === "hoi" ? "Trả lời" : "Gửi dữ liệu"}</button></div>`;
@@ -910,7 +914,15 @@ function wire() {
     if (qb) { qb.disabled = true; try { return await act(boss.queue, t, QUEUE_MSG[qb.dataset.q], qb.dataset.q); } finally { qb.disabled = false; } }
     const b = e.target.closest("button[data-a]"); if (!b) return;
     const note = ($("#note")?.value || "").trim();
-    if (b.dataset.a === "approve") { b.disabled = true; try { return await act(boss.approve, t, kindOf(t) === "bangiao" ? "Đã ghi nhận anh đăng xong" : "Đã duyệt"); } finally { b.disabled = false; } }
+    if (b.dataset.a === "approve") {
+      const mid = WF.midway(t);
+      b.disabled = true;
+      try {
+        const ok = await act(boss.approve, t, kindOf(t) === "bangiao" ? "Đã ghi nhận anh đăng xong" : mid ? "Đã duyệt, phòng Edit video dựng tiếp" : "Đã duyệt", note);
+        if (ok && mid && note) { clearDraft(t.id, "note"); if ($("#note")) $("#note").value = ""; }
+        return;
+      } finally { b.disabled = false; }
+    }
     if (["defer", "undodefer"].includes(b.dataset.a)) {
       const delay = b.dataset.a === "defer";
       return act((x) => api.update(x.id, { outputs: { ...x.outputs, _defer_until: delay ? new Date(Date.now() + 864e5).toISOString() : null } }, cas(x)), t,
