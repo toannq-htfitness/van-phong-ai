@@ -88,3 +88,18 @@ test("tối đa 3 bộ một lượt, việc đã xong không chép", async (t) 
   await engine.driveBackfill();
   assert.equal(ids.filter((id) => store.rows.get(id).outputs["edit-video"].drive).length, 4);
 });
+
+test("việc bàn giao tạo trước khi chép bù: nguyên liệu bàn giao đổi sang đường dẫn trên Drive", async (t) => {
+  const { G, store, engine, exportOf, add } = setup(t);
+  const ex = exportOf("2026-12-14_HFA_hfa-vj-nu-6");
+  const sl = (p) => p.replace(/\\/g, "/");
+  const v = add("HFA", ex, { step: 1, outputs: { _parent: 84, _ban_giao: { v: 1, buoc: 1, video: sl(path.join(ex.dir, "HFA_A.mp4")), srt: sl(path.join(ex.dir, "HFA_A.srt")), thumb: sl(path.join(ex.dir, "HFA_A_cover.jpg")), caption: "cap", link: "https://fb.com/x" } } });
+  await engine.driveBackfill();
+  const row = store.rows.get(v.id), d = row.outputs["edit-video"].drive.dir;
+  assert.ok(d.startsWith(path.join(G, "[HT Fitness] Marketing", "HFA")));
+  assert.equal(row.outputs._ban_giao.video, sl(path.join(d, "HFA_A.mp4")));
+  assert.equal(row.outputs._ban_giao.srt, sl(path.join(d, "HFA_A.srt")));
+  assert.equal(row.outputs._ban_giao.thumb, sl(path.join(d, "HFA_A_cover.jpg")));
+  assert.equal(row.outputs._ban_giao.caption, "cap"); assert.equal(row.outputs._ban_giao.link, "https://fb.com/x");
+  assert.ok(fs.existsSync(row.outputs._ban_giao.video), "file có thật ở đường dẫn mới");
+});

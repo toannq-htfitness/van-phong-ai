@@ -915,6 +915,7 @@ ${want.map((n) => `- ${n}`).join("\n")}`;
   // video chưa có bản trên Drive: CHÉP (không di chuyển) sang đúng thư mục Drive brand như lúc dựng, ghi outputs.drive để
   // driveIds() tra mã. Không đổi export.dir (đường dẫn bàn giao trên máy giữ nguyên). Việc sắp dựng lại thì bỏ qua (bản mới sẽ
   // tự lên Drive). Tối đa 3 bộ một lượt, chép không chặn worker; chép dở (máy tắt) thì lượt sau chép lại theo dung lượng.
+  const slashP = (p) => String(p || "").replace(/\\/g, "/");
   const onDriveDisk = (p) => !!cfg.driveRoot && (path.resolve(p) + path.sep).toLowerCase().startsWith((path.resolve(cfg.driveRoot) + path.sep).toLowerCase());
   async function driveBackfill() {
     if (!videoToDrive() || !store.list) return;
@@ -952,7 +953,11 @@ ${want.map((n) => `- ${n}`).join("\n")}`;
       const fo = full && full.outputs && full.outputs["edit-video"];
       if (!fo || fo.drive || !fo.export || fo.export.dir !== ex.dir) continue;
       const drive = { dir: target, files: vids.map((name) => ({ name })), tries: 0, chep_bu: new Date(now()).toISOString() };
-      const ok = await store.patch(t.id, { outputs: { ...full.outputs, "edit-video": { ...fo, drive } } }, guard(full)).catch(() => null);
+      // Việc bàn giao tạo trước khi chép xong: nguyên liệu trỏ sang bản trên Drive (Sếp 23/12/2026).
+      const bg = full.outputs._ban_giao, from = slashP(ex.dir) + "/";
+      const moved = (p) => (typeof p === "string" && slashP(p).startsWith(from) ? slashP(path.join(target, slashP(p).slice(from.length))) : p);
+      const banGiao = bg ? { _ban_giao: { ...bg, video: moved(bg.video), thumb: moved(bg.thumb), srt: moved(bg.srt) } } : {};
+      const ok = await store.patch(t.id, { outputs: { ...full.outputs, ...banGiao, "edit-video": { ...fo, drive } } }, guard(full)).catch(() => null);
       if (!ok) continue;
       await store.event(t.id, "chep-drive", full.room, `Chép bù video lên Drive để xem trên app: ${target}`).catch(() => {});
       log(`  việc #${t.id}: đã chép bù video lên Drive → ${target}`);
