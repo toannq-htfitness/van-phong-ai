@@ -209,3 +209,21 @@ test("worker: Tách video nhận việc chưa có .mp4 thì trả về phòng Ed
   const btns = tg.sent.at(-1).buttons.flat().map((b) => b.text);
   assert.ok(btns.some((x) => /Duyệt, dựng tiếp/.test(x)), btns.join(" | "));
 });
+
+// Sếp 23/12/2026: bàn giao tự đăng thì đưa đường dẫn file trên Drive (đã đồng bộ về PC), không phải "Video xuất ra".
+test("bàn giao: nguyên liệu trỏ bản trên Drive khi có, rồi mới tới thư mục thành phẩm trên máy", () => {
+  const names = both.map((f) => f.name).filter((n) => !/_preview/.test(n));
+  const exp = { dir: "C:\\Videos\\Video xuất ra\\2026-12-07_HFP_bo", files: [...names, "PHIEU-DUYET.md"] };
+  const G = "G:\\Drive của tôi\\[HT Fitness] Marketing\\HFP\\VIDEO\\EDITED\\2026\\THÁNG 12\\2026-12-07_bo";
+  const withDrive = task(TEXT, both, {});
+  withDrive.outputs["edit-video"] = { ...withDrive.outputs["edit-video"], export: exp, drive: { dir: G, files: [{ name: "HFP_RomanianDeadlift_20261207.mp4", id: "x".repeat(30) }, { name: "HFP_BarbellHipThrust_20261207.mp4" }] } };
+  const [rdl] = TV.plan(withDrive, 2);
+  const g = G.replace(/\\/g, "/");
+  assert.equal(rdl.row.outputs._ban_giao.video, `${g}/HFP_RomanianDeadlift_20261207.mp4`);
+  assert.equal(rdl.row.outputs._ban_giao.srt, `${g}/HFP_RomanianDeadlift_20261207.srt`);
+  assert.equal(rdl.row.outputs._ban_giao.thumb, `${g}/HFP_RomanianDeadlift_20261207_cover.jpg`);
+  // Chưa có bản Drive: như cũ, thư mục thành phẩm.
+  const local = task(TEXT, both, {});
+  local.outputs["edit-video"] = { ...local.outputs["edit-video"], export: exp };
+  assert.equal(TV.plan(local, 2)[0].row.outputs._ban_giao.video, "C:/Videos/Video xuất ra/2026-12-07_HFP_bo/HFP_RomanianDeadlift_20261207.mp4");
+});

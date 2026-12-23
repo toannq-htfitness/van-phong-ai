@@ -21,9 +21,13 @@ const captionBody = (cap) => (cap ? String(cap.text || cap).replace(/^###[^\n]*\
 // Nguyên liệu bàn giao Sếp tự đăng. Ưu tiên bản trong thư mục thành phẩm (thư mục video trên Drive từ 22/12/2026, trước đó
 // "Video xuất ra"), không có thì bản trong
 // thư mục làm việc. Không gồm bản _preview (worker xóa khi Sếp duyệt video).
-function banGiao({ files, exp, caption, lich, buoc, parent, now = Date.now() }) {
+// Đường dẫn nguyên liệu: bản trên Drive đã đồng bộ về PC trước (Sếp 23/12/2026: link "Video xuất ra" của #142 báo không
+// tồn tại trong khi bản Drive vẫn còn), rồi thư mục thành phẩm, cuối cùng file trong thư mục dựng.
+function banGiao({ files, exp, drive, caption, lich, buoc, parent, now = Date.now() }) {
+  const inExp = (name) => (exp && exp.files || []).includes(name);
   const pick = (re) => { const f = files.find((x) => re.test(x.name) && !PREVIEW.test(x.name)); if (!f) return null;
-    return slash(exp && exp.dir && (exp.files || []).includes(f.name) ? `${exp.dir}/${f.name}` : f.local); };
+    if (drive && drive.dir && inExp(f.name)) return slash(`${drive.dir}/${f.name}`);
+    return slash(exp && exp.dir && inExp(f.name) ? `${exp.dir}/${f.name}` : f.local); };
   const pages = Array.isArray(lich && lich.trang) ? lich.trang : [];
   return {
     v: 1, buoc, viec_goc: parent,
@@ -112,7 +116,7 @@ function plan(t, stepAt, editRoom = "edit-video", now = Date.now()) {
     const name = v.video.name, srt = v.files.find((f) => /\.srt$/i.test(f.name));
     const lich = t.lich_dang ? { ...t.lich_dang, ...(Number.isFinite(gio) ? { gio: new Date(gio + i * DAY).toISOString() } : {}) } : null;
     const pipeline = [...prefix, ...tail], buoc = pipeline.indexOf("nha-sep", prefix.length);
-    const ban = banGiao({ files: v.files, exp: o.export, caption: hasCaption ? captionBody(captionFor(o.text, v.base, i, vids.length)) : null, lich, buoc, parent: t.id, now });
+    const ban = banGiao({ files: v.files, exp: o.export, drive: o.drive, caption: hasCaption ? captionBody(captionFor(o.text, v.base, i, vids.length)) : null, lich, buoc, parent: t.id, now });
     // Bản chính trên Drive (22/12/2026): việc bàn giao chỉ giữ mã Drive của đúng video này.
     const drive = o.drive && Array.isArray(o.drive.files) ? { drive: { ...o.drive, files: o.drive.files.filter((f) => f.name === name) } } : {};
     const topic = v.base.replace(/^[A-Z]{2,6}_/, "").replace(/_?\d{6,8}$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
