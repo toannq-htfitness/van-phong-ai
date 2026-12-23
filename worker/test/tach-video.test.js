@@ -58,16 +58,17 @@ test("mỗi video một việc, theo thứ tự trong ket-qua, có caption → t
   assert.equal(items[1].row.lich_dang.gio, "2026-12-11T12:00:00.000Z", "giờ đăng giãn mỗi video một ngày, không đăng dồn");
   // Nguyên liệu bàn giao: đường dẫn đầy đủ, caption đúng video (không dòng tiêu đề mục con), trang + nền tảng, giờ đề xuất.
   const bg = items[0].row.outputs._ban_giao;
-  assert.equal(bg.video, "C:/x/HFP_RomanianDeadlift_20261207.mp4");
-  assert.equal(bg.thumb, "C:/x/HFP_RomanianDeadlift_20261207_cover.jpg");
-  assert.equal(bg.srt, "C:/x/HFP_RomanianDeadlift_20261207.srt");
+  assert.equal(bg.video, String.raw`C:\x\HFP_RomanianDeadlift_20261207.mp4`, "đường dẫn Windows để dán vào hộp thoại Mở");
+  assert.equal(bg.thu_muc, String.raw`C:\x`);
+  assert.equal(bg.thumb, String.raw`C:\x\HFP_RomanianDeadlift_20261207_cover.jpg`);
+  assert.equal(bg.srt, String.raw`C:\x\HFP_RomanianDeadlift_20261207.srt`);
   assert.match(bg.caption, /^CÚI LƯNG/); assert.doesNotMatch(bg.caption, /###/);
   assert.deepEqual(bg.dang, [{ trang: "HT Fitness Private", nen_tang: "Facebook Reels", caption: bg.caption }]);
   assert.equal(bg.gio_de_xuat, "2026-12-10T12:00:00.000Z"); assert.equal(bg.viec_goc, 9);
   assert.ok(!items[1].row.outputs._ban_giao.video.includes("_preview"), "không bàn giao bản preview");
   // Có thư mục Video xuất ra thì đưa bản trong đó (bản đầy đủ Sếp dùng).
   const exp = TV.plan(task(TEXT, both, { outputs: { "edit-video": { text: TEXT, files: both, export: { dir: "D:/Video xuat ra/2026-12-07_HFP_lvl", files: both.map((f) => f.name) } } } }), 2);
-  assert.equal(exp[0].row.outputs._ban_giao.video, "D:/Video xuat ra/2026-12-07_HFP_lvl/HFP_RomanianDeadlift_20261207.mp4");
+  assert.equal(exp[0].row.outputs._ban_giao.video, String.raw`D:\Video xuat ra\2026-12-07_HFP_lvl\HFP_RomanianDeadlift_20261207.mp4`);
   // Step Up: bỏ phiếu base → Hoàn thành ở ô bàn giao là xong việc; vị trí ô bàn giao vẫn đúng.
   const su = WF.fit({ ...items[0].row, brand: "STEPUP" });
   assert.deepEqual(su.pipeline, ["edit-video", "nha-sep", "nha-sep"]); assert.equal(su.outputs._ban_giao.buoc, 2);
@@ -218,12 +219,25 @@ test("bàn giao: nguyên liệu trỏ bản trên Drive khi có, rồi mới t�
   const withDrive = task(TEXT, both, {});
   withDrive.outputs["edit-video"] = { ...withDrive.outputs["edit-video"], export: exp, drive: { dir: G, files: [{ name: "HFP_RomanianDeadlift_20261207.mp4", id: "x".repeat(30) }, { name: "HFP_BarbellHipThrust_20261207.mp4" }] } };
   const [rdl] = TV.plan(withDrive, 2);
-  const g = G.replace(/\\/g, "/");
-  assert.equal(rdl.row.outputs._ban_giao.video, `${g}/HFP_RomanianDeadlift_20261207.mp4`);
-  assert.equal(rdl.row.outputs._ban_giao.srt, `${g}/HFP_RomanianDeadlift_20261207.srt`);
-  assert.equal(rdl.row.outputs._ban_giao.thumb, `${g}/HFP_RomanianDeadlift_20261207_cover.jpg`);
+  const g = G;
+  assert.equal(rdl.row.outputs._ban_giao.video, `${g}\\HFP_RomanianDeadlift_20261207.mp4`);
+  assert.equal(rdl.row.outputs._ban_giao.srt, `${g}\\HFP_RomanianDeadlift_20261207.srt`);
+  assert.equal(rdl.row.outputs._ban_giao.thumb, `${g}\\HFP_RomanianDeadlift_20261207_cover.jpg`);
+  assert.equal(rdl.row.outputs._ban_giao.thu_muc, g, "dòng thư mục riêng để dán vào ô địa chỉ");
   // Chưa có bản Drive: như cũ, thư mục thành phẩm.
   const local = task(TEXT, both, {});
   local.outputs["edit-video"] = { ...local.outputs["edit-video"], export: exp };
-  assert.equal(TV.plan(local, 2)[0].row.outputs._ban_giao.video, "C:/Videos/Video xuất ra/2026-12-07_HFP_bo/HFP_RomanianDeadlift_20261207.mp4");
+  assert.equal(TV.plan(local, 2)[0].row.outputs._ban_giao.video, String.raw`C:\Videos\Video xuất ra\2026-12-07_HFP_bo\HFP_RomanianDeadlift_20261207.mp4`);
+});
+
+// 23/12/2026: dán "G:/Drive của tôi/…" vào hộp thoại Mở của Windows bị báo "Tên tệp không tồn tại".
+test("đường dẫn bàn giao: dấu \\ của Windows, chữ có dấu dạng NFC; đường dẫn không có ổ đĩa giữ nguyên", () => {
+  const nfd = "G:/Drive cu\u0309a to\u0302i/[HT Fitness] Marketing/HFA/VIDEO/EDITED/a.mp4";
+  const w = WF.winPath(nfd);
+  assert.equal(w, String.raw`G:\Drive của tôi\[HT Fitness] Marketing\HFA\VIDEO\EDITED\a.mp4`);
+  assert.equal(w, w.normalize("NFC"));
+  assert.equal(WF.winPath(String.raw`C:\a\\b/c.mp4`), String.raw`C:\a\b\c.mp4`);
+  assert.equal(WF.winPath("/tmp/a/b.mp4"), "/tmp/a/b.mp4");
+  assert.equal(WF.winPath(null), null);
+  assert.equal(WF.dirOf(String.raw`G:\x\y\a.mp4`), String.raw`G:\x\y`);
 });

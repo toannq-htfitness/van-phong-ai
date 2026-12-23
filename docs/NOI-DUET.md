@@ -43,7 +43,7 @@ where status = 'cho-sep' and room = 'nha-sep' and outputs ? '_ban_giao'
 order by id;
 ```
 
-`_ban_giao`: `video`, `thumb`, `srt` (đường dẫn đầy đủ trên PC TOON, ưu tiên bản trong "Video xuất ra"), `caption`
+`_ban_giao`: `video`, `thumb`, `srt` (đường dẫn đầy đủ trên PC TOON, từ 23/12/2026 ưu tiên bản trên Drive đã đồng bộ ổ G:, ghi kiểu Windows với dấu `\` và chữ có dấu dạng NFC để dán thẳng vào hộp thoại Mở; bản cũ còn `/` thì đổi sang `\` trước khi gửi anh), `thu_muc` (thư mục chứa video, dán vào ô địa chỉ), `caption`
 (null khi phòng Viết content chưa viết xong), `dang` (mỗi trang: `trang`, `nen_tang`, `caption`), `gio_de_xuat`,
 `viec_goc` (việc dựng video), `tao_luc`. Sếp đăng xong bấm **Đã đăng · Hoàn thành** (app / Telegram) hoặc gửi link bài
 → `_ban_giao.da_dang_at` (+ `link`), việc đi tiếp Phiếu base (Step Up: Xong luôn). Duet chỉ đọc, không tự bấm Hoàn thành.
