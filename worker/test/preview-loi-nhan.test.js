@@ -10,7 +10,7 @@ const { loadRooms, DEFAULTS } = require("../lib/config");
 const { fakeStore, fakeTg, fakeRunner } = require("./engine.test");
 
 const PIPE = ["edit-video", "nha-sep", "dang-bai", "nha-sep"];
-const atReview = (extra = {}) => ({ id: 23, pipeline: PIPE, step: 1, room: "nha-sep", status: "cho-sep", outputs: { _approval: "approved", "edit-video": { text: "xong", files: [] } }, ...extra });
+const atReview = (extra = {}) => ({ id: 23, pipeline: PIPE, step: 1, room: "nha-sep", status: "cho-sep", outputs: { _approval: "approved", "edit-video": { text: "xong", files: [{ name: "clip.mp4" }] } }, ...extra }); // đã có video (không phải điểm duyệt giữa chừng)
 
 test("ask sót lại ở bước duyệt không biến việc thành 'phòng hỏi anh'", () => {
   const t = atReview({ ask: "Câu hỏi cũ của phòng Edit video" });

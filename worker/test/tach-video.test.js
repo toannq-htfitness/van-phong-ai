@@ -156,3 +156,56 @@ test("Nhà Sếp: gom việc giữa quy trình (duyệt đầu ra / đang sửa 
   assert.deepEqual(find("hfa"), [4]); assert.deepEqual(find("đăng bài"), [4], "tìm theo phòng đang làm");
   assert.deepEqual(find(""), [1, 2, 3, 4, 18]);
 });
+
+// #147, #148 (23/12/2026): long-to-shorts dừng ở điểm duyệt 1 (bảng clip + hook, chưa có .mp4). Bấm Duyệt trước đây đẩy
+// thẳng sang Tách video và báo lỗi "chưa có file video thành phẩm".
+test("điểm duyệt giữa chừng của Edit video: Duyệt = về lại phòng dựng tiếp kèm lời Sếp, không sang Tách video", () => {
+  const at = Date.parse("2026-12-23T10:00:00+07:00");
+  const mid = { id: 147, brand: "TLG", title: "Long-to-shorts", pipeline: ["edit-video", "nha-sep", "tach-video"], step: 1, status: "cho-sep", room: "nha-sep",
+    outputs: { _approval: "approved", "edit-video": { text: "⏸ Điểm duyệt 1", files: [{ name: "candidates.json" }, { name: "digest.md", cu: true }, { name: "khung.jpg" }] } } };
+  assert.equal(WF.kind(mid), "duyet");
+  assert.equal(WF.midway(mid), true);
+  const f = WF.approve(mid, at, "1a, 2a, 3a");
+  assert.equal(f.step, 0, "về lại phòng Edit video");
+  assert.equal(f.status, "cho");
+  assert.equal(f.outputs._reuse, true);
+  assert.match(f.boss_note, /dựng tiếp/);
+  assert.match(f.boss_note, /Sếp chốt: 1a, 2a, 3a/);
+  assert.doesNotMatch(WF.approve(mid, at).boss_note, /Sếp chốt/, "không ghi gì: theo phương án đề xuất");
+  assert.match(WF.row(mid, at).action, /dựng tiếp/);
+  assert.equal(WF.row(mid, at).midway, true);
+  // Đã có video .mp4 (bản preview không tính): duyệt như cũ, sang Tách video.
+  const done = { ...mid, outputs: { ...mid.outputs, "edit-video": { text: "xong", files: [{ name: "a_preview.mp4" }, { name: "a.mp4" }, { name: "a.srt" }] } } };
+  assert.equal(WF.midway(done), false);
+  assert.deepEqual(WF.approve(done, at, "bỏ qua"), { status: "cho", boss_note: null, step: 2 });
+  const onlyPreview = { ...mid, outputs: { ...mid.outputs, "edit-video": { text: "x", files: [{ name: "a_preview.mp4" }] } } };
+  assert.equal(WF.midway(onlyPreview), true, "chỉ có bản preview: chưa phải video thành phẩm");
+  // Ô duyệt của phòng khác không đổi.
+  const content = { ...mid, pipeline: ["viet-content", "nha-sep", "dang-bai"], outputs: { _approval: "approved", "viet-content": { text: "bài", files: [] } } };
+  assert.equal(WF.midway(content), false);
+  assert.deepEqual(WF.approve(content, at), { status: "cho", boss_note: null, step: 2 });
+});
+
+test("worker: Tách video nhận việc chưa có .mp4 thì trả về phòng Edit video, không báo lỗi; Telegram ghi Duyệt, dựng tiếp", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vp-tv-mid-"));
+  const cfg = { ...DEFAULTS, outputRoot: tmp, videoExportRoot: path.join(tmp, "V"), imageExportRoot: path.join(tmp, "A"), agentDocsRoot: path.join(tmp, "s"), driveRoot: tmp, quietHours: [0, 0] };
+  const meta = loadRooms(), store = fakeStore(), tg = fakeTg();
+  const eng = createEngine({ store, tg, runner: fakeRunner([]), cfg, meta, log: () => {} });
+  // Việc bị đẩy sang Tách video bởi bản cũ (như #147 trước khi sửa tay).
+  const v = store.insert({ title: "Long-to-shorts", brand: "TLG", pipeline: ["edit-video", "nha-sep", "tach-video"], step: 2,
+    outputs: { _approval: "approved", "edit-video": { text: "⏸ Điểm duyệt 1", files: [{ name: "candidates.json" }] } } });
+  await eng.tick(); await eng.idle();
+  const back = store.rows.get(v.id);
+  assert.notEqual(back.status, "loi");
+  assert.equal(back.last_error ?? null, null);
+  assert.ok(back.step === 0 || back.room === "nha-sep", `về phòng Edit video (đang: bước ${back.step}, ${back.room}, ${back.status})`);
+  assert.ok(back.boss_note || back.room === "nha-sep");
+  assert.ok(store.events.some((e) => e.id === v.id && e.kind === "tra-ve"));
+  assert.equal([...store.rows.values()].filter((t) => t.outputs?._parent === v.id).length, 0, "không tạo việc con");
+  // Nút Telegram ở điểm duyệt giữa chừng.
+  const mid = store.insert({ title: "Clip", brand: "TLG", pipeline: ["edit-video", "nha-sep", "tach-video"], step: 1,
+    outputs: { _approval: "approved", "edit-video": { text: "⏸", files: [{ name: "candidates.json" }] } } });
+  await eng.notifyBoss(store.rows.get(mid.id));
+  const btns = tg.sent.at(-1).buttons.flat().map((b) => b.text);
+  assert.ok(btns.some((x) => /Duyệt, dựng tiếp/.test(x)), btns.join(" | "));
+});
