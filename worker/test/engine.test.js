@@ -449,7 +449,7 @@ async function run() {
   assert.ok(!sx[1].prompt.includes("Sổ tay vận hành"), "brand chưa có file sổ tay → không có mục sổ tay");
   const ht = store.insert({ title: "Họp thứ 6", brand: "HFA", urgency: 1, pipeline: meta.pipelines.find((f) => f.ma === "hop-tuan").buoc });
   await engS.tick(); await engS.idle(); await engS.tick(); await engS.idle();
-  assert.ok(sx[3].prompt.includes("Nội dung bao-cao") && sx[3].prompt.includes("họp thứ 6"), "kế hoạch tuần nhận báo cáo cùng việc");
+  assert.ok(sx[2].prompt.includes("bao_cao_tuan") && sx[2].prompt.includes("họp thứ 6") && !sx.some((o) => path.basename(o.cwd) === "bao-cao"), "Họp thứ 6 chỉ còn kế hoạch tuần, đọc báo cáo Telegram thứ 6");
   assert.equal(store.rows.get(ht.id).room, "nha-sep");
 
   // 24. Học kiến thức → duyệt → lưu Thư viện (Bài học) → cập nhật skill; kế hoạch tháng được ghi Google Sheet, phòng khác chỉ đọc
@@ -505,7 +505,7 @@ async function run() {
   assert.equal(sT.rows.get(loi.id).status, "cho");
   await engT.onTelegram({ kind: "callback", data: "tao:hop-tuan:HFA" });
   const hop = [...sT.rows.values()].find((t) => t.title === "Họp thứ 6 11/12 · HFA");
-  assert.ok(hop && hop.pipeline[0] === "bao-cao" && hop.urgency === 2, "tạo việc Họp thứ 6");
+  assert.ok(hop && hop.pipeline[0] === "lap-ke-hoach" && !hop.pipeline.includes("bao-cao") && hop.urgency === 2, "tạo việc Họp thứ 6 (không còn bước báo cáo)");
   await engT.onTelegram({ kind: "callback", data: "tao:hop-tuan:HFA" });
   assert.equal([...sT.rows.values()].filter((t) => t.title.startsWith("Họp thứ 6")).length, 1, "bấm lần hai không tạo trùng");
   assert.ok(!ThuKy.cadence([...sT.rows.values()], clockT, { pipelines: meta.pipelines }).some((c) => c.flow === "hop-tuan" && c.brands.includes("HFA")));

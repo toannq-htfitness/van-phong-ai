@@ -21,6 +21,7 @@ const { planFlows } = require("./plan");
 const SkillDrive = require("./skill-drive");
 const { createDonDuAn } = require("./don-du-an");
 const VideoDrive = require("./video-drive");
+const BaoCaoTuan = require("./bao-cao-tuan");
 
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 const VID = /\.(mp4|mov)$/i;
@@ -826,6 +827,7 @@ function createEngine({ store, tg: tgRaw, runner, cfg, meta, log = console.log, 
       ky: { tu: fmt(ky.from), den: fmt(ky.to), ...(ky.compare ? { doi_chieu: `${fmt(ky.compare[0])} → ${fmt(ky.compare[1])}` } : {}), ...(ky.ahead ? { lich_sap_toi_den: fmt(ky.ahead) } : {}), nguon: ky.nguon, gio: "giờ Việt Nam; bài đăng tính theo giờ đăng" },
       pham_vi: { brand: sc.list || "tất cả", nguon: sc.nguon },
       so_ban_ghi: viec.length, viec, ket_qua_phong: ket_qua,
+      ...(["lap-ke-hoach", "ke-hoach-thang", "nghien-cuu-thang", "bao-cao", "xu-huong"].includes(room) ? { bao_cao_tuan: weeklyReports(earliest - 7 * D).slice(0, room === "lap-ke-hoach" || room === "bao-cao" ? 2 : 5) } : {}),
       viec_dinh_ky: dinhKy.map((r) => ({ ten: r.title, brand: r.brand, quy_trinh: flowCode(r.pipeline) || (r.pipeline || []).join(">"), lich: LapLich.describe(r.lap), lan_toi: r.lan_toi })),
       ghi_chu: "Đã lọc đúng brand + kỳ cho việc này. Cần toàn văn kết quả một việc thì mở thu_muc/<phòng>/ket-qua.md.",
     };
@@ -1160,7 +1162,7 @@ ${line(r)}`, controlRows(r), quiet() ? { disable_notification: true } : {});
   }
 
   // ---- Thư ký: bản tin sáng / chiều, đốc thúc việc sắp tới hạn, nhắc nhịp làm việc ----
-  const tk = () => ({ gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", danhGia: "10:00", danhGiaThu: 6, danhGiaTuDong: true, model: "sonnet", ...(cfg.thuKy || {}) });
+  const tk = () => ({ gio: ["08:00", "17:30"], brands: ["HFA", "HFP", "TLG"], trendBrand: "HFP", danhGia: "10:00", danhGiaThu: 6, danhGiaTuDong: true, model: "sonnet", baoCaoTuan: { thu: 5, gio: "07:00" }, ...(cfg.thuKy || {}) });
   const tkMeta = () => ({ rooms, thuKy: { brands: tk().brands, trendBrand: tk().trendBrand, pipelines: meta.pipelines } });
   const tkFile = () => path.join(cfg.outputRoot, ".thu-ky.json");
   async function officeTasks() {
@@ -1561,6 +1563,79 @@ ${esc(list)}
   }
   // Không cho hai lượt kiểm tra của Tony chạy chồng nhau trong cùng worker (lượt trước chậm hơn 5 phút): chặn tạo trùng trước cả khi có chỉ mục unique.
   let secBusy = null;
+  // ---- Báo cáo hiệu quả content tuần qua Telegram (Sếp chốt 24/12/2026: thứ 6, không tạo việc trên bảng) ----
+  // Claude (làn các phòng, Chrome, chỉ đọc) ghi so-lieu-tuan.json; worker tính KPI và gửi một tin. Mỗi ngày chạy tối đa
+  // một lần tự động; hết hạn mức thì thử lại sau 1 giờ (tối đa 3 lần trong ngày). /baocao chạy tay bất kỳ lúc nào.
+  const bcFile = () => path.join(ledger.dir, "bao-cao-tuan.json");
+  let bcBusy = null;
+  function weeklyReport(opts = {}) {
+    if (bcBusy) return bcBusy;
+    bcBusy = weeklyReportRun(opts).finally(() => { bcBusy = null; });
+    return bcBusy;
+  }
+  function bcDue(n) {
+    const c = tk().baoCaoTuan;
+    if (!c || c.tat) return false;
+    const p = ThuKy.vn(n), [h, m] = String(c.gio || "07:00").split(":").map(Number);
+    if (p.dow !== (+c.thu || 5) || p.h * 60 + p.mi < h * 60 + (m || 0)) return false;
+    const st = readJ(bcFile(), {}), key = BaoCaoTuan.period(n).key;
+    if (st.xong === key) return false;
+    const lan = (st.thu && st.thu[key]) || 0;
+    return lan < 3 && n >= (st.thu_lai || 0);
+  }
+  async function weeklyReportRun({ manual = false } = {}) {
+    const ky = BaoCaoTuan.period(now());
+    const dir = path.join(cfg.outputRoot, "_bao-cao-tuan", ky.key);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(ledger.dir, { recursive: true });
+    const st = readJ(bcFile(), {});
+    st.thu = { ...(st.thu || {}), [ky.key]: ((st.thu || {})[ky.key] || 0) + 1 };
+    fs.writeFileSync(bcFile(), JSON.stringify(st));
+    try { fs.unlinkSync(path.join(dir, "so-lieu-tuan.json")); } catch { /* lần đầu */ }
+    // Bài văn phòng đã lên lịch / đăng trong kỳ (có link) để Claude đối chiếu, không sót bài.
+    let baiVP = [];
+    try { baiVP = postedPosts(await officeTasks()).filter((p) => { const at = Date.parse(p.gio_dang); return at >= ky.from && at <= ky.to && BaoCaoTuan.BRANDS.includes(p.brand); }); }
+    catch (e) { log(`[báo cáo tuần] không đọc được bảng việc: ${e.message}`); }
+    fs.writeFileSync(path.join(dir, "bai-van-phong.json"), JSON.stringify(baiVP, null, 1));
+    let docs = [];
+    try { docs = store.listDocs ? await store.listDocs(["HT", "CHUNG"]) : []; } catch (e) { log(`[báo cáo tuần] không đọc được Thư viện: ${e.message}`); }
+    const kpi = BaoCaoTuan.readKpi(docs);
+    const danhBa = docs.filter((d) => /^(quy tac dang page|danh ba page)/.test(BaoCaoTuan.fold(d.title)))
+      .map((d) => `### ${d.title}\n${String(d.content || "").slice(0, 3000)}`).join("\n\n");
+    const prompt = BaoCaoTuan.loiDan({ ky, dir: dir.split(path.sep).join("/"), kpi: kpi && !kpi._loi ? kpi : null, danhBa, baiVanPhong: baiVP.length });
+    log(`→ Báo cáo tuần ${ky.tu}→${ky.den}: Claude đọc số liệu (${manual ? "Sếp yêu cầu" : "lịch thứ 6"})`);
+    const r = await runOne({ prompt, cwd: dir, timeoutMin: 60, model: (cfg.roomModels || {})["bao-cao"] || cfg.model, extraDirs: [], chrome: true, tools: G_READ });
+    record(r, null, "bao-cao-tuan", null, { ky: `${ky.tu}→${ky.den}` });
+    const data = readJ(path.join(dir, "so-lieu-tuan.json"), null);
+    if (!r.ok || !data) {
+      const st2 = readJ(bcFile(), {});
+      if (r.limited) {
+        st2.thu_lai = Math.max(now() + 3600e3, r.resetAt || 0);
+        fs.writeFileSync(bcFile(), JSON.stringify(st2));
+        if (manual) await tg.send("📊 Claude đang hết hạn mức, báo cáo tuần chưa đọc được số. Em thử lại sau khoảng 1 giờ.");
+        return null;
+      }
+      if (!manual && (st2.thu || {})[ky.key] < 3) { st2.thu_lai = now() + 3600e3; fs.writeFileSync(bcFile(), JSON.stringify(st2)); return null; }
+      await tg.send(`⚠️ Báo cáo content tuần ${esc(ky.tu.slice(8))}/${esc(ky.tu.slice(5, 7))}–${esc(ky.den.slice(8))}/${esc(ky.den.slice(5, 7))} chưa đọc được số liệu${r.error ? `: ${esc(String(r.error).slice(0, 200))}` : ""}.\nAnh gõ /baocao để em chạy lại.`);
+      st2.xong = ky.key; fs.writeFileSync(bcFile(), JSON.stringify(st2));
+      return null;
+    }
+    const st3 = readJ(bcFile(), {}), lich = st3.lich_su || {};
+    const truocKey = Object.keys(lich).filter((k) => k < ky.key).sort().pop();
+    const res = BaoCaoTuan.tinh(data, kpi && !kpi._loi ? kpi : null, ky, truocKey ? lich[truocKey] : null);
+    fs.writeFileSync(path.join(dir, "bao-cao.json"), JSON.stringify(res, null, 1));
+    const text = BaoCaoTuan.tinNhan(res) + (kpi && kpi._loi ? "\n\n<i>Tư liệu “KPI content tuần” trong Thư viện không đọc được (cần một khối JSON), báo cáo chưa so với mục tiêu.</i>" : "");
+    await tg.send(text, appBtn());
+    // Lưu 8 tuần gần nhất: tuần sau so lượt xem, phòng Lập kế hoạch / Kế hoạch tháng đọc lại (du-lieu-van-phong.json).
+    const giu = Object.fromEntries(Object.entries({ ...lich, [ky.key]: { ky: res.ky, brands: Object.fromEntries(Object.entries(res.brands).map(([b, v]) => [b, { kenh: v.kenh }])), tom_tat: BaoCaoTuan.tomTat(res) } }).sort(([a], [b]) => (a < b ? -1 : 1)).slice(-8));
+    fs.writeFileSync(bcFile(), JSON.stringify({ ...st3, xong: ky.key, thu_lai: 0, lich_su: giu }));
+    log(`✓ Báo cáo tuần ${ky.tu}→${ky.den} đã gửi Telegram (${res.so_bai} bài)`);
+    return res;
+  }
+  function weeklyReports(sinceMs) {
+    const lich = readJ(bcFile(), {}).lich_su || {};
+    return Object.entries(lich).filter(([k]) => Date.parse(k) >= sinceMs).sort(([a], [b]) => (a < b ? 1 : -1)).map(([k, v]) => ({ gui_ngay: k, ky: v.ky, tom_tat: v.tom_tat }));
+  }
   function secretary() {
     if (secBusy) return secBusy;
     secBusy = secretaryRun().finally(() => { secBusy = null; });
@@ -1586,6 +1661,8 @@ ${esc(list)}
       const due = meta.rooms["danh-gia"] && meta.rooms["danh-gia"].enabled ? postsDue(tasks) : [];
       if (due.length) await createEvaluation(null, { manual: false, posts: due });
     }
+    // Báo cáo hiệu quả content tuần qua Telegram (mặc định thứ 6 từ 07:00): chạy nền, không chặn thư ký.
+    if (tg.enabled && bcDue(n)) bg(weeklyReport());
     if (!tg.enabled) return;
     let st = { sent: [] };
     try { st = JSON.parse(fs.readFileSync(tkFile(), "utf8")); } catch { /* lần đầu */ }
@@ -1747,9 +1824,10 @@ ${esc(list)}
     if (/^\/token/.test(ev.text)) { await usageNow(); return; }
     if (/^\/insight/.test(ev.text)) { await insightNow(ev.text); return; }
     if (/^\/danhgia/.test(ev.text)) { const t = await createEvaluation(null, { manual: true }); return tg.send(t ? `Đã giao đánh giá nội dung (việc #${t.id}), xong Tony báo win / flop.` : "Hôm nay đã có việc đánh giá nội dung."); }
+    if (/^\/baocao/.test(ev.text)) { if (bcBusy) return tg.send("📊 Báo cáo tuần đang chạy, xong em gửi ngay."); await tg.send("📊 Em bắt đầu đọc số liệu 7 ngày qua cho HFA, HFP, TLG. Xong em gửi báo cáo ở đây."); bg(weeklyReport({ manual: true })); return; }
     if (/^\/ds/.test(ev.text)) return listWaiting();
     if (/^\/hang/.test(ev.text)) return listQueue();
-    if (/^\/(start|help|giup)/.test(ev.text)) return tg.send("🤖 Em là Tony, thư ký của anh. Anh cứ nhắn tự nhiên: giao việc, sửa bài, hỏi tình hình, token, nội dung nào win / flop. Việc mới chỉ chạy khi anh bấm Duyệt để làm. Lệnh nhanh: /tony bản tin, /ds việc chờ anh, /hang hàng chờ (ưu tiên, chạy ngay, tạm dừng, hủy), /token hạn mức, /danhgia đánh giá nội dung, /insight [brand] số khách hàng (lead, phễu, lý do lost, inbox).");
+    if (/^\/(start|help|giup)/.test(ev.text)) return tg.send("🤖 Em là Tony, thư ký của anh. Anh cứ nhắn tự nhiên: giao việc, sửa bài, hỏi tình hình, token, nội dung nào win / flop. Việc mới chỉ chạy khi anh bấm Duyệt để làm. Lệnh nhanh: /tony bản tin, /ds việc chờ anh, /hang hàng chờ (ưu tiên, chạy ngay, tạm dừng, hủy), /token hạn mức, /danhgia đánh giá nội dung, /baocao báo cáo content tuần, /insight [brand] số khách hàng (lead, phễu, lý do lost, inbox).");
     bg(viaTelegram(ev.text, () => tonyChat(ev.text)));
   }
 
@@ -1794,7 +1872,7 @@ ${esc(list)}
 
   async function idle() { await Promise.all([...running.values()].map((r) => r.job)); await Promise.all([...jobs]); }
 
-  return { donVideoApp, driveIds, driveBackfill, donDuAn, appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
+  return { donVideoApp, driveIds, driveBackfill, donDuAn, appChat, tick, work, remind, quota, recoverStale, onTelegram, boss, idle, notifyBoss, running, kindOf, cleanPreviews, recurring, secretary, digestNow, createFromCadence, usageNow, createEvaluation, weeklyReport, tonyChat, insightNow, ledger, pausedUntil: () => pausedUntil };
 }
 
 module.exports = { createEngine, newOfRun, previewsToUpload, taskDir, slug, exportVideo, exportOutput, INTERNAL, SAVE_DOC, PLAN_ROOMS };

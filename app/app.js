@@ -998,7 +998,7 @@ function wire() {
       : f.buoc.includes("edit-video") ? " — Dán link Drive / thư mục footage vào Yêu cầu chi tiết."
       : f.buoc[0] === "dang-bai" ? " — Ghi nội dung / file cần đăng, trang và giờ nếu có."
       : f.buoc[0] === "lap-ke-hoach" ? " — Để trống: kế hoạch tuần sau (lấy từ kế hoạch tháng, 2 buổi quay T3 / T5, chừa chỗ bài xu hướng). Anh duyệt thì văn phòng tự tạo từng việc."
-      : f.ma === "hop-tuan" ? " — Dùng trước buổi họp thứ 6: báo cáo tuần rồi kế hoạch tuần sau. Anh duyệt kế hoạch thì văn phòng tự tạo từng việc."
+      : f.ma === "hop-tuan" ? " — Dùng trước buổi họp thứ 6: kế hoạch tuần sau (báo cáo hiệu quả content đi Telegram sáng thứ 6). Anh duyệt kế hoạch thì văn phòng tự tạo từng việc."
       : f.buoc[0] === "xu-huong" ? " — Quét Threads / nhóm Facebook trong Thư viện (loại Nguồn quét), chọn 2 topic nóng, lên 2–3 bài mỗi topic cho tuần sau. Chỉ đọc, không tương tác."
       : f.buoc[0] === "nghien-cuu-thang" ? " — Ngày 25: đọc hội thoại khách trên Page, kênh đối thủ / KOL / KOC → anh duyệt → kế hoạch tháng sau ghi vào Google Sheet (PLAN / năm / tháng) → anh duyệt → lưu Thư viện."
       : f.buoc[0] === "hoc-kien-thuc" ? " — Đọc các kênh học content (Thư viện, loại Nguồn quét), rút bài học, đề xuất sửa skill. Anh duyệt → lưu Thư viện → tự sửa skill trên máy và đẩy lên GitHub; skill plugin claude.ai thì gửi anh đoạn cần dán."
