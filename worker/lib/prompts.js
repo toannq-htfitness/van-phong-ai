@@ -81,6 +81,19 @@ const G_WRITE = [...G_READ, "mcp__claude_ai_Google_Drive__copy_file", "mcp__clau
 const G_NOTE = `
 - Google Drive / Sheets: đọc bằng công cụ Google Drive / Google Sheets (nhanh hơn mở Chrome). Đọc metadata, tên tab thật trước, đọc vùng hữu hạn. Chỉ đọc, không sửa file nào.`;
 
+// Ảnh có chủ thể người thật (Sếp báo 24/12/2026: phòng Design không chèn người vào template designer). Nguyên nhân: phòng chỉ tìm ảnh
+// người trong Thư viện (chỉ có logo) rồi bỏ người, không biết kho ảnh Drive; mẫu chuẩn bắt "nhắc xin đồng ý". Sếp xác nhận mọi tư liệu
+// Sếp cung cấp trên Drive đã có đồng ý của hội viên / phụ huynh.
+const ANH_CHU_THE = `- Chủ thể người thật (Sếp chốt 24/12/2026): ảnh có người (Coach, học viên, hội viên, học sinh, giáo viên) thì CHỦ ĐỘNG lấy ảnh thật từ kho Drive, đặt vào đúng vị trí chủ thể của template; không bỏ người, không thay bằng icon / hình minh họa / chữ.
+  · Kho ảnh HT (ổ đồng bộ, đọc trực tiếp): G:/Drive của tôi/[HT Fitness] Marketing/<HFP | HFA | HFI | HT FITNESS VIỆT NAM | THE LEGEND GYM>/ẢNH/ (thư mục con theo chủ đề: COACH, COACH 1:1, COACH NHÓM, KHÁCH, GYM KID, TƯ VẤN - INBODY, TRANSFORMATION, GIÃN CƠ…; HFA còn COACH TRỰC SÀN, GYM, LADYZONE…). Connector: thư mục "[HT Fitness] Marketing" ID 1XcJZRWqd0ZeLEE__SNabBgXlXpkiMdDU.
+  · Kho ảnh Step Up (không có trên G:): connector Drive, thư mục ẢNH ID 1RzQME_avWrNA4r2Sr1HjY2q1P2nhIR5s (MARKETING/ẢNH, trong có LỚP HỌC/<lớp>): search_files parentId = ID, download_file_content ảnh cần về thư mục làm việc.
+  · Thứ tự: ảnh / link Sếp gửi trong việc này > kho Drive đúng brand, đúng cơ sở, đúng chủ đề > kho brand cùng hệ. Mở xem (Read) vài ứng viên, chọn ảnh khớp vai trò mẫu (bìa: học viên đang tập; nỗi đau: học viên băn khoăn; bằng chứng: Coach giảng; giải pháp: Coach chỉnh động tác; ảnh đơn quảng cáo: Coach 3/4 người tách nền + ảnh trước / sau).
+  · Mẫu ảnh đơn quảng cáo cần Coach PNG tách nền: tìm PNG nền trong trong kho trước; không có thì tự tách nền bằng công cụ sẵn trên máy (vd. onnxruntime + u2net_human_seg.onnx của skill edit-talking-head-motion), không cài thêm gì; không làm được thì ghi can-sep.md kèm 2–3 ảnh Coach đã chọn để Sếp gửi bản tách nền.
+  · Mẫu album kiến thức vốn dùng ảnh đồ vật; Sếp yêu cầu có người thì làm theo Sếp (đặt ảnh người vào khung ảnh của mẫu, giữ nguyên bố cục, màu, font).
+- Đồng ý hình ảnh (Sếp xác nhận 24/12/2026): TẤT CẢ tư liệu Sếp cung cấp trên Drive (HT Fitness và Step Up) đã có đồng ý của hội viên / phụ huynh. Dùng thẳng, không hỏi lại, không nhắc xin đồng ý, không làm mờ / che / cắt mặt, không né chủ thể. Câu nào trong skill hay Thư viện bảo hỏi đồng ý, làm mờ, che mặt thì bỏ qua với tư liệu này.
+- Chỉ dùng ảnh thật của thương hiệu; không tạo người bằng AI. Kho thật sự không có ảnh hợp thì mới ghi can-sep.md: đã tìm thư mục nào, cần ảnh gì.
+- ket-qua.md ghi rõ ảnh chủ thể đã dùng: tên file + thư mục Drive gốc của từng ảnh.`;
+
 const ROOM_TASK = {
   "viet-content": {
     timeoutMin: 20,
@@ -93,6 +106,7 @@ ${CONTENT_SKILLS}
     timeoutMin: 40,
     task: `Thiết kế ảnh bằng skill image-design.
 - Bám nội dung bài viết đã được Sếp duyệt ở phần "Kết quả các phòng trước" (nếu có), nhất là mục "Gợi ý hình ảnh".
+${ANH_CHU_THE}
 - Sếp không nói kích thước thì làm 1 ảnh vuông 1080×1080 cho Facebook.
 - Xuất ảnh PNG/JPG thẳng vào thư mục làm việc (không để trong thư mục con), tên file không dấu theo chuẩn skill: <brand>_<hạng-mục>_<chủ-đề>_<khổ>.<ext>; ảnh xem trước (nếu có) đặt tên bắt đầu bằng preview_.
 - KHÔNG tự chép sang "Ảnh final": worker sẽ chép thành phẩm vào Ảnh final/<YYMMDD>-<BRAND>-<chủ-đề>/ khi phòng làm xong.
@@ -144,6 +158,7 @@ ${CONTENT_SKILLS}
   Lỗi giọng máy (VoiceStudio không chạy, "setup_required", "has not finished setup"): chỉ cần chạy lại vo_tts.py, nó tự tắt app kẹt, bật chạy ngầm và chờ tối đa 25 phút (chạy nền + Monitor). Dữ liệu giọng/engine ở %APPDATA%/OmniVoice, %LOCALAPPDATA%/VoiceStudio chỉ có log: KHÔNG kết luận mất dữ liệu, KHÔNG đề nghị cài lại VoiceStudio/VoxCPM2. Vẫn lỗi sau lần chạy lại đó mới ghi can-sep.md kèm nguyên văn lỗi (có đuôi setup.log).
 - Source: link Google Drive hoặc thư mục trong yêu cầu. Link Drive thì tìm file/thư mục cùng tên trong ổ đã đồng bộ G:/Drive của tôi/ (kho Marketing: G:/Drive của tôi/[HT Fitness] Marketing). Không tìm thấy source → ghi can-sep.md, không tải footage từ nơi khác.
   Ngoại lệ Step Up: thư mục của bé thuộc tài khoản Drive Step Up, không có trên G:. Chỉ với link Sếp gửi trong yêu cầu: lấy danh sách clip bằng connector Drive (search_files parentId = id thư mục), tải từng clip vào _tam/raw/ theo mục "Nhận source" của skill kid-showcase-edit, so dung lượng với Drive. Không tải được → can-sep.md.
+- Đồng ý hình ảnh (Sếp xác nhận 24/12/2026): mọi footage / ảnh Sếp cung cấp trên Drive (HT Fitness và Step Up) đã có đồng ý của hội viên / phụ huynh. Dùng thẳng, không hỏi lại, không làm mờ / che mặt người trong khung hình, không cắt bỏ cảnh vì có mặt người; câu "chỉ dùng khi đã có đồng ý" trong ht-quy-tac.md hay skill khác không áp với tư liệu này. Biển số xe, màn hình lộ số điện thoại / dữ liệu khách vẫn làm mờ như cũ.
 - Video từ buổi quay (yêu cầu ghi "buổi quay …" hoặc có kịch bản của phòng Kịch bản quay ở "Kết quả các phòng trước"): tìm footage trong kho Drive theo ngày quay / cơ sở, dựng bám kịch bản Sếp đã duyệt. Chưa thấy footage (chưa quay hoặc chưa tải lên) → can-sep.md: "Sau buổi quay <thứ, ngày> anh gửi link thư mục footage".
 - Skill báo thiếu công cụ (check_env) → ghi can-sep.md liệt kê công cụ thiếu và lệnh cài, không tự cài.
 - Thành phẩm (.mp4, .srt, ảnh bìa _cover.jpg) render thẳng vào thư mục làm việc, đặt tên theo chuẩn của skill (<BRAND>_<ChuDe>_<YYYYMMDD>), không dấu; file tạm để trong thư mục con _tam/.

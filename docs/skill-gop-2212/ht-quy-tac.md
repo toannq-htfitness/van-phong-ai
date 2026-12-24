@@ -93,7 +93,7 @@ hook nào, chữ highlight / card / chip ghi gì. Không đổi quy chuẩn hìn
 - Cảnh trám: chủ động chèn cho mọi ý minh họa được, ưu tiên cảnh quay cùng buổi, rồi kho Drive brand; không dùng cảnh có logo brand khác; không lặp cùng một đoạn trong một bộ video.
 - Tên bài tập: tên tiếng Anh chuẩn đầy đủ là chính, tiếng Việt nhỏ bên dưới, không ghép hai thứ tiếng trong một tên. Nhận bài theo động tác thật; không chắc thì ghi can-sep.md.
 - Không dùng, đồ lại ảnh / GIF của Gym visual (exercises-dataset).
-- Khách hàng, trẻ em nhận ra mặt chỉ dùng khi đã có đồng ý. Làm mờ biển số, màn hình có thông tin cá nhân, người lạ.
+- Mọi footage / ảnh Sếp cung cấp trên Drive (HT Fitness và Step Up) đã có đồng ý của hội viên / phụ huynh (Sếp xác nhận 24/12/2026): dùng thẳng, không hỏi lại, không làm mờ / che mặt người trong khung hình. Vẫn làm mờ biển số, màn hình lộ số điện thoại / dữ liệu khách.
 - Drive chỉ đọc. Không mở thư mục Data khách hàng, Chứng từ thanh toán, Tài khoản & tài liệu, HT B2B.
 - Mọi số liệu, nghiên cứu phải có nguồn (ghi phiếu, tên nguồn chữ nhỏ). Không bịa kết quả khách; không dùng stock giả làm khách HT.
 - Quy tắc dựng 21/12/2026 trong Thư viện (tư liệu ghim CHUNG) áp cho mọi video.
