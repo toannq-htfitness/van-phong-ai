@@ -45,7 +45,8 @@ function fakeStore() {
     async patchRecurring(id, f, lanToi) { const r = this.recurringRows.get(id); if (!r || (r.lan_toi || null) !== (lanToi || null)) return null; Object.assign(r, clone(f)); return clone(r); },
     async insertDoc(d) { const row = { id: this.docs.length + 1, ...d }; this.docs.push(row); return row; },
     chat: [],
-    async chatPending() { return this.chat.filter((m) => m.ai === "sep" && !m.xu_ly).map(clone); },
+    async chatPending() { return this.chat.filter((m) => (m.ai === "sep" || m.ai === "duet") && !m.xu_ly).map(clone); },
+    async chatRelease(id) { const m = this.chat.find((x) => x.id === id); if (m) m.xu_ly = false; },
     async chatClaim(id) { const m = this.chat.find((x) => x.id === id && !x.xu_ly); if (!m) return null; m.xu_ly = true; return clone(m); },
     async chatInsert(r) { this.chat.push({ id: this.chat.length + 1, ...clone(r) }); },
   };

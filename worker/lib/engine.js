@@ -1763,11 +1763,48 @@ ${esc(list)}
     });
     if (store.chatInsert) await store.chatInsert({ ai: "tony", noi_dung: String(text || ""), nut: nut.length ? nut : null, kenh, xu_ly: true }).catch((e) => log(`[tony] không ghi được tin chat: ${e.message}`));
   };
+  // Duet (Claude Duet) nhờ gửi tin cho Sếp qua Telegram: dòng tony_chat ai = duet, kenh = telegram, xu_ly = false
+  // (ghi qua hàm duet_gui_telegram). Chỉ gửi tới chat của Sếp đã cấu hình, không qua Tony, không tốn hạn mức Claude.
+  const TG_MAX = 3900;
+  function splitTelegram(text) {
+    const parts = []; let cur = "";
+    for (const line of String(text || "").split("\n")) {
+      for (let piece = line; ; piece = piece.slice(TG_MAX)) {
+        const chunk = piece.slice(0, TG_MAX);
+        if (cur && cur.length + 1 + chunk.length > TG_MAX) { parts.push(cur); cur = ""; }
+        cur = cur ? `${cur}\n${chunk}` : chunk;
+        if (piece.length <= TG_MAX) break;
+      }
+    }
+    if (cur.trim()) parts.push(cur);
+    return parts;
+  }
+  const plainText = (s) => String(s).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  async function duetTelegram(row) {
+    const parts = splitTelegram(row.noi_dung);
+    let sent = 0;
+    try {
+      for (const part of parts) {
+        try { await tgRaw.send(part); }
+        catch (e) {
+          if (!/parse entities|can't parse/i.test(e.message || "")) throw e;
+          await tgRaw.send(plainText(part), null, { parse_mode: undefined }); // HTML hỏng: gửi chữ trơn
+        }
+        sent++;
+      }
+      log(`[duet] đã gửi Telegram tin #${row.id} (${sent} phần)`);
+    } catch (e) {
+      log(`[duet] gửi Telegram tin #${row.id} lỗi sau ${sent}/${parts.length} phần: ${e.message}`);
+      if (!sent && store.chatRelease) await store.chatRelease(row.id).catch(() => {});
+    }
+  }
   async function appChat() {
     if (!store.chatPending) return;
     const rows = await store.chatPending();
     for (const row of rows) {
+      if (row.ai === "duet" && !(tgRaw.enabled && cfg.telegramChatId)) continue; // chưa cấu hình Telegram: để nguyên chờ
       if (!(await store.chatClaim(row.id))) continue;
+      if (row.ai === "duet") { bg(duetTelegram(row)); continue; }
       const send = toApp("app");
       const job = channel.run({ send }, async () => {
         try {

@@ -158,3 +158,45 @@ test("skill drive: dọn bản .skill trùng tên, giữ bản mới nhất, kh�
   assert.deepEqual(SkillDrive.dedupe(path.join(root, "khong-co")), []);
 });
 
+test("Duet nhờ gửi Telegram: worker gửi tới chat Sếp, chia tin dài, không gọi Tony, đánh xu_ly", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "noi-duet-tg-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = fakeStore(), tg = fakeTg(), meta = loadRooms(), calls = [];
+  const cfg = { ...DEFAULTS, outputRoot: root, libraryRoot: null, imageExportRoot: null, videoExportRoot: null, driveRoot: root, quietHours: [0, 0], telegramChatId: "123" };
+  const engine = createEngine({ store, tg, meta, cfg, runner: async (o) => { calls.push(o); return { ok: true, text: "", secs: 1 }; }, log() {} });
+  const dong = Array.from({ length: 120 }, (_, i) => `<b>Dòng ${i}</b> ${"x".repeat(60)}`).join("\n");
+  store.chat.push({ id: 1, ai: "duet", noi_dung: dong, kenh: "telegram", xu_ly: false });
+  await engine.appChat(); await engine.idle();
+  assert.equal(calls.length, 0, "không gọi Claude");
+  assert.ok(tg.sent.length >= 2, "tin dài chia nhiều phần");
+  assert.ok(tg.sent.every((m) => m.text.length <= 3900), "mỗi phần dưới giới hạn Telegram");
+  assert.equal(tg.sent.map((m) => m.text).join("\n"), dong, "ghép lại đủ nội dung, không cắt giữa dòng");
+  assert.equal(store.chat[0].xu_ly, true);
+  assert.ok(!store.chat.some((m) => m.ai === "tony"), "không ghi tin Tony");
+  const n = tg.sent.length;
+  await engine.appChat(); await engine.idle();
+  assert.equal(tg.sent.length, n, "không gửi lại");
+});
+
+test("Duet nhờ gửi Telegram: lỗi ngay phần đầu thì trả về chờ; chưa cấu hình chat thì không nhận", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "noi-duet-tg2-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = fakeStore(), meta = loadRooms();
+  const base = { ...DEFAULTS, outputRoot: root, libraryRoot: null, imageExportRoot: null, videoExportRoot: null, driveRoot: root, quietHours: [0, 0] };
+  const runner = async () => ({ ok: true, text: "", secs: 1 });
+  store.chat.push({ id: 1, ai: "duet", noi_dung: "Báo cáo tuần", kenh: "telegram", xu_ly: false });
+  const off = createEngine({ store, tg: fakeTg(), meta, cfg: base, runner, log() {} });
+  await off.appChat(); await off.idle();
+  assert.equal(store.chat[0].xu_ly, false, "chưa có telegramChatId: để nguyên");
+  const bad = { ...fakeTg(), async send() { throw new Error("Telegram sendMessage: Bad Gateway"); } };
+  const e1 = createEngine({ store, tg: bad, meta, cfg: { ...base, telegramChatId: "123" }, runner, log() {} });
+  await e1.appChat(); await e1.idle();
+  assert.equal(store.chat[0].xu_ly, false, "gửi lỗi: trả về để lần sau gửi lại");
+  const sent = [];
+  const html = { ...fakeTg(), async send(text, b, o) { if (!o) throw new Error("Telegram sendMessage: Bad Request: can't parse entities"); sent.push({ text, o }); } };
+  store.chat[0].noi_dung = "<b>Lỗi thẻ";
+  const e2 = createEngine({ store, tg: html, meta, cfg: { ...base, telegramChatId: "123" }, runner, log() {} });
+  await e2.appChat(); await e2.idle();
+  assert.equal(sent[0].text, "Lỗi thẻ", "HTML hỏng: gửi chữ trơn");
+  assert.equal(store.chat[0].xu_ly, true);
+});

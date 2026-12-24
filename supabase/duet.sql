@@ -45,3 +45,17 @@ revoke all on function public.duet_nop_ket_qua(bigint, text, text, text, jsonb) 
 revoke all on function public.duet_tao_viec(text, text, text[], int, text, text, text, text, jsonb, int) from public, anon, authenticated;
 grant execute on function public.duet_nop_ket_qua(bigint, text, text, text, jsonb) to service_role;
 grant execute on function public.duet_tao_viec(text, text, text[], int, text, text, text, text, jsonb, int) to service_role;
+
+-- Duet nhờ worker gửi tin cho Sếp qua Telegram (24/12/2026). Chạy SAU tony-chat.sql.
+-- Ghi một dòng tony_chat ai = 'duet', kenh = 'telegram', xu_ly = false; worker gửi tới đúng chat của Sếp
+-- trong config.json (chia nhiều tin nếu dài, định dạng HTML Telegram) rồi đánh xu_ly = true.
+create or replace function public.duet_gui_telegram(p_noi_dung text)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare v_id bigint;
+begin
+  if coalesce(btrim(p_noi_dung), '') = '' then raise exception 'Tin trống'; end if;
+  insert into public.tony_chat (ai, noi_dung, kenh, xu_ly) values ('duet', p_noi_dung, 'telegram', false) returning id into v_id;
+  return v_id;
+end $$;
+revoke all on function public.duet_gui_telegram(text) from public, anon, authenticated;
+grant execute on function public.duet_gui_telegram(text) to service_role;
