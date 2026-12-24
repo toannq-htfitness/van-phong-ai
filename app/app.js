@@ -1133,7 +1133,8 @@ function renderChat() {
     const key = (m.nut || []).map((b) => b.lenh.replace(/^t[gb]:/, ""))[0];
     const done = key && used.has(key);
     const nut = m.nut?.length ? `<div class="tm-btns">${m.nut.map((b) => `<button type="button" class="${/^tg:|^lai:|^tao:|^bt:/.test(b.lenh) ? "primary" : "ghost"} small" data-tl="${esc(b.lenh)}" ${done ? "disabled" : ""}>${esc(b.text)}</button>`).join("")}${done ? '<small class="muted">đã chọn</small>' : ""}</div>` : "";
-    return `<div class="tm tony">${m.kenh === "telegram" ? '<small class="muted">qua Telegram</small>' : ""}<div>${tonyHtml(m.noi_dung)}</div>${nut}</div>`;
+    const via = m.ai === "duet" ? `<small class="muted">Duet${m.xu_ly ? " · đã gửi Telegram" : " · chờ gửi Telegram"}</small>` : m.kenh === "telegram" ? '<small class="muted">qua Telegram</small>' : "";
+    return `<div class="tm tony">${via}<div>${tonyHtml(m.noi_dung)}</div>${nut}</div>`;
   });
   const last = chat[chat.length - 1];
   const waiting = last && last.ai === "sep" && Date.now() - Date.parse(last.created_at || Date.now()) < 3 * 60000;

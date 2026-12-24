@@ -3,7 +3,7 @@
 
 create table if not exists public.tony_chat (
   id          bigint generated always as identity primary key,
-  ai          text not null check (ai in ('sep', 'tony')),      -- ai nhắn
+  ai          text not null check (ai in ('sep', 'tony', 'duet')), -- ai nhắn (duet: Claude Duet nhờ worker gửi Telegram)
   noi_dung    text not null default '' check (length(noi_dung) <= 8000),
   lenh        text check (lenh is null or length(lenh) <= 100), -- Sếp bấm nút trong tin Tony (vd. tg:abc)
   nut         jsonb,                                            -- nút Tony đưa ra: [{ text, lenh }]
@@ -11,6 +11,9 @@ create table if not exists public.tony_chat (
   xu_ly       boolean not null default false,                   -- worker đã nhận tin Sếp chưa
   created_at  timestamptz not null default now()
 );
+-- Bảng tạo trước 24/12/2026 chỉ nhận ai = sep / tony: mở thêm 'duet'.
+alter table public.tony_chat drop constraint if exists tony_chat_ai_check;
+alter table public.tony_chat add constraint tony_chat_ai_check check (ai in ('sep', 'tony', 'duet'));
 create index if not exists tony_chat_cho_idx on public.tony_chat (ai, xu_ly, id);
 create index if not exists tony_chat_ngay_idx on public.tony_chat (created_at desc);
 

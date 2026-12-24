@@ -146,7 +146,12 @@ function createStore({ url, key, fetch = globalThis.fetch, meter = null }) {
     },
     // Khung chat Tony trong app.
     async chatPending() {
-      return req("GET", `/rest/v1/tony_chat?${q({ ai: "eq.sep", xu_ly: "eq.false", order: "id.asc", limit: 10 })}`);
+      // Tin Sếp nhắn trong app (ai = sep) và tin Duet nhờ gửi Telegram (ai = duet), cùng một lần quét.
+      return req("GET", `/rest/v1/tony_chat?${q({ ai: "in.(sep,duet)", xu_ly: "eq.false", order: "id.asc", limit: 10 })}`);
+    },
+    // Gửi Telegram lỗi ngay từ phần đầu: trả tin về chưa xử lý để lần quét sau gửi lại.
+    async chatRelease(id) {
+      await req("PATCH", `/rest/v1/tony_chat?${q({ id: `eq.${id}`, xu_ly: "eq.true" })}`, { xu_ly: false });
     },
     async chatClaim(id) {
       const rows = await req("PATCH", `/rest/v1/tony_chat?${q({ id: `eq.${id}`, xu_ly: "eq.false" })}`, { xu_ly: true }, { Prefer: "return=representation" });

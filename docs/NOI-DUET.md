@@ -48,8 +48,27 @@ order by id;
 `viec_goc` (việc dựng video), `tao_luc`. Sếp đăng xong bấm **Đã đăng · Hoàn thành** (app / Telegram) hoặc gửi link bài
 → `_ban_giao.da_dang_at` (+ `link`), việc đi tiếp Phiếu base (Step Up: Xong luôn). Duet chỉ đọc, không tự bấm Hoàn thành.
 
+## Duet gửi tin Telegram cho Sếp (24/12/2026)
+
+Dùng khi Sếp muốn nhận báo cáo của Duet (báo cáo tuần, báo cáo hiệu quả...) trên Telegram mà không phải duyệt.
+
+```sql
+select public.duet_gui_telegram('<b>Báo cáo tuần 18–24/12</b>
+- dòng 1
+- dòng 2');
+```
+
+- Hàm ghi một dòng `tony_chat` (`ai = 'duet'`, `kenh = 'telegram'`, `xu_ly = false`) và trả về id. Worker quét cùng nhịp khung chat Tony
+  (16 giây, 56 giây khi chạy tiết kiệm), gửi tới **đúng chat của Sếp** trong `config.json`, rồi đánh `xu_ly = true`. Không gọi Claude, không tốn hạn mức.
+- Định dạng HTML của Telegram: chỉ `<b>`, `<i>`, `<a href>`, `<code>`; ký tự `&`, `<`, `>` trong chữ thường phải viết `&amp;`, `&lt;`, `&gt;`.
+  HTML hỏng thì worker gửi lại dạng chữ trơn.
+- Mỗi dòng tối đa 8000 ký tự; worker tự chia thành nhiều tin (mỗi tin ≤ 3900 ký tự, không cắt giữa dòng). Dài hơn thì gọi hàm nhiều lần.
+- Kiểm tra đã gửi: `select id, xu_ly from tony_chat where id = <id>;` (true = đã gửi). Gửi lỗi ngay phần đầu thì worker trả về `false` để gửi lại lần sau.
+  Worker tắt hoặc chưa cấu hình Telegram thì dòng nằm chờ, khi bật lên mới gửi.
+- Tin cũng hiện trong khung chat Tony trên app, nhãn "Duet".
+
 ## Quy tắc
-- Duet chỉ ghi qua 2 hàm trong `supabase/duet.sql`, không sửa bảng trực tiếp, không xóa việc.
+- Duet chỉ ghi qua các hàm trong `supabase/duet.sql` (`duet_nop_ket_qua`, `duet_tao_viec`, `duet_gui_telegram`), không sửa bảng trực tiếp, không xóa việc.
 - Không ghi số KPI, tên/số điện thoại khách vào repo (repo công khai).
 - Chưa chạy `duet.sql` và chưa cho Duet ghi tự động khi anh chưa đồng ý.
 
