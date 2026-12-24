@@ -1,0 +1,43 @@
+# Cấp quyền một kênh TikTok (chạy tay, mỗi kênh một lần, làm lại khi quyền hết hạn sau 1 năm).
+# Hướng dẫn: docs/TIKTOK-API.md
+name: TikTok - cap quyen
+
+on:
+  workflow_dispatch:
+    inputs:
+      kenh:
+        description: 'Kênh vừa cho phép'
+        required: true
+        type: choice
+        options: [HFP, HFA, TLG]
+      dia_chi:
+        description: 'Dán cả địa chỉ trên thanh trình duyệt sau khi cho phép (https://htfitness.vn/?code=...)'
+        required: true
+        type: string
+
+concurrency:
+  group: tiktok
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cap-quyen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # Địa chỉ có mã được script đọc thẳng từ sự kiện (GITHUB_EVENT_PATH), không qua env,
+      # để mã không hiện ở đầu log. Repo công khai nên log ai cũng xem được.
+      - name: Đổi mã lấy token
+        env:
+          KENH: ${{ inputs.kenh }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: node tiktok/cap-quyen.mjs

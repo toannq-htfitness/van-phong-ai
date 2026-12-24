@@ -1,0 +1,46 @@
+# Lấy số TikTok 3 kênh vào Supabase: hằng ngày 8:15 sáng giờ Việt Nam, hoặc chạy tay.
+# Hướng dẫn: docs/TIKTOK-API.md
+name: TikTok - lay so
+
+on:
+  schedule:
+    - cron: '15 1 * * *'
+  workflow_dispatch:
+    inputs:
+      kenh:
+        description: 'Kênh cần lấy'
+        required: false
+        default: 'TAT CA'
+        type: choice
+        options: ['TAT CA', HFP, HFA, TLG]
+      so_ngay:
+        description: 'Lấy video đăng trong bao nhiêu ngày gần nhất'
+        required: false
+        default: '75'
+        type: string
+
+concurrency:
+  group: tiktok
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  lay-so:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Lấy số
+        env:
+          KENH: ${{ inputs.kenh || 'TAT CA' }}
+          SO_NGAY: ${{ inputs.so_ngay || '75' }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: node tiktok/lay-so.mjs
