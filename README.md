@@ -103,7 +103,7 @@ Worker cần lệnh `claude` đã đăng nhập bằng gói Claude của anh.
 
 **Sổ tay agent:** các phòng đọc sổ tay Sếp viết cho từng brand (`rooms.json` → `so_tay`; file .md trong `Documents/AI Agent` của máy, đổi bằng `agentDocsRoot` trong `worker/config.json`). Sổ tay không nằm trong repo. Phòng kế hoạch / báo cáo / nghiên cứu đọc Google Drive / Sheets qua kết nối claude.ai của Claude Code; chỉ phòng Kế hoạch tháng được tạo / sửa file kế hoạch của nó (ID thư mục PLAN: `planDriveFolderId` trong `worker/config.json`). Nhịp mới (12/2026) ở `NHIP` trong `worker/lib/prompts.js`.
 
-**Quy trình kế hoạch:** "Nghiên cứu + kế hoạch tháng (ngày 25)" · "Họp thứ 6: báo cáo + kế hoạch tuần" · "Săn xu hướng tuần" · "Kịch bản → quay → dựng → đăng" · "Bài web SEO + đăng".
+**Quy trình kế hoạch:** "Nghiên cứu + kế hoạch tháng (ngày 25)" · "Họp thứ 6: kế hoạch tuần" (báo cáo hiệu quả content gửi Telegram sáng thứ 6, xem docs/BAO-CAO-TUAN.md) · "Săn xu hướng tuần" · "Kịch bản → quay → dựng → đăng" · "Bài web SEO + đăng".
 **Tony — thư ký** (anh chỉ cần nhắn Tony trên Telegram):
 - Nhắn tự nhiên để giao việc ("giao 2 bài HFA Thái Hà về giờ cao điểm, đăng tối thứ 6"), sửa bài ("bài #12 bỏ giá, hook ngắn lại"), hỏi tình hình. Tony đọc bằng Claude (model `thuKy.model`, mặc định sonnet), trình lại đề xuất; anh bấm ✅ thì mới giao. Duyệt vẫn bằng nút trên tin duyệt.
 - Văn phong: ngắn, tự nhiên, học theo tin anh nhắn (lưu 30 tin mẫu + hội thoại 6 giờ gần nhất ở `ket-qua/.tony/hoi-thoai.json`); việc liệt kê từng dòng. Thiếu dữ kiện phòng cần (cơ sở HFA, giá / ưu đãi, footage hoặc ngày quay, link ticket, từ khóa web…) thì Tony hỏi lại theo số, anh trả lời bổ sung là Tony ghép lại.

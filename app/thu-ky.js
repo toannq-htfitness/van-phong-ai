@@ -93,7 +93,7 @@
     // Họp thứ 6: nhắc từ trưa thứ 5 tới hết thứ 6.
     if ((p.dow === 4 && p.h >= 12) || p.dow === 5) {
       const m = missing("hop-tuan", 4, brands);
-      if (m.length) out.push({ flow: "hop-tuan", brands: m, text: `Họp thứ 6: chưa có báo cáo + kế hoạch tuần cho ${m.join(", ")}` });
+      if (m.length) out.push({ flow: "hop-tuan", brands: m, text: `Họp thứ 6: chưa có kế hoạch tuần cho ${m.join(", ")}` });
     }
     // Săn xu hướng: trưa thứ 7 tới hết Chủ nhật.
     if ((p.dow === 6 && p.h >= 12) || p.dow === 7) {
