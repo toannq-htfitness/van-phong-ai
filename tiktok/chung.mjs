@@ -6,7 +6,8 @@ export const REDIRECT_URI = 'https://htfitness.vn/';
 const TIKTOK = 'https://open.tiktokapis.com/v2';
 
 export function can(ten) {
-  const v = process.env[ten];
+  // Bỏ khoảng trắng/xuống dòng thừa khi dán khóa vào GitHub Secrets.
+  const v = (process.env[ten] || '').trim();
   if (!v) throw new Error(`Thiếu biến ${ten} (GitHub Secrets)`);
   return v;
 }
