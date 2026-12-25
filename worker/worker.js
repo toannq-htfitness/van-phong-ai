@@ -37,9 +37,14 @@ async function main() {
   const meta = loadRooms();
   // Đếm lưu lượng tải từ Supabase theo chu kỳ tính phí; chạm ngưỡng thì báo Telegram một lần và chạy tiết kiệm.
   const ll = cfg.luuLuong || {};
-  const meter = ll.tat ? null : LuuLuong.createMeter({ file: require("path").join(cfg.outputRoot, ".luu-luong.json"), cycleDay: ll.ngayChuKy || 1, warnGb: ll.canhBaoGb ?? 3.5,
-    onWarn: (s) => { if (tg.enabled && cfg.telegramChatId) tg.send(`⚠️ Lưu lượng Supabase của worker đã ${s.text}. Văn phòng chuyển sang chạy tiết kiệm (quét thưa hơn) tới hết chu kỳ để không vượt 5,5 GB của gói Free.`).catch(() => {}); } });
-  const store = createStore({ url: cfg.supabaseUrl, key: cfg.supabaseServiceKey, meter });
+  const tgSay = (m) => { if (tg.enabled && cfg.telegramChatId) tg.send(m).catch(() => {}); };
+  const meter = ll.tat ? null : LuuLuong.createMeter({ file: require("path").join(cfg.outputRoot, ".luu-luong.json"), cycleDay: ll.ngayChuKy || 1, warnGb: ll.canhBaoGb ?? 3.5, stopGb: ll.dungGb ?? 4.8,
+    onWarn: (s) => tgSay(`⚠️ Lưu lượng Supabase của worker đã ${s.text}. Văn phòng chuyển sang chạy tiết kiệm (quét thưa hơn) tới hết chu kỳ để không vượt 5,5 GB của gói Free.`),
+    onStop: (s) => tgSay(`🛑 Lưu lượng Supabase của worker đã chạm trần (${s.text}). Văn phòng chuyển sang chạy tối thiểu: 5 phút mới nhận việc một lần, chat Tony 3 phút, tới hết chu kỳ.`) });
+  // Supabase từ chối cả tài khoản (402 vượt hạn mức, khóa sai…): worker ngừng gọi một thời gian, báo Telegram một lần.
+  const store = createStore({ url: cfg.supabaseUrl, key: cfg.supabaseServiceKey, meter,
+    onPause: (p) => { log(`Supabase ${p.why}: ngừng gọi ${p.minutes} phút`); if (p.first) tgSay(`⛔ Supabase đang từ chối worker (${p.why}). Worker ngừng gọi, ${p.minutes} phút thử lại một lần (chờ dài dần tới 3 giờ), gọi được thì tự chạy tiếp. Việc trên app tạm không cập nhật.`); },
+    onResume: () => { log("Supabase gọi được trở lại"); tgSay("✅ Supabase đã nhận lệnh trở lại, văn phòng chạy tiếp bình thường."); } });
   const bin = findClaude(cfg.claudeBin);
 
   if (args.includes("--kiem-tra")) {
@@ -113,13 +118,16 @@ async function main() {
   let stopped = false;
   process.on("SIGINT", () => { log("Dừng worker…"); stopped = true; if (meter) meter.save(); setTimeout(() => process.exit(0), 500); });
 
-  const safe = (name, fn) => async () => { try { await fn(); } catch (e) { log(`[${name}] ${e.message}`); } };
+  // Lỗi "đang tạm ngừng gọi Supabase" thì không in lại mỗi vòng (đã báo một lần lúc ngừng).
+  const safe = (name, fn) => async () => { try { await fn(); } catch (e) { if (!e.paused) log(`[${name}] ${e.message}`); } };
+  // Giãn nhịp theo mức lưu lượng: bình thường chạy mỗi lượt, tiết kiệm 1/`a` lượt, tối thiểu 1/`b` lượt.
+  const every = (a, b) => { let n = 0; return () => { const lv = store.level(); n++; return lv === 2 ? n % b === 0 : lv === 1 ? n % a === 0 : true; }; };
   await safe("khôi phục", () => engine.recoverStale(0))();
   const loop = safe("hàng việc", async () => { while (await engine.tick()) { /* nhận tiếp nếu còn chỗ */ } });
   await loop();
-  // Chế độ tiết kiệm lưu lượng: hàng việc quét 3 lượt bỏ 2 (20 giây → 1 phút).
-  let loopN = 0;
-  setInterval(() => { if (store.saving() && ++loopN % 3) return; void loop(); }, cfg.pollSeconds * 1000);
+  // Chế độ tiết kiệm lưu lượng: hàng việc 20 giây → 1 phút; tối thiểu (chạm trần) → 5 phút.
+  const loopTurn = every(3, Math.max(1, Math.round(300 / (cfg.pollSeconds || 20))));
+  setInterval(() => { if (loopTurn()) void loop(); }, cfg.pollSeconds * 1000);
   if (meter) { log(`Lưu lượng Supabase (worker): ${meter.state().text}`); setInterval(() => meter.save(), 10 * 60000); }
   setInterval(safe("khôi phục", engine.recoverStale), 10 * 60000);
   const calendar = createCalendarSync({ cfg, store, meta, log });
@@ -156,7 +164,8 @@ async function main() {
   if (cfg.driveIdLookup !== false && engine.driveIds) { const run = safe("mã Drive", engine.driveIds); setTimeout(run, 4 * 60000); setInterval(run, 5 * 60000); }
   const rec = safe("việc định kỳ", engine.recurring);
   await rec();
-  setInterval(rec, 60000);
+  const recTurn = every(3, 10);
+  setInterval(() => { if (recTurn()) void rec(); }, 60000);
   const tk = safe("thư ký", engine.secretary);
   await tk();
   setInterval(tk, 5 * 60000);
@@ -168,8 +177,8 @@ async function main() {
     if (chatBusy || t < chatOffUntil || t < chatNext) return;
     chatBusy = true;
     try { if (await engine.appChat()) chatLast = Date.now(); }
-    catch (e) { chatOffUntil = Date.now() + 10 * 60000; log(`[chat Tony] ${/tony_chat|PGRST205|404/.test(e.message) ? "chưa có bảng tony_chat: chạy supabase/tony-chat.sql trong Supabase" : e.message}`); }
-    finally { chatBusy = false; chatNext = Date.now() + (Date.now() - chatLast < 5 * 60000 ? 0 : store.saving() ? 56000 : 16000); }
+    catch (e) { if (e.paused) { chatOffUntil = store.pausedUntil(); return; } chatOffUntil = Date.now() + 10 * 60000; log(`[chat Tony] ${/tony_chat|PGRST205|404/.test(e.message) ? "chưa có bảng tony_chat: chạy supabase/tony-chat.sql trong Supabase" : e.message}`); }
+    finally { chatBusy = false; const lv = store.level(); chatNext = Date.now() + (lv === 2 ? 176000 : Date.now() - chatLast < 5 * 60000 ? 0 : lv ? 56000 : 16000); }
   }, 4000);
   // Kết nối Google (claude.ai) của các phòng: kiểm tra lúc mở và mỗi 3 giờ. Hỏng → báo Sếp MỘT lần kèm cách sửa; có lại → báo.
   let gBad = false;
@@ -192,7 +201,8 @@ Cách sửa: mở claude.ai → Cài đặt → Connectors → Google Drive / Do
   setInterval(gCheck, 3 * 3600e3);
   const rem = safe("nhắc việc", engine.remind);
   await rem();
-  setInterval(rem, 60000);
+  const remTurn = every(3, 10);
+  setInterval(() => { if (remTurn()) void rem(); }, 60000);
   if (tg.enabled && cfg.telegramChatId) {
     // Menu lệnh của Tony trong Telegram
     tg.api("setMyCommands", { commands: [

@@ -6,12 +6,40 @@
 const WF = require("../../app/workflow.js"); // fit(): Step Up bỏ khâu phiếu base; named(): quy chuẩn tên việc
 const KEYS = ["_prep", "_defer_until", "_approval", "_reuse", "_rush", "_pin"];
 
-function createStore({ url, key, fetch = globalThis.fetch, meter = null }) {
+function createStore({ url, key, fetch = globalThis.fetch, meter = null, now = () => Date.now(), onPause = () => {}, onResume = () => {} }) {
   if (!url || !key) throw new Error("Thiếu supabaseUrl hoặc supabaseServiceKey trong worker/config.json");
   // Khóa mới (sb_secret_…) chỉ gửi ở header apikey; khóa cũ dạng JWT (eyJ…) gửi thêm Authorization.
   const base = /^eyJ/.test(key) ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
 
+  // Ngừng gọi khi Supabase từ chối cả tài khoản (25/12/2026: org bị chặn vì vượt egress, mọi lệnh trả 402 nhưng worker
+  // vẫn gọi ~180 lần/giờ). Gặp mã dưới đây thì không gọi nữa tới hết thời gian chờ; lần thử lại vẫn lỗi thì chờ gấp đôi,
+  // tới mức trần. Gọi được lại thì về bình thường. [phút chờ đầu, phút chờ tối đa]
+  const PAUSE = { 402: [30, 180], 401: [10, 60], 403: [10, 60], 429: [2, 15], 502: [1, 10], 503: [1, 10], 504: [1, 10] };
+  const WHY = { 402: "402: Supabase chặn vì vượt hạn mức gói Free", 401: "401: khóa Supabase bị từ chối", 403: "403: khóa Supabase bị từ chối", 429: "429: gọi quá nhanh" };
+  let pausedUntil = 0, pauseMs = 0, pauseStatus = 0;
+  const hhmm = (t) => new Date(t).toLocaleTimeString("vi-VN", { hour12: false, hour: "2-digit", minute: "2-digit" });
+  function gate() {
+    if (now() < pausedUntil) {
+      const e = new Error(`Supabase tạm ngừng gọi tới ${hhmm(pausedUntil)} (${WHY[pauseStatus] || `lỗi ${pauseStatus}`})`);
+      e.paused = true; throw e;
+    }
+  }
+  function trip(status) {
+    const r = PAUSE[status];
+    if (!r || now() < pausedUntil) return; // lệnh gửi song song cùng lúc: chỉ tính một lần
+    const first = !pauseStatus;
+    pauseMs = pauseMs ? Math.min(pauseMs * 2, r[1] * 60000) : r[0] * 60000;
+    pausedUntil = now() + pauseMs; pauseStatus = status;
+    try { onPause({ status, why: WHY[status] || `lỗi ${status}`, until: pausedUntil, minutes: Math.round(pauseMs / 60000), first }); } catch { /* báo lỗi không chặn */ }
+  }
+  function ok() {
+    if (!pauseStatus) return;
+    const was = pauseStatus; pauseStatus = 0; pauseMs = 0; pausedUntil = 0;
+    try { onResume({ status: was }); } catch { /* báo lỗi không chặn */ }
+  }
+
   async function req(method, p, body, extra = {}) {
+    gate();
     const res = await fetch(url + p, {
       method,
       headers: { ...base, "Content-Type": "application/json", ...extra },
@@ -20,7 +48,8 @@ function createStore({ url, key, fetch = globalThis.fetch, meter = null }) {
     const text = await res.text();
     // Đếm lưu lượng tải về (lib/luu-luong.js): thân trả về + ~400 byte header ước.
     if (meter) meter.add(Buffer.byteLength(text) + 400);
-    if (!res.ok) throw new Error(`Supabase ${method} ${p.split("?")[0]} → ${res.status}: ${text.slice(0, 300)}`);
+    if (!res.ok) { trip(res.status); throw new Error(`Supabase ${method} ${p.split("?")[0]} → ${res.status}: ${text.slice(0, 300)}`); }
+    ok();
     return text ? JSON.parse(text) : null;
   }
   const q = (o) => Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
@@ -47,6 +76,9 @@ function createStore({ url, key, fetch = globalThis.fetch, meter = null }) {
   return {
     // Đã chạm ngưỡng lưu lượng tháng (lib/luu-luong.js): engine / worker chạy thưa hơn.
     saving: () => !!(meter && meter.saving()),
+    // 0 bình thường, 1 tiết kiệm (chạm ngưỡng cảnh báo), 2 tối thiểu (chạm trần cứng): worker giãn nhịp quét theo mức.
+    level: () => (meter && meter.level ? meter.level() : meter && meter.saving() ? 1 : 0),
+    pausedUntil: () => (now() < pausedUntil ? pausedUntil : 0),
     meter,
     async calendarTasks(since, linkedIds = []) {
       const select = "id,brand,room,status,step,pipeline,_calendar:outputs->_calendar,_posts:outputs->dang-bai-lich->posts";
@@ -168,8 +200,9 @@ function createStore({ url, key, fetch = globalThis.fetch, meter = null }) {
       return req("GET", `/rest/v1/tu_lieu?${q({ brand: `in.(${brands.join(",")})`, order: "id.asc" })}`);
     },
     async download(objectPath) {
+      gate();
       const res = await fetch(`${url}/storage/v1/object/thu-vien/${objectPath.split("/").map(encodeURIComponent).join("/")}`, { headers: base });
-      if (!res.ok) throw new Error(`Tải file thư viện lỗi ${res.status}`);
+      if (!res.ok) { trip(res.status); throw new Error(`Tải file thư viện lỗi ${res.status}`); }
       const buf = Buffer.from(await res.arrayBuffer());
       if (meter) meter.add(buf.length + 400);
       return buf;

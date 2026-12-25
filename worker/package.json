@@ -7,7 +7,7 @@
     "start": "node worker.js",
     "kiem-tra": "node worker.js --kiem-tra",
     "tim-chat-id": "node worker.js --tim-chat-id",
-    "test": "node test/engine.test.js && node test/library.test.js && node --test test/noi-duet.test.js test/preview-loi-nhan.test.js test/han-muc.test.js test/uu-tien.test.js test/workflow.test.js test/hang-cho.test.js test/calendar.test.js test/customer-insights.test.js test/pancake-feed.test.js test/don-kho.test.js test/do-mo-hinh.test.js test/tach-video.test.js test/don-du-an.test.js test/store-cache.test.js test/video-drive.test.js test/luu-luong.test.js test/chep-bu-drive.test.js test/anh-chu-the.test.js"
+    "test": "node test/engine.test.js && node test/library.test.js && node --test test/noi-duet.test.js test/preview-loi-nhan.test.js test/han-muc.test.js test/uu-tien.test.js test/workflow.test.js test/hang-cho.test.js test/calendar.test.js test/customer-insights.test.js test/pancake-feed.test.js test/don-kho.test.js test/do-mo-hinh.test.js test/tach-video.test.js test/don-du-an.test.js test/store-cache.test.js test/video-drive.test.js test/luu-luong.test.js test/store-tam-ngung.test.js test/chep-bu-drive.test.js test/anh-chu-the.test.js"
   },
   "engines": { "node": ">=18" }
 }
