@@ -5,6 +5,8 @@
 //     nên ngưỡng mặc định 3,5 GB chừa ~2 GB cho app.
 //   - Chạm ngưỡng: báo Telegram MỘT lần mỗi chu kỳ và bật chế độ tiết kiệm (saving() = true): worker quét thưa hơn.
 //     Sang chu kỳ mới (ngayChuKy hằng tháng, giờ VN) thì số đếm về 0, tự về chạy thường.
+//   - Trần cứng (dungGb, mặc định 4,8 GB, 25/12/2026): ngưỡng cảnh báo chỉ làm quét thưa hơn, không dừng hẳn, nên thêm
+//     mức tối thiểu: chạm trần thì báo Telegram MỘT lần và level() = 2, worker chỉ quét vài phút một lần tới hết chu kỳ.
 //   - Lưu sổ .luu-luong.json trong outputRoot (ghi tối đa 1 lần/phút) để bật lại worker không mất số.
 const fs = require("fs");
 
@@ -20,10 +22,10 @@ function cycleStart(t, day = 1) {
   return `${yy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
 }
 
-function createMeter({ file, cycleDay = 1, warnGb = 3.5, now = () => Date.now(), onWarn = () => {}, saveEveryMs = 60000 } = {}) {
+function createMeter({ file, cycleDay = 1, warnGb = 3.5, stopGb = 4.8, now = () => Date.now(), onWarn = () => {}, onStop = () => {}, saveEveryMs = 60000 } = {}) {
   let st = null;
   try { st = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* chưa có sổ */ }
-  const fresh = () => ({ chu_ky: cycleStart(now(), cycleDay), bytes: 0, ngay: {}, da_bao: false });
+  const fresh = () => ({ chu_ky: cycleStart(now(), cycleDay), bytes: 0, ngay: {}, da_bao: false, da_dung: false });
   if (!st || typeof st.bytes !== "number") st = fresh();
   let lastSave = 0, dirty = false;
   function roll() { const c = cycleStart(now(), cycleDay); if (st.chu_ky !== c) { st = { ...fresh(), chu_ky: c }; dirty = true; } }
@@ -32,6 +34,7 @@ function createMeter({ file, cycleDay = 1, warnGb = 3.5, now = () => Date.now(),
     try { fs.writeFileSync(file, JSON.stringify(st)); lastSave = now(); dirty = false; } catch { /* ổ đầy: thử lần sau */ }
   }
   const limit = () => warnGb * GB;
+  const stop = () => Math.max(stopGb, warnGb) * GB;
   function add(n) {
     if (!(n > 0)) return;
     roll();
@@ -41,14 +44,16 @@ function createMeter({ file, cycleDay = 1, warnGb = 3.5, now = () => Date.now(),
     const days = Object.keys(st.ngay).sort(); for (const k of days.slice(0, Math.max(0, days.length - 40))) delete st.ngay[k];
     dirty = true;
     if (!st.da_bao && st.bytes >= limit()) { st.da_bao = true; save(true); try { onWarn(state()); } catch { /* báo lỗi không chặn */ } }
+    if (!st.da_dung && st.bytes >= stop()) { st.da_dung = true; save(true); try { onStop(state()); } catch { /* báo lỗi không chặn */ } }
     save();
   }
   function state() {
     roll();
     const day = new Date(now()).toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
-    return { chu_ky: st.chu_ky, bytes: st.bytes, homNay: st.ngay[day] || 0, nguong: limit(), tietKiem: st.bytes >= limit(), text: `${fmt(st.bytes)} / ngưỡng ${fmt(limit())} từ ${st.chu_ky}` };
+    return { chu_ky: st.chu_ky, bytes: st.bytes, homNay: st.ngay[day] || 0, nguong: limit(), tran: stop(), tietKiem: st.bytes >= limit(), toiThieu: st.bytes >= stop(), text: `${fmt(st.bytes)} / ngưỡng ${fmt(limit())}, trần ${fmt(stop())} từ ${st.chu_ky}` };
   }
-  return { add, saving: () => { roll(); return st.bytes >= limit(); }, state, save: () => save(true) };
+  const level = () => { roll(); return st.bytes >= stop() ? 2 : st.bytes >= limit() ? 1 : 0; };
+  return { add, saving: () => level() > 0, level, state, save: () => save(true) };
 }
 
 module.exports = { createMeter, cycleStart, fmt };

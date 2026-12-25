@@ -48,7 +48,9 @@ async function makeSupabase() {
     // changedSince: chỉ tải các việc đổi từ lần đồng bộ trước (nhẹ). Không có: tải cả danh sách 30 ngày.
     async list(changedSince) {
       let q = sb.from("tasks").select("*");
-      if (changedSince) q = q.gte("updated_at", changedSince);
+      // gt (không phải gte): gte trả lại cả việc sửa gần nhất mỗi phút dù không đổi (log 24/12/2026: 812/869 lượt tải lại
+      // đúng 1 việc, 8–27 KB mỗi lượt). Lần tải đủ 10 phút một lần vẫn so mã + giờ sửa nên không sót việc.
+      if (changedSince) q = q.gt("updated_at", changedSince);
       else { const since = new Date(Date.now() - 30 * 864e5).toISOString(); q = q.or(`status.not.in.(xong,huy),updated_at.gt.${since}`); }
       const { data, error } = await q.order("updated_at", { ascending: false }).limit(400);
       if (error) throw error; return data;

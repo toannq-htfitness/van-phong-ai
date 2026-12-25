@@ -23,3 +23,14 @@ test("chạm ngưỡng: báo một lần, bật tiết kiệm; sang chu kỳ m�
   clock = Date.parse("2027-01-02T03:00:00Z");
   assert.equal(again.saving(), false); assert.equal(again.state().bytes, 0, "sang chu kỳ mới về 0");
 });
+
+test("trần cứng: báo một lần, level() = 2; ngưỡng cảnh báo vẫn là 1", () => {
+  let clock = Date.parse("2026-12-22T03:00:00Z"); const warns = [], stops = [];
+  const m = createMeter({ file: null, warnGb: 0.001, stopGb: 0.002, now: () => clock, onWarn: (s) => warns.push(s), onStop: (s) => stops.push(s) });
+  m.add(500000); assert.equal(m.level(), 0);
+  m.add(600000); assert.equal(m.level(), 1); assert.equal(warns.length, 1); assert.equal(stops.length, 0);
+  m.add(1200000); assert.equal(m.level(), 2); assert.equal(stops.length, 1); assert.equal(m.saving(), true);
+  m.add(10); assert.equal(stops.length, 1, "chỉ báo trần một lần mỗi chu kỳ");
+  clock = Date.parse("2027-01-02T03:00:00Z");
+  assert.equal(m.level(), 0, "sang chu kỳ mới về bình thường");
+});
